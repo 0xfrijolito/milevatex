@@ -1,8 +1,17 @@
 {
-    "name": "web-latex",
-    "compatibility_date": "2026-01-01",
-    "assets": {
-        "directory": "./dist"
-    }
+  "name": "web-latex",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-01-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "COLLAB_ROOM", "class_name": "CollabRoom" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["CollabRoom"] }
+  ]
 }
-

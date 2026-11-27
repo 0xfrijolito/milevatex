@@ -1,0 +1,302 @@
+import { DurableObject } from 'cloudflare:workers';
+
+/**
+ * Binary wire protocol for ephemeral Yjs collaboration rooms over
+ * Cloudflare Durable Objects (WebSocket Hibernation API).
+ *
+ * All messages are binary frames whose first byte identifies the message type:
+ * - 0 (MSG_SYNC):            Yjs sync protocol payload (relayed to peers)
+ * - 1 (MSG_AWARENESS):       Yjs awareness update payload (relayed to peers)
+ * - 3 (MSG_QUERY_AWARENESS): Request awareness + sync vector from peers (relayed)
+ * - 4 (MSG_ROOM_STATUS):     DO -> client on accept: [4, min(255, otherPeerCount)]
+ * - 5 (MSG_REGISTER_CLIENT): Client -> DO: [5, uint32BE clientId] (stored in WS attachment)
+ * - 6 (MSG_PEER_LEFT):       DO -> peers on close/error: [6, uint32BE clientId]
+ * - 7 (MSG_CHUNK):           Chunked frame <= 512 KiB: [7, u32BE msgId, u16BE idx, u16BE total, ...data] (relayed)
+ * - 9 (MSG_PING):            Client -> DO keepalive: [9]
+ * - 10 (MSG_PONG):           DO -> client keepalive reply: [10]
+ */
+const MSG_SYNC = 0;
+const MSG_AWARENESS = 1;
+const MSG_QUERY_AWARENESS = 3;
+const MSG_ROOM_STATUS = 4;
+const MSG_REGISTER_CLIENT = 5;
+const MSG_PEER_LEFT = 6;
+const MSG_CHUNK = 7;
+const MSG_PING = 9;
+const MSG_PONG = 10;
+
+const ROOM_ID_PATTERN = /^[a-zA-Z0-9_-]{3,64}$/;
+const MAX_REGISTERED_CLIENTS_PER_SOCKET = 16;
+
+/**
+ * Normalizes an incoming WebSocket message payload to a Uint8Array, or null if non-binary.
+ * @param {string | ArrayBuffer | ArrayBufferView} message
+ * @returns {Uint8Array | null}
+ */
+function toBinaryPayload(message) {
+  if (message instanceof Uint8Array) {
+    return message;
+  }
+  if (message instanceof ArrayBuffer) {
+    return new Uint8Array(message);
+  }
+  if (ArrayBuffer.isView(message)) {
+    return new Uint8Array(message.buffer, message.byteOffset, message.byteLength);
+  }
+  return null;
+}
+
+/**
+ * Encodes a 5-byte [type, uint32BE clientId] frame.
+ * @param {number} msgType
+ * @param {number} clientId
+ * @returns {Uint8Array}
+ */
+function encodeClientIdFrame(msgType, clientId) {
+  const frame = new Uint8Array(5);
+  frame[0] = msgType;
+  new DataView(frame.buffer).setUint32(1, clientId >>> 0, false);
+  return frame;
+}
+
+/**
+ * Ephemeral Cloudflare Durable Object relay room using the WebSocket Hibernation API.
+ * Performs zero database/storage writes; state lives exclusively in connected peers' Yjs docs.
+ */
+export class CollabRoom extends DurableObject {
+  /**
+   * @param {DurableObjectState} ctx
+   * @param {Record<string, any>} env
+   */
+  constructor(ctx, env) {
+    super(ctx, env);
+  }
+
+  /**
+   * Handles incoming WebSocket upgrade requests routed for a specific room.
+   * @param {Request} request
+   * @returns {Promise<Response>}
+   */
+  async fetch(request) {
+    const upgradeHeader = request.headers.get('Upgrade') || '';
+    if (upgradeHeader.toLowerCase() !== 'websocket') {
+      return new Response('Expected Upgrade: websocket', { status: 426 });
+    }
+
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ clientIds: [] });
+
+    const otherPeerCount = Math.max(0, this.ctx.getWebSockets().length - 1);
+    const statusFrame = new Uint8Array([MSG_ROOM_STATUS, Math.min(255, otherPeerCount)]);
+    try {
+      server.send(statusFrame);
+    } catch {
+      // Socket closed before initial status frame could be sent
+    }
+
+    return new Response(null, {
+      status: 101,
+      webSocket: client,
+    });
+  }
+
+  /**
+   * Relays a binary payload to every connected WebSocket in the room except `sender`.
+   * @param {WebSocket} sender
+   * @param {Uint8Array} payload
+   */
+  relayToOthers(sender, payload) {
+    const sockets = this.ctx.getWebSockets();
+    for (const peer of sockets) {
+      if (peer === sender) continue;
+      try {
+        peer.send(payload);
+      } catch {
+        // Ignore broken peer sockets; close/error handler will clean them up
+      }
+    }
+  }
+
+  /**
+   * Records a Yjs awareness clientID on a socket's hibernation-safe attachment.
+   * @param {WebSocket} ws
+   * @param {number} clientId
+   */
+  registerClientId(ws, clientId) {
+    let attachment = null;
+    try {
+      attachment = ws.deserializeAttachment();
+    } catch {
+      attachment = null;
+    }
+    const existing = Array.isArray(attachment?.clientIds) ? attachment.clientIds : [];
+    if (!existing.includes(clientId) && existing.length < MAX_REGISTERED_CLIENTS_PER_SOCKET) {
+      const next = [...existing, clientId];
+      try {
+        ws.serializeAttachment({ clientIds: next });
+      } catch {
+        // Ignore attachment serialization error if socket already closed
+      }
+    }
+  }
+
+  /**
+   * Broadcasts MSG_PEER_LEFT for every clientID attached to a departing socket.
+   * Clears the attachment first so close + error callbacks cannot double-broadcast.
+   * @param {WebSocket} ws
+   */
+  broadcastPeerLeft(ws) {
+    let attachment = null;
+    try {
+      attachment = ws.deserializeAttachment();
+    } catch {
+      attachment = null;
+    }
+    const clientIds = Array.isArray(attachment?.clientIds) ? attachment.clientIds : [];
+    if (clientIds.length === 0) return;
+
+    try {
+      ws.serializeAttachment({ clientIds: [] });
+    } catch {
+      // Socket may already be closed
+    }
+
+    for (const clientId of clientIds) {
+      this.relayToOthers(ws, encodeClientIdFrame(MSG_PEER_LEFT, clientId));
+    }
+  }
+
+  /**
+   * Hibernation API message handler.
+   * @param {WebSocket} ws
+   * @param {string | ArrayBuffer | ArrayBufferView} message
+   */
+  webSocketMessage(ws, message) {
+    const data = toBinaryPayload(message);
+    if (!data || data.byteLength === 0) return;
+
+    const msgType = data[0];
+    switch (msgType) {
+      case MSG_PING: {
+        try {
+          ws.send(new Uint8Array([MSG_PONG]));
+        } catch {
+          // Ignore send failure on closing socket
+        }
+        break;
+      }
+
+      case MSG_REGISTER_CLIENT: {
+        if (data.byteLength >= 5) {
+          const clientId = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(
+            1,
+            false
+          );
+          this.registerClientId(ws, clientId);
+        }
+        break;
+      }
+
+      case MSG_SYNC:
+      case MSG_AWARENESS:
+      case MSG_QUERY_AWARENESS:
+      case MSG_CHUNK: {
+        this.relayToOthers(ws, data);
+        break;
+      }
+
+      default:
+        break;
+    }
+  }
+
+  /**
+   * Hibernation API close handler.
+   * @param {WebSocket} ws
+   * @param {number} code
+   * @param {string} reason
+   * @param {boolean} _wasClean
+   */
+  webSocketClose(ws, code, reason, _wasClean) {
+    this.broadcastPeerLeft(ws);
+    const safeCode = code === 1000 || (code >= 3000 && code <= 4999) ? code : 1000;
+    try {
+      ws.close(safeCode, reason || '');
+    } catch {
+      // Socket may already be closed
+    }
+  }
+
+  /**
+   * Hibernation API error handler.
+   * @param {WebSocket} ws
+   * @param {unknown} _error
+   */
+  webSocketError(ws, _error) {
+    this.broadcastPeerLeft(ws);
+    try {
+      ws.close(1011, 'WebSocket error');
+    } catch {
+      // Socket may already be closed
+    }
+  }
+}
+
+export default {
+  /**
+   * Worker entrypoint:
+   * - GET /api/collab-health -> JSON health probe
+   * - GET /ws/<roomId> (Upgrade: websocket) -> CollabRoom Durable Object
+   * - All other requests -> Static assets (env.ASSETS)
+   *
+   * @param {Request} request
+   * @param {{ COLLAB_ROOM: DurableObjectNamespace, ASSETS: Fetcher }} env
+   * @returns {Promise<Response>}
+   */
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (url.pathname === '/api/collab-health') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return new Response('Method Not Allowed', { status: 405 });
+      }
+      return Response.json(
+        { ok: true, transport: 'cloudflare-durable-object-ws' },
+        {
+          headers: {
+            'Cache-Control': 'no-store',
+          },
+        }
+      );
+    }
+
+    const wsMatch = /^\/ws\/([^/]+)$/.exec(url.pathname);
+    if (wsMatch) {
+      if (request.method !== 'GET') {
+        return new Response('Method Not Allowed', { status: 405 });
+      }
+      let roomId = '';
+      try {
+        roomId = decodeURIComponent(wsMatch[1]);
+      } catch {
+        return new Response('Invalid room ID encoding', { status: 400 });
+      }
+      if (!ROOM_ID_PATTERN.test(roomId)) {
+        return new Response('Invalid room ID', { status: 400 });
+      }
+      const upgradeHeader = request.headers.get('Upgrade') || '';
+      if (upgradeHeader.toLowerCase() !== 'websocket') {
+        return new Response('Expected Upgrade: websocket', { status: 426 });
+      }
+
+      const id = env.COLLAB_ROOM.idFromName(roomId);
+      const stub = env.COLLAB_ROOM.get(id);
+      return stub.fetch(request);
+    }
+
+    return env.ASSETS.fetch(request);
+  },
+};

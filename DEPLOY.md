@@ -6,9 +6,10 @@ Esta guía te permite publicar **Web LaTeX** hoy mismo por **$0** sin necesidad 
 
 ## Arquitectura de Producción
 
-- **Cloudflare Pages** (`https://web-latex.pages.dev`): sirve el frontend (< 1 MB), el Service Worker (`/sw.js`) y las cabeceras de caché/seguridad (`public/_headers`).
-- **Cloudflare R2** (`https://pub-xxxx.r2.dev/wasm/`): aloja los 5 binarios pesados (`busytex.wasm`, `texlive-basic.data`, `busytex.js`, `texlive-basic.js`, `texlive-extra.tar.gz`), que exceden el límite de 25 MiB por archivo de Cloudflare Pages y están ignorados en Git.
+- **Cloudflare Workers + Durable Objects (`wrangler.jsonc`, `worker/index.js`)**: sirve el frontend estático desde `./dist` (`env.ASSETS`, < 1 MB), el Service Worker (`/sw.js`), el endpoint de salud (`/api/collab-health`) y la sincronización colaborativa en tiempo real entre dispositivos en `wss://<host>/ws/<roomId>` mediante el Durable Object `CollabRoom` (WebSocket Hibernation API en el plan gratuito con SQLite, sin escritura en base de datos).
+- **Cloudflare R2** (`https://pub-xxxx.r2.dev/wasm/`): aloja los 5 binarios pesados (`busytex.wasm`, `texlive-basic.data`, `busytex.js`, `texlive-basic.js`, `texlive-extra.tar.gz`), que exceden el límite de 25 MiB por archivo y están ignorados en Git.
 - **Service Worker (`public/sw.js`)**: cachea localmente las descargas de `/wasm/*` (incluyendo orígenes externos como R2) en `CacheStorage` (`web-latex-wasm-v1`), de modo que cada usuario descarga los binarios una sola vez.
+- **Colaboración automática (`/ws/<roomId>`)**: en producción (`*.workers.dev` o dominio propio) el cliente se conecta automáticamente a `wss://<host>/ws/<roomId>` sin configurar variables extra. En desarrollo local (`localhost`), el WebSocket permanece inactivo por defecto para usar `BroadcastChannel` sin errores en consola (puedes activarlo con `VITE_WS_BASE_URL=ws://localhost:8787` o `?ws=1` / `?ws=ws://...`).
 
 ---
 
