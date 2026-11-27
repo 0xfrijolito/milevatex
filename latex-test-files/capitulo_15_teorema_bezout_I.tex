@@ -1,0 +1,757 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Codificación e idioma ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,provide=*]{babel}
+
+% --- Diseño de página, encabezados y tipografía ---
+\usepackage[margin=2.4cm, headheight=14pt]{geometry}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+
+% --- Matemáticas ---
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+
+% --- Gráficos, colores y cajas ---
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{babel,arrows.meta,calc,positioning}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage[colorlinks=true,linkcolor=azuloscuro,citecolor=azuloscuro,urlcolor=azuloscuro]{hyperref}
+
+% --- Paleta de colores ---
+\definecolor{azuloscuro}{RGB}{24,62,122}
+\definecolor{azulborde}{RGB}{66,115,185}
+\definecolor{fondoazul}{RGB}{242,247,255}
+\definecolor{fondogris}{RGB}{248,249,251}
+\definecolor{grisborde}{RGB}{160,170,185}
+
+% --- Encabezados y pies de página ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textsc{Geometría y Topología}}
+\fancyhead[R]{\small\textsc{Cap.\ 15: Teorema de Bézout I}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% --- Entornos de teoremas ---
+\theoremstyle{plain}
+\newtheorem{teorema}{Teorema}[section]
+\newtheorem{proposicion}[teorema]{Proposición}
+\newtheorem{lema}[teorema]{Lema}
+\newtheorem{corolario}[teorema]{Corolario}
+
+\theoremstyle{definition}
+\newtheorem{definicion}[teorema]{Definición}
+\newtheorem{ejemplo}[teorema]{Ejemplo}
+
+\theoremstyle{remark}
+\newtheorem{observacion}[teorema]{Observación}
+
+% --- Estilos de cajas (conservando numeración y \label de amsthm) ---
+\tcolorboxenvironment{teorema}{
+    enhanced, breakable,
+    colback=fondoazul, colframe=azulborde,
+    boxrule=0.7pt, arc=2pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{proposicion}{
+    enhanced, breakable,
+    colback=fondogris, colframe=azulborde,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=5pt, bottom=5pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{definicion}{
+    enhanced, breakable,
+    colback=white, colframe=azuloscuro,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=4pt, bottom=4pt,
+    before skip=10pt, after skip=10pt
+}
+
+% --- Macros de notación ---
+\newcommand{\K}{\mathbb{K}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\A}{\mathbb{A}}
+\newcommand{\PP}{\mathbb{P}}
+\newcommand{\OO}{\mathcal{O}}
+\newcommand{\mm}{\mathfrak{m}}
+\DeclareMathOperator{\MaxSpec}{MaxSpec}
+\DeclareMathOperator{\car}{char}
+\DeclareMathOperator{\im}{im}
+
+\title{\vspace{-1cm}\textbf{Capítulo 15: Teorema de Bézout I}\\[4pt]
+\large Exposición detallada y ampliada}
+\author{Basado en las notas de \emph{Geometría y Topología} (A.\ Laface)\\
+y \emph{Plane Algebraic Curves} (A.\ Gathmann, cap.\ 4)}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+En estas notas desarrollamos con todo rigor las herramientas algebraicas locales y globales que conducen a la primera etapa del teorema de Bézout. Comenzamos demostrando de manera completamente autocontenida el teorema de los ceros de Hilbert (\emph{Nullstellensatz}) en sus versiones débil y fuerte, pasando por el lema de Artin--Tate, el lema de Zariski y el truco de Rabinowitsch. A continuación caracterizamos los ideales maximales de $\K[x,y]$ sobre un cuerpo algebraicamente cerrado, probamos sin circularidad la finitud dimensional de los cocientes global y local asociados a dos polinomios coprimos $f, g \in \K[x,y]$, demostramos el lema de Nakayama y deducimos la nilpotencia del ideal maximal $I_p$ en $\OO_p/\langle f, g\rangle$. De ello se sigue la sobreyectividad constructiva de $\K[x,y] \to \OO_p/\langle f, g\rangle$ mediante series geométricas truncadas y, finalmente, el principio local-global: sobre un cuerpo algebraicamente cerrado, $\K[x,y]/\langle f,g\rangle \cong \prod_{p\in V(f,g)} \OO_p/\langle f,g\rangle$, lo que identifica la suma de las multiplicidades locales de intersección con la dimensión del anillo de coordenadas global. Cerramos con ejemplos explícitos y un contraejemplo sobre $\R$.
+\end{abstract}
+
+\tableofcontents
+\bigskip
+
+%======================================================================
+\section*{Preliminares y convenciones}
+\addcontentsline{toc}{section}{Preliminares y convenciones}
+%======================================================================
+
+A lo largo de este capítulo, $\K$ denotará un cuerpo arbitrario; indicaremos explícitamente en cada enunciado cuándo requerimos que $\K$ sea \emph{algebraicamente cerrado}, con el fin de distinguir con precisión qué resultados son puramente algebraicos y cuáles dependen de la clausura algebraica.
+
+Recordamos brevemente la notación y los hechos básicos de geometría algebraica afín y álgebra conmutativa que utilizaremos:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Conjuntos algebraicos e ideales de anulación:} Denotamos por $\A^n_{\K} = \K^n$ el espacio afín de dimensión $n$ sobre $\K$. Para un ideal $I \subseteq \K[x_1,\dots,x_n]$, su conjunto de ceros es
+    \[
+        V(I) := \bigl\{ p \in \A^n_{\K} : f(p) = 0 \text{ para todo } f \in I \bigr\}.
+    \]
+    Recíprocamente, para un subconjunto $X \subseteq \A^n_{\K}$, su ideal de anulación es
+    \[
+        I(X) := \bigl\{ f \in \K[x_1,\dots,x_n] : f(p) = 0 \text{ para todo } p \in X \bigr\}.
+    \]
+    Para $f_1,\dots,f_r \in \K[x_1,\dots,x_n]$, abreviamos $V(f_1,\dots,f_r) := V(\langle f_1,\dots,f_r \rangle)$.
+    \item \textbf{Anillos noetherianos y teorema de la base de Hilbert:} Un anillo conmutativo con unidad $A$ es \emph{noetheriano} si todo ideal de $A$ es finitamente generado (equivalentemente, si todo submódulo de un $A$-módulo finitamente generado es finitamente generado). Por el teorema de la base de Hilbert, si $A$ es noetheriano entonces $A[x]$ también lo es; por inducción, toda $A$-álgebra finitamente generada $A[a_1,\dots,a_n]$ (y en particular $\K[x_1,\dots,x_n]$) es noetheriana.
+    \item \textbf{Anillo local en un punto:} Para $p = (a,b) \in \A^2_{\K}$, el \emph{anillo local} de $\A^2_{\K}$ en $p$ es el subanillo del cuerpo de fracciones $\K(x,y)$ dado por
+    \[
+        \OO_p := \left\{ \frac{u}{v} \in \K(x,y) : u, v \in \K[x,y],\ v(p) \neq 0 \right\}.
+    \]
+    Es un anillo local cuyo único ideal maximal es
+    \[
+        I_p := \left\{ \frac{u}{v} \in \OO_p : u(p) = 0 \right\} = \langle x-a, y-b \rangle_{\OO_p},
+    \]
+    y cuyo grupo de unidades es $\OO_p^\times = \OO_p \setminus I_p = \{ u/v \in \OO_p : u(p) \neq 0 \}$. Además, la evaluación en $p$ induce un isomorfismo de cuerpos $\OO_p / I_p \cong \K$.
+    \item \textbf{Multiplicidad de intersección:} Dados $f, g \in \K[x,y]$ y un punto $p \in \A^2_{\K}$, denotamos por $\langle f, g \rangle \OO_p$ (o simplemente $\langle f, g \rangle$ cuando el anillo ambiente $\OO_p$ quede claro por el contexto) al ideal generado por $f$ y $g$ en $\OO_p$. La \emph{multiplicidad de intersección} de $f$ y $g$ en $p$ es
+    \[
+        \mu_p(f,g) := \dim_{\K}\bigl(\OO_p / \langle f, g \rangle\bigr).
+    \]
+    Obsérvese que si $p \notin V(f,g)$, entonces $f(p) \neq 0$ o $g(p) \neq 0$, luego $f$ o $g$ es una unidad en $\OO_p$, de modo que $\langle f, g \rangle \OO_p = \OO_p$ y $\mu_p(f,g) = 0$.
+\end{itemize}
+
+%======================================================================
+\section{El Teorema de los Ceros de Hilbert (Nullstellensatz)}
+\label{sec:nullstellensatz}
+%======================================================================
+
+El teorema de los ceros de Hilbert (\emph{Nullstellensatz}) es el puente fundamental entre el álgebra de los ideales de $\K[x_1,\dots,x_n]$ y la geometría de los conjuntos algebraicos en $\A^n_{\K}$. En las notas de curso este resultado se invoca remitiendo a un corolario previo; aquí presentamos una demostración completamente autocontenida de su forma débil (vía el lema de Artin--Tate y el lema de Zariski) y deducimos de ella la forma fuerte mediante el truco de Rabinowitsch.
+
+\begin{lema}[Lema de Artin--Tate]
+\label{lem:artin-tate}
+Sean $A \subseteq B \subseteq C$ anillos conmutativos con unidad tales que:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item $A$ es noetheriano;
+    \item $C$ es una $A$-álgebra finitamente generada;
+    \item $C$ es un $B$-módulo finitamente generado.
+\end{enumerate}
+Entonces $B$ es una $A$-álgebra finitamente generada.
+\end{lema}
+
+\begin{proof}
+Por hipótesis, existen $x_1,\dots,x_m \in C$ tales que $C = A[x_1,\dots,x_m]$, y existen $y_1,\dots,y_r \in C$ tales que $C = \sum_{j=1}^r B y_j$. Expresamos cada generador $x_i$ y cada producto $y_j y_k$ como combinación $B$-lineal de $y_1,\dots,y_r$:
+\[
+    x_i = \sum_{j=1}^r b_{ij}\, y_j \quad (1 \le i \le m), \qquad
+    y_j y_k = \sum_{\ell=1}^r c_{jk\ell}\, y_\ell \quad (1 \le j, k \le r),
+\]
+con $b_{ij}, c_{jk\ell} \in B$. Consideremos la $A$-subálgebra $B_0 \subseteq B$ generada por el conjunto finito de coeficientes $\{b_{ij}, c_{jk\ell}\}$.
+
+En primer lugar, como $A$ es noetheriano y $B_0$ es una $A$-álgebra finitamente generada, el teorema de la base de Hilbert asegura que $B_0$ es un anillo noetheriano.
+
+En segundo lugar, afirmamos que $C = \sum_{j=1}^r B_0 y_j$. En efecto, sea $M := \sum_{j=1}^r B_0 y_j \subseteq C$. Por construcción, $M$ es un $B_0$-submódulo de $C$ cerrado bajo la multiplicación (pues cada $y_j y_k$ pertenece a $M$), de modo que $A + M$ es una $A$-subálgebra de $C$ que contiene a $x_1,\dots,x_m$. Como $C = A[x_1,\dots,x_m]$, deducimos que $C = A + M$; en particular, $1 \in C = B_0 + M$, luego $C$ es un $B_0$-módulo finitamente generado por $\{1, y_1,\dots,y_r\}$.
+
+Finalmente, como $B_0 \subseteq B \subseteq C$, $B$ es un $B_0$-submódulo del $B_0$-módulo finitamente generado $C$. Al ser $B_0$ noetheriano, $B$ es también un $B_0$-módulo finitamente generado: existen $z_1,\dots,z_s \in B$ tales que $B = \sum_{t=1}^s B_0 z_t$. En consecuencia,
+\[
+    B = A\bigl[\{b_{ij}\},\, \{c_{jk\ell}\},\, z_1,\dots,z_s\bigr],
+\]
+lo que prueba que $B$ es una $A$-álgebra finitamente generada.
+\end{proof}
+
+\begin{lema}[Lema de Zariski]
+\label{lem:zariski}
+Sea $\K$ un cuerpo y sea $L$ una extensión de cuerpos de $\K$. Si $L$ es finitamente generado como $\K$-álgebra, entonces $L$ es una extensión algebraica (y por tanto finita) de $\K$.
+\end{lema}
+
+\begin{proof}
+Escribamos $L = \K[a_1,\dots,a_n]$. Supongamos por contradicción que $L/\K$ no es algebraica. Entonces al menos uno de los generadores $a_i$ es trascendente sobre $\K$. Reordenando los índices, sea $\{t_1,\dots,t_r\} \subseteq \{a_1,\dots,a_n\}$ ($r \ge 1$) un subconjunto algebraicamente independiente maximal sobre $\K$.
+
+Sea $F := \K(t_1,\dots,t_r) \subseteq L$ el cuerpo de funciones racionales en $t_1,\dots,t_r$. Por la maximalidad de $\{t_1,\dots,t_r\}$, cada $a_i$ ($1 \le i \le n$) es algebraico sobre $F$. Dado que $L = F[a_1,\dots,a_n]$ está generado sobre $F$ por un número finito de elementos algebraicos, la extensión $L/F$ es de grado finito, es decir, $L$ es un $F$-módulo finitamente generado.
+
+Aplicamos ahora el Lema de Artin--Tate (Lema~\ref{lem:artin-tate}) a la cadena de anillos $\K \subseteq F \subseteq L$: el cuerpo $\K$ es noetheriano, $L$ es una $\K$-álgebra finitamente generada y $L$ es un $F$-módulo finitamente generado. Por consiguiente, $F = \K(t_1,\dots,t_r)$ es una $\K$-álgebra finitamente generada.
+
+Veamos que esto es imposible para $r \ge 1$. Denotemos $R := \K[t_1,\dots,t_r]$. Como $F$ es una $\K$-álgebra finitamente generada, existen $g_1,\dots,g_s, h_1,\dots,h_s \in R$ con $h_j \neq 0$ tales que
+\[
+    F = \K\left[\frac{g_1}{h_1}, \dots, \frac{g_s}{h_s}\right].
+\]
+(Nótese que $s \ge 1$, pues $t_1 \in F \setminus \K$.) Sea $h := h_1 \cdots h_s \in R \setminus \{0\}$. Todo elemento de $F$ es un polinomio en las fracciones $g_j/h_j$ con coeficientes en $\K$ y, por tanto, puede escribirse de la forma $f / h^m$ para ciertos $f \in R$ y $m \ge 0$.
+
+Consideremos ahora el polinomio
+\[
+    p := 1 + t_1 h \in R.
+\]
+Como $h \neq 0$, el grado de $t_1 h$ en la variable $t_1$ es $1 + \deg_{t_1}(h) \ge 1$, por lo que $\deg_{t_1}(p) = 1 + \deg_{t_1}(h) \ge 1$. En particular, $p \neq 0$ y $p$ no es una unidad en $R$ (pues las unidades de $R$ son las constantes no nulas $\K^\times$). Sin embargo, $p^{-1} \in F$, así que existen $f \in R$ y $m \ge 0$ tales que $p^{-1} = f/h^m$, esto es,
+\[
+    h^m = f p \quad \text{en } R.
+\]
+Pasemos al anillo cociente $R/\langle p \rangle$. En dicho cociente se tiene $\overline{1} + \overline{t_1}\,\overline{h} = \overline{p} = \overline{0}$, es decir, $(-\overline{t_1})\,\overline{h} = \overline{1}$. Elevando a la $m$-ésima potencia obtenemos $(-\overline{t_1})^m\,\overline{h}^m = \overline{1}$. Por otro lado, la relación $h^m = fp$ implica $\overline{h}^m = \overline{0}$ en $R/\langle p \rangle$. De ambas igualdades resulta $\overline{1} = \overline{0}$ en $R/\langle p \rangle$, es decir, $1 \in \langle p \rangle$, lo que contradice que $p \notin R^\times$.
+
+Concluimos que $L/\K$ es una extensión algebraica. Como $L = \K[a_1,\dots,a_n]$ está generado por un número finito de elementos algebraicos sobre $\K$, resulta $[L:\K] < \infty$.
+\end{proof}
+
+Con el lema de Zariski establecido, la forma débil del Nullstellensatz sigue de manera casi inmediata.
+
+\begin{teorema}[Nullstellensatz débil]
+\label{thm:nullstellensatz-debil}
+Sea $\K$ un cuerpo algebraicamente cerrado y sea $I \subseteq \K[x_1,\dots,x_n]$ un ideal tal que $V(I) = \emptyset$. Entonces $1 \in I$ \textup{(}es decir, $I = \K[x_1,\dots,x_n]$\textup{)}.
+\end{teorema}
+
+\begin{proof}
+Probamos el contrarrecíproco: supongamos que $1 \notin I$, es decir, que $I$ es un ideal propio de $R := \K[x_1,\dots,x_n]$, y demostraremos que $V(I) \neq \emptyset$.
+
+Como $R$ es un anillo noetheriano, la familia no vacía de todos los ideales propios de $R$ que contienen a $I$ posee un elemento maximal $\mm$ (de lo contrario, podría construirse una cadena estrictamente creciente infinita de ideales propios). Entonces $\mm$ es un ideal maximal de $R$ con $I \subseteq \mm$, y el cociente
+\[
+    L := \K[x_1,\dots,x_n]/\mm
+\]
+es un cuerpo que contiene a $\K$ (vía la composición $\K \hookrightarrow R \twoheadrightarrow L$, que es inyectiva por ser $\K$ un cuerpo y $1 \notin \mm$). Además, $L = \K[\bar{x}_1,\dots,\bar{x}_n]$ es finitamente generado como $\K$-álgebra.
+
+Por el Lema de Zariski (Lema~\ref{lem:zariski}), la extensión $L/\K$ es algebraica. Dado que $\K$ es algebraicamente cerrado, la única extensión algebraica de $\K$ es el propio $\K$; por tanto, $\K \hookrightarrow L$ es un isomorfismo. En consecuencia, para cada $i \in \{1,\dots,n\}$ existe un único escalar $a_i \in \K$ tal que $\bar{x}_i = \bar{a}_i$ en $L$, lo cual equivale a que $x_i - a_i \in \mm$.
+
+Definamos el punto $p := (a_1,\dots,a_n) \in \A^n_{\K}$. Como $x_i - a_i \in \mm$ para todo $i$, se tiene la inclusión de ideales
+\[
+    \langle x_1 - a_1, \dots, x_n - a_n \rangle \subseteq \mm \subsetneq \K[x_1,\dots,x_n].
+\]
+Observemos que todo polinomio $f \in \K[x_1,\dots,x_n]$ puede desarrollarse en potencias de $(x_1-a_1),\dots,(x_n-a_n)$ como $f(x_1,\dots,x_n) = f(p) + g$ con $g \in \langle x_1 - a_1,\dots,x_n - a_n \rangle$. En particular, si $f \in I \subseteq \mm$, entonces $f(p) = f - g \in \mm \cap \K = \{0\}$, pues $\mm$ es propio y todo elemento no nulo de $\K$ es una unidad. Así $f(p) = 0$ para todo $f \in I$, esto es, $p \in V(I)$, luego $V(I) \neq \emptyset$.
+\end{proof}
+
+Recordemos que el \emph{radical} de un ideal $J \subseteq \K[x_1,\dots,x_n]$ es el ideal
+\[
+    \sqrt{J} := \bigl\{ f \in \K[x_1,\dots,x_n] : \text{existe } m \ge 1 \text{ tal que } f^m \in J \bigr\}.
+\]
+Del Nullstellensatz débil se deduce la forma fuerte mediante el célebre \emph{truco de Rabinowitsch}.
+
+\begin{teorema}[Nullstellensatz fuerte]
+\label{thm:nullstellensatz-fuerte}
+Sea $\K$ un cuerpo algebraicamente cerrado y sea $J \subseteq \K[x_1,\dots,x_n]$ un ideal cualquiera. Entonces
+\[
+    I\bigl(V(J)\bigr) = \sqrt{J}.
+\]
+\end{teorema}
+
+\begin{proof}
+La inclusión $\sqrt{J} \subseteq I(V(J))$ vale sobre cualquier cuerpo: si $f \in \sqrt{J}$, existe $m \ge 1$ tal que $f^m \in J$; luego para todo $p \in V(J)$ se cumple $f(p)^m = 0$ en $\K$, lo cual implica $f(p) = 0$, es decir, $f \in I(V(J))$.
+
+Para la inclusión recíproca $I(V(J)) \subseteq \sqrt{J}$, sea $f \in I(V(J))$. Si $f = 0$, es claro que $f \in \sqrt{J}$. Supongamos $f \neq 0$, introduzcamos una nueva indeterminada $t$ y consideremos en el anillo $\K[x_1,\dots,x_n, t]$ el ideal
+\[
+    \widetilde{J} := J \cdot \K[x_1,\dots,x_n, t] + \langle 1 - t f \rangle.
+\]
+Afirmamos que $V(\widetilde{J}) = \emptyset$ en $\A^{n+1}_{\K}$. En efecto, si $(a_1,\dots,a_n, b) \in V(\widetilde{J})$, entonces todo $g \in J$ se anula en $p = (a_1,\dots,a_n)$, de modo que $p \in V(J)$. Como $f \in I(V(J))$, se sigue que $f(p) = 0$, pero entonces
+\[
+    (1 - t f)(a_1,\dots,a_n, b) = 1 - b \cdot 0 = 1 \neq 0,
+\]
+contradicción.
+
+Por el Nullstellensatz débil (Teorema~\ref{thm:nullstellensatz-debil}) aplicado en $n+1$ variables, se tiene $1 \in \widetilde{J}$. Existen por tanto $g_1,\dots,g_r \in J$ y $h_1,\dots,h_r, q \in \K[x_1,\dots,x_n, t]$ tales que
+\[
+    1 = \sum_{i=1}^r h_i(x_1,\dots,x_n, t)\, g_i(x_1,\dots,x_n) + q(x_1,\dots,x_n, t)\bigl(1 - t f(x_1,\dots,x_n)\bigr).
+\]
+Considerando esta identidad en el cuerpo de fracciones $\K(x_1,\dots,x_n)$ y evaluando en $t = 1/f$ (válido pues $f \neq 0$), el último sumando se anula y obtenemos
+\[
+    1 = \sum_{i=1}^r h_i\bigl(x_1,\dots,x_n, 1/f\bigr)\, g_i(x_1,\dots,x_n).
+\]
+Sea $N \ge 0$ el máximo de los grados respecto de $t$ de los polinomios $h_1,\dots,h_r$. Al multiplicar ambos miembros por $f^N$, cada producto $\tilde{h}_i := f^N h_i(x_1,\dots,x_n, 1/f)$ es un polinomio en $\K[x_1,\dots,x_n]$, y resulta
+\[
+    f^N = \sum_{i=1}^r \tilde{h}_i\, g_i \in J.
+\]
+(Si $N = 0$, entonces $1 \in J$ y también $f^1 \in J$.) En todo caso, $f \in \sqrt{J}$.
+\end{proof}
+
+\begin{observacion}[Significado geométrico]
+El Nullstellensatz fuerte establece que, sobre un cuerpo algebraicamente cerrado $\K$, las aplicaciones $X \mapsto I(X)$ y $J \mapsto V(J)$ determinan una \emph{biyección que invierte las inclusiones} entre el conjunto de subconjuntos algebraicos de $\A^n_{\K}$ y el conjunto de ideales radicales ($J = \sqrt{J}$) de $\K[x_1,\dots,x_n]$. En particular, dos ideales generan el mismo conjunto algebraico si y solo si tienen el mismo radical; la información que distingue a un ideal $J$ de $\sqrt{J}$ codifica precisamente las \emph{multiplicidades} de intersección y la estructura de esquema no reducido que estudiaremos en las secciones siguientes.
+\end{observacion}
+
+%======================================================================
+\section{Ideales maximales de \texorpdfstring{$\K[x,y]$}{K[x,y]}}
+\label{sec:ideales-maximales}
+%======================================================================
+
+Como primera consecuencia directa del Nullstellensatz débil, clasificamos por completo los ideales maximales del anillo de polinomios sobre un cuerpo algebraicamente cerrado.
+
+\begin{proposicion}[Biyección entre puntos e ideales maximales]
+\label{prop:ideales-maximales}
+Sea $\K$ un cuerpo algebraicamente cerrado. La aplicación
+\[
+    \Phi : \A^2_{\K} \longrightarrow \MaxSpec\bigl(\K[x,y]\bigr), \qquad p = (a,b) \longmapsto \mm_p := \langle x - a,\, y - b \rangle,
+\]
+es una biyección entre los puntos del plano afín $\A^2_{\K}$ y los ideales maximales de $\K[x,y]$. Más generalmente, en $\A^n_{\K}$ la asignación $(a_1,\dots,a_n) \mapsto \langle x_1 - a_1,\dots,x_n - a_n \rangle$ es una biyección entre $\A^n_{\K}$ y $\MaxSpec(\K[x_1,\dots,x_n])$.
+\end{proposicion}
+
+\begin{proof}
+Verificamos las tres propiedades sobre $\A^2_{\K}$ (la demostración en $n$ variables es idéntica):
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item \emph{Buena definición ($\mm_p$ es maximal):} Para $p = (a,b) \in \A^2_{\K}$, consideremos el homomorfismo de evaluación $\mathrm{ev}_p : \K[x,y] \to \K$, $h(x,y) \mapsto h(a,b)$. Es sobreyectivo pues $\mathrm{ev}_p(c) = c$ para toda constante $c \in \K$. Afirmamos que $\ker(\mathrm{ev}_p) = \mm_p$. La inclusión $\mm_p \subseteq \ker(\mathrm{ev}_p)$ es evidente. Recíprocamente, dado $h \in \K[x,y]$, haciendo el cambio de variables $u = x - a$, $v = y - b$, podemos escribir
+    \[
+        h(x,y) = h(a+u,\, b+v) = h(a,b) + u P(u,v) + v Q(u,v)
+    \]
+    para ciertos $P, Q \in \K[u,v]$. Si $h \in \ker(\mathrm{ev}_p)$, entonces $h(a,b) = 0$ y por tanto $h(x,y) = (x-a)P(x-a,y-b) + (y-b)Q(x-a,y-b) \in \mm_p$. Por el primer teorema de isomorfía, $\K[x,y]/\mm_p \cong \K$ es un cuerpo, de donde $\mm_p$ es un ideal maximal.
+    \item \emph{Inyectividad:} Si $\mm_p = \mm_q$ con $p = (a,b)$ y $q = (a',b')$, entonces $x - a \in \mm_q = \ker(\mathrm{ev}_q)$ y $y - b \in \mm_q = \ker(\mathrm{ev}_q)$, luego $a' - a = 0$ y $b' - b = 0$, esto es, $p = q$.
+    \item \emph{Sobreyectividad:} Sea $\mm \subseteq \K[x,y]$ un ideal maximal. Como $1 \notin \mm$ y $\K$ es algebraicamente cerrado, el Nullstellensatz débil (Teorema~\ref{thm:nullstellensatz-debil}) garantiza que $V(\mm) \neq \emptyset$. Sea $p = (a,b) \in V(\mm)$. Entonces todo $h \in \mm$ satisface $h(a,b) = 0$, es decir, $\mm \subseteq \ker(\mathrm{ev}_p) = \mm_p \subsetneq \K[x,y]$. Por la maximalidad de $\mm$, concluimos que $\mm = \mm_p$. \qedhere
+\end{enumerate}
+\end{proof}
+
+\begin{ejemplo}[Fallo de la biyección sobre cuerpos no algebraicamente cerrados]
+\label{ej:maximal-real}
+Tomemos $\K = \R$ y consideremos el ideal $\mm := \langle x^2 + 1,\, y \rangle \subseteq \R[x,y]$. Como
+\[
+    \R[x,y]/\mm \cong \R[x]/\langle x^2 + 1 \rangle \cong \C
+\]
+es un cuerpo, $\mm$ es un ideal maximal de $\R[x,y]$. Sin embargo, $x^2 + 1$ no tiene raíces reales, de modo que $V_{\R}(\mm) = \emptyset$. Así pues, $\mm$ no es de la forma $\langle x - a,\, y - b \rangle$ para ningún punto $(a,b) \in \A^2_{\R}$ (geométricamente, $\mm$ corresponde al par de puntos conjugados $(i,0)$ y $(-i,0)$ de $\A^2_{\C}$).
+\end{ejemplo}
+
+%======================================================================
+\section{Finitud dimensional y nilpotencia del ideal maximal}
+\label{sec:nilpotencia}
+%======================================================================
+
+En el estudio local de la intersección de dos curvas afines $V(f)$ y $V(g)$ sin componentes comunes (es decir, con $f, g \in \K[x,y]$ coprimos), resulta esencial saber primero que tanto el cociente global $\K[x,y]/\langle f, g \rangle$ como los cocientes locales $\OO_p/\langle f, g \rangle$ son espacios vectoriales de \emph{dimensión finita} sobre $\K$. Estableceremos este hecho de manera completamente rigurosa y sin circularidad antes de probar la nilpotencia de $I_p$ en $\OO_p/\langle f, g \rangle$.
+
+\begin{lema}[Eliminación de variables para polinomios coprimos]
+\label{lem:eliminacion}
+Sean $f, g \in \K[x,y]$ dos polinomios coprimos. Entonces existen polinomios no nulos $c(x) \in \K[x] \setminus \{0\}$ y $d(y) \in \K[y] \setminus \{0\}$ tales que
+\[
+    c(x) \in \langle f, g \rangle \qquad \text{y} \qquad d(y) \in \langle f, g \rangle
+\]
+en el anillo $\K[x,y]$.
+\end{lema}
+
+\begin{proof}
+Consideremos $f, g$ como elementos del anillo de polinomios $\K(x)[y]$ en la variable $y$ sobre el cuerpo $\K(x)$. Afirmamos que $f$ y $g$ siguen siendo coprimos en $\K(x)[y]$. En efecto, supongamos que existiera un divisor común $h \in \K(x)[y]$ de $f$ y $g$ con $\deg_y(h) \ge 1$. Multiplicando $h$ por un elemento adecuado de $\K(x)^\times$ (limpiando denominadores y dividiendo por el contenido en el DFU $\K[x]$), obtenemos un polinomio primitivo $\tilde{h} \in \K[x][y]$ de grado positivo en $y$ que divide a $f$ y a $g$ en $\K(x)[y]$. Por el lema de Gauss, $\tilde{h}$ divide a $f$ y a $g$ en $\K[x][y] = \K[x,y]$, contradiciendo que $f$ y $g$ son coprimos en $\K[x,y]$.
+
+Como $\K(x)[y]$ es un dominio de ideales principales, la identidad de Bézout proporciona $\tilde{a}, \tilde{b} \in \K(x)[y]$ tales que
+\[
+    \tilde{a} f + \tilde{b} g = 1 \quad \text{en } \K(x)[y].
+\]
+Sea $c(x) \in \K[x] \setminus \{0\}$ un denominador común de todos los coeficientes (en $\K(x)$) de $\tilde{a}$ y $\tilde{b}$. Multiplicando la igualdad anterior por $c(x)$, obtenemos polinomios $a := c(x)\tilde{a}$ y $b := c(x)\tilde{b}$ en $\K[x,y]$ tales que
+\[
+    a f + b g = c(x),
+\]
+de modo que $c(x) \in \langle f, g \rangle$. Intercambiando los papeles de $x$ e $y$, el mismo argumento produce un polinomio no nulo $d(y) \in \K[y] \setminus \{0\}$ perteneciente a $\langle f, g \rangle$.
+\end{proof}
+
+\begin{proposicion}[Finitud de $V(f,g)$ y de las dimensiones global y local]
+\label{prop:finitud}
+Sean $f, g \in \K[x,y]$ dos polinomios coprimos, y sean $c(x) \in \K[x] \setminus \{0\}$ y $d(y) \in \K[y] \setminus \{0\}$ como en el Lema~\ref{lem:eliminacion}. Entonces:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item El conjunto $V(f,g) \subseteq \A^2_{\K}$ es finito, con $|V(f,g)| \le \deg(c)\cdot \deg(d)$.
+    \item El cociente global es de dimensión finita sobre $\K$:
+    \[
+        \dim_{\K}\bigl(\K[x,y]/\langle f, g \rangle\bigr) \le \deg(c)\cdot \deg(d) < \infty.
+    \]
+    \item Para todo $p \in \A^2_{\K}$, el cociente local es de dimensión finita sobre $\K$:
+    \[
+        \mu_p(f,g) = \dim_{\K}\bigl(\OO_p / \langle f, g \rangle\bigr) \le \dim_{\K}\bigl(\K[x,y]/\langle f, g \rangle\bigr) < \infty.
+    \]
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+Denotemos $r := \deg(c) \ge 0$ y $s := \deg(d) \ge 0$.
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Como $c(x), d(y) \in \langle f, g \rangle$, todo punto $(a,b) \in V(f,g)$ satisface $c(a) = 0$ y $d(b) = 0$. Dado que $c$ tiene a lo sumo $r$ raíces en $\K$ y $d$ tiene a lo sumo $s$ raíces en $\K$, resulta $|V(f,g)| \le r s$.
+    \item Como $\langle c(x), d(y) \rangle \subseteq \langle f, g \rangle$, la proyección canónica $\K[x,y]/\langle c(x), d(y) \rangle \twoheadrightarrow \K[x,y]/\langle f, g \rangle$ es sobreyectiva. Por división euclidiana respecto de $c(x)$ en $\K[x]$ y respecto de $d(y)$ en $\K[y]$, todo polinomio $h \in \K[x,y]$ es congruente módulo $\langle c(x), d(y) \rangle$ a una combinación $\K$-lineal de los $r s$ monomios $\{x^i y^j : 0 \le i < r,\ 0 \le j < s\}$ (si $r=0$ o $s=0$, el cociente es nulo). Por consiguiente,
+    \[
+        \dim_{\K}\bigl(\K[x,y]/\langle f, g \rangle\bigr) \le \dim_{\K}\bigl(\K[x,y]/\langle c(x), d(y) \rangle\bigr) = r s < \infty.
+    \]
+    \item Sea $A := \K[x,y]/\langle f, g \rangle$, sea $B := \OO_p / \langle f, g \rangle \OO_p$, y consideremos el homomorfismo natural de $\K$-álgebras $\pi : A \to B$, $[h] \mapsto [h/1]$. Su imagen $M := \im(\pi)$ es un $\K$-subespacio de $B$ de dimensión finita, pues $\dim_{\K}(M) \le \dim_{\K}(A) < \infty$ por el inciso~\textup{(ii)}.
+
+    Sea ahora $v \in \K[x,y]$ cualquier polinomio con $v(p) \neq 0$. Como $v \in \OO_p^\times$, la clase $[v]_B$ es invertible en $B$ (con inversa $[1/v]_B$), de modo que la multiplicación por $[v]_B$ define un automorfismo $\K$-lineal $B \to B$. Al restringir esta aplicación a $M$, observamos que $[v]_B \cdot [h]_B = [vh]_B \in M$ para todo $h \in \K[x,y]$, por lo que obtenemos un endomorfismo $\K$-lineal \emph{inyectivo} $\mu_v : M \to M$. Como $\dim_{\K}(M) < \infty$, $\mu_v$ es necesariamente \emph{sobreyectivo}.
+
+    Así, dado un elemento arbitrario $[u/v]_B \in B$ (con $u, v \in \K[x,y]$, $v(p) \neq 0$), existe $w \in \K[x,y]$ tal que $[v]_B [w]_B = [u]_B$, y multiplicando por $[1/v]_B$ en $B$ se obtiene $[u/v]_B = [w]_B \in M$. Por lo tanto, $B = M$ y $\dim_{\K}(B) = \dim_{\K}(M) \le \dim_{\K}(A) < \infty$. \qedhere
+\end{enumerate}
+\end{proof}
+
+El ingrediente algebraico clave para la nilpotencia del ideal maximal $I_p$ en $\OO_p/\langle f, g \rangle$ es el lema de Nakayama.
+
+\begin{lema}[Lema de Nakayama]
+\label{lem:nakayama}
+Sea $(R, \mm)$ un anillo local con ideal maximal $\mm$, y sea $M$ un $R$-módulo finitamente generado. Si $\mm M = M$, entonces $M = 0$.
+\end{lema}
+
+\begin{proof}
+Supongamos por contradicción que $M \neq 0$, y elijamos un conjunto generador $\{m_1, \dots, m_r\}$ de $M$ como $R$-módulo de cardinalidad mínima $r \ge 1$. Como $m_r \in M = \mm M$, existen elementos $g_1, \dots, g_r \in \mm$ tales que
+\[
+    m_r = g_1 m_1 + \dots + g_{r-1} m_{r-1} + g_r m_r,
+\]
+lo que se reescribe como
+\[
+    (1 - g_r)\, m_r = g_1 m_1 + \dots + g_{r-1} m_{r-1}
+\]
+(con el segundo miembro igual a $0$ si $r = 1$). Como $g_r \in \mm$, necesariamente $1 - g_r \notin \mm$ (de lo contrario $1 = (1-g_r) + g_r \in \mm$, imposible). Al ser $(R,\mm)$ local, todo elemento fuera de $\mm$ es una unidad; por tanto $1 - g_r \in R^\times$. Multiplicando por $(1 - g_r)^{-1}$ obtenemos
+\[
+    m_r = (1 - g_r)^{-1} g_1 m_1 + \dots + (1 - g_r)^{-1} g_{r-1} m_{r-1}.
+\]
+Si $r = 1$, esto da $m_1 = 0$, contradiciendo $M \neq 0$; si $r \ge 2$, implica $m_r \in \langle m_1, \dots, m_{r-1} \rangle_R$, contradiciendo la minimalidad de $r$. Por consiguiente, $M = 0$.
+\end{proof}
+
+Antes de aplicar el lema de Nakayama a las potencias de $I_p$, verificamos explícitamente la generación finita de $I_p^n$: para $p = (a,b) \in \A^2_{\K}$, el ideal maximal de $\OO_p$ es $I_p = \langle x - a,\, y - b \rangle_{\OO_p}$ (pues si $u/v \in I_p$, entonces $u(a,b) = 0$, luego $u \in \mm_p = \langle x-a, y-b \rangle_{\K[x,y]}$ como en la Proposición~\ref{prop:ideales-maximales}, y $1/v \in \OO_p$). En consecuencia, para todo entero $n \ge 1$, la potencia $I_p^n$ es un $\OO_p$-módulo finitamente generado por los $n + 1$ monomios
+\[
+    (x - a)^n,\quad (x - a)^{n-1}(y - b),\quad \dots,\quad (y - b)^n.
+\]
+Por ende, su imagen $\overline{I}_p^{\,n} := (I_p^n + \langle f, g \rangle)/\langle f, g \rangle$ en el cociente $\OO_p/\langle f, g \rangle$ es también un $\OO_p$-módulo finitamente generado.
+
+\begin{lema}[Nilpotencia del ideal maximal en el cociente local]
+\label{lem:nilpotencia}
+Sean $f, g \in \K[x,y]$ dos polinomios coprimos, sea $p \in V(f,g)$ y sea $I_p$ el ideal maximal del anillo local $\OO_p$. Entonces existe un entero positivo $n$ con
+\[
+    1 \le n \le \dim_{\K}\bigl(\OO_p / \langle f, g \rangle\bigr)
+\]
+tal que $I_p^n = 0$ en $\OO_p / \langle f, g \rangle$ \textup{(}es decir, $I_p^n \subseteq \langle f, g \rangle \OO_p$\textup{)}.
+\end{lema}
+
+\begin{proof}
+Denotemos $d := \dim_{\K}(\OO_p/\langle f, g \rangle)$, que es finito en virtud de la Proposición~\ref{prop:finitud}\textup{(iii)}. Como $p \in V(f,g)$, se tiene $\langle f, g \rangle \subseteq I_p$, por lo que $\langle f, g \rangle + I_p = I_p$ y $\OO_p / (\langle f, g \rangle + I_p) = \OO_p / I_p \cong \K$ tiene dimensión $1$; en particular, $d \ge 1$.
+
+Consideremos la cadena descendente de ideales de $\OO_p$:
+\[
+    \langle f, g \rangle + I_p \;\supseteq\; \langle f, g \rangle + I_p^2 \;\supseteq\; \cdots \;\supseteq\; \langle f, g \rangle + I_p^{d+1} \;\supseteq\; \langle f, g \rangle.
+\]
+Tomando cocientes de $\OO_p$ por cada ideal de la cadena, obtenemos una sucesión no decreciente de $d + 1$ enteros positivos acotada superiormente por $d$:
+\[
+    1 = \dim_{\K}\frac{\OO_p}{\langle f, g \rangle + I_p}
+    \le \dim_{\K}\frac{\OO_p}{\langle f, g \rangle + I_p^2}
+    \le \dots
+    \le \dim_{\K}\frac{\OO_p}{\langle f, g \rangle + I_p^{d+1}}
+    \le \dim_{\K}\frac{\OO_p}{\langle f, g \rangle} = d.
+\]
+Por el principio del palomar, al menos dos términos consecutivos deben coincidir: existe un entero $n \in \{1, \dots, d\}$ tal que
+\[
+    \dim_{\K}\frac{\OO_p}{\langle f, g \rangle + I_p^n} = \dim_{\K}\frac{\OO_p}{\langle f, g \rangle + I_p^{n+1}}.
+\]
+Como $\langle f, g \rangle + I_p^{n+1} \subseteq \langle f, g \rangle + I_p^n$, el núcleo de la proyección sobreyectiva
+\[
+    \frac{\OO_p}{\langle f, g \rangle + I_p^{n+1}} \twoheadrightarrow \frac{\OO_p}{\langle f, g \rangle + I_p^n}
+\]
+tiene dimensión cero, lo que implica la igualdad de ideales $\langle f, g \rangle + I_p^n = \langle f, g \rangle + I_p^{n+1}$ en $\OO_p$.
+
+Pasando al anillo cociente $\OO_p / \langle f, g \rangle$, esto significa que el $\OO_p$-módulo $M := \overline{I}_p^{\,n} = (\langle f, g \rangle + I_p^n)/\langle f, g \rangle$ satisface
+\[
+    I_p \cdot M = \overline{I}_p^{\,n+1} = \overline{I}_p^{\,n} = M.
+\]
+Dado que $(\OO_p, I_p)$ es un anillo local y $M$ es un $\OO_p$-módulo finitamente generado (por las clases de $(x-a)^i(y-b)^{n-i}$ con $0 \le i \le n$), el Lema de Nakayama (Lema~\ref{lem:nakayama}) implica $M = 0$. Por consiguiente, $I_p^n = 0$ en $\OO_p/\langle f, g \rangle$.
+\end{proof}
+
+%======================================================================
+\section{Sobreyectividad sobre cocientes locales}
+\label{sec:cocientes-locales}
+%======================================================================
+
+En la Proposición~\ref{prop:finitud}\textup{(iii)} obtuvimos la sobreyectividad del homomorfismo $\K[x,y] \to \OO_p/\langle f, g \rangle$ mediante un argumento no constructivo de álgebra lineal. Gracias a la nilpotencia del ideal maximal (Lema~\ref{lem:nilpotencia}), podemos ahora exhibir una demostración directa y \emph{constructiva}, que calcula explícitamente un representante polinómico para cada fracción de $\OO_p/\langle f, g \rangle$ mediante una serie geométrica truncada.
+
+\begin{corolario}[Sobreyectividad constructiva sobre cocientes locales]
+\label{cor:sobreyectividad-local}
+Sean $f, g \in \K[x,y]$ dos polinomios coprimos y sea $p \in V(f,g)$. Entonces el homomorfismo de $\K$-álgebras
+\[
+    \pi : \K[x,y] \longrightarrow \OO_p / \langle f, g \rangle, \qquad h \longmapsto [h]_{\langle f, g \rangle},
+\]
+es sobreyectivo.
+\end{corolario}
+
+\begin{proof}
+Sea $[r/q] \in \OO_p / \langle f, g \rangle$ un elemento arbitrario, donde $r, q \in \K[x,y]$ y $c := q(p) \in \K^\times$. Definimos el polinomio
+\[
+    u := 1 - c^{-1} q \in \K[x,y],
+\]
+de modo que $q = c(1 - u)$. Evaluando en $p$ obtenemos $u(p) = 1 - c^{-1} q(p) = 1 - 1 = 0$, luego $u \in I_p$.
+
+Por el Lema~\ref{lem:nilpotencia}, existe un entero positivo $n$ tal que $I_p^n = 0$ en $\OO_p/\langle f, g \rangle$; en particular, $[u^n] = 0$. De la identidad polinómica
+\[
+    (1 - u)\bigl(1 + u + u^2 + \dots + u^{n-1}\bigr) = 1 - u^n
+\]
+se deduce, al pasar al cociente $\OO_p/\langle f, g \rangle$, que
+\[
+    [1 - u] \cdot \bigl[1 + u + \dots + u^{n-1}\bigr] = [1] - [u^n] = [1].
+\]
+Por lo tanto, el inverso de $[1 - u]$ en $\OO_p/\langle f, g \rangle$ es $[1 + u + \dots + u^{n-1}]$, y consecuentemente
+\[
+    [q]^{-1} = c^{-1}[1 - u]^{-1} = c^{-1}\bigl[1 + u + \dots + u^{n-1}\bigr].
+\]
+Multiplicando por $[r]$ resulta
+\[
+    \left[\frac{r}{q}\right] = [r]\cdot [q]^{-1} = \Bigl[c^{-1} r \bigl(1 + u + \dots + u^{n-1}\bigr)\Bigr] = \pi\Bigl(c^{-1} r \bigl(1 + u + \dots + u^{n-1}\bigr)\Bigr).
+\]
+Como $c^{-1} r (1 + u + \dots + u^{n-1}) \in \K[x,y]$, queda probada la sobreyectividad de $\pi$.
+\end{proof}
+
+\begin{observacion}
+Intuitivamente, el Corolario~\ref{cor:sobreyectividad-local} expresa que, módulo $\langle f, g \rangle$, toda función racional regular en $p$ coincide con su «desarrollo de Taylor» polinómico en torno a $p$ truncado al orden $n - 1$, pues las potencias de orden $\ge n$ del ideal maximal $I_p$ se anulan en $\OO_p / \langle f, g \rangle$.
+\end{observacion}
+
+%======================================================================
+\section{El principio local-global}
+\label{sec:local-global}
+%======================================================================
+
+Reunimos ahora las piezas construidas en las secciones anteriores para establecer el resultado central del capítulo: la descomposición del anillo de coordenadas global $\K[x,y]/\langle f, g \rangle$ en el producto de los anillos locales de intersección.
+
+\begin{teorema}[Principio local-global]
+\label{thm:local-global}
+Sean $f, g \in \K[x,y]$ dos polinomios coprimos. El homomorfismo de $\K$-álgebras
+\[
+    \phi : \K[x,y]/\langle f, g \rangle \longrightarrow \prod_{p \in V(f,g)} \OO_p / \langle f, g \rangle, \qquad [h]_{\langle f,g \rangle} \longmapsto \bigl([h]_{\langle f,g \rangle \OO_p}\bigr)_{p \in V(f,g)},
+\]
+es sobreyectivo. En particular,
+\[
+    \sum_{p \in V(f,g)} \mu_p(f,g) \le \dim_{\K}\bigl(\K[x,y]/\langle f, g \rangle\bigr).
+\]
+Además, si $\K$ es algebraicamente cerrado, entonces $\phi$ es un isomorfismo de $\K$-álgebras y se cumple la igualdad exacta:
+\[
+    \sum_{p \in V(f,g)} \mu_p(f,g) = \dim_{\K}\bigl(\K[x,y]/\langle f, g \rangle\bigr).
+\]
+\end{teorema}
+
+\begin{proof}
+Por la Proposición~\ref{prop:finitud}\textup{(i)}, el conjunto $V(f,g)$ es finito. Tratemos primero el caso degenerado $V(f,g) = \emptyset$: el producto vacío es el anillo nulo $\{0\}$ (de dimensión $0$), de modo que $\phi$ es trivialmente sobreyectivo y $0 \le \dim_{\K}(\K[x,y]/\langle f, g \rangle)$. Si además $\K$ es algebraicamente cerrado, el Nullstellensatz débil (Teorema~\ref{thm:nullstellensatz-debil}) implica $1 \in \langle f, g \rangle$, luego $\K[x,y]/\langle f, g \rangle = \{0\}$ y $\phi$ es un isomorfismo.
+
+Supongamos en adelante que $V(f,g) = \{p_0, p_1, \dots, p_m\}$ ($m \ge 0$), donde $p_i = (x_i, y_i)$ son puntos distintos dos a dos.
+
+\medskip
+\noindent\textbf{Paso 1: Sobreyectividad de $\phi$ (para cualquier cuerpo $\K$).}
+Por $\K$-linealidad, basta demostrar que, fijado cualquier índice $k \in \{0,\dots,m\}$ y cualquier elemento $a \in \OO_{p_k}$, existe un polinomio $w \in \K[x,y]$ cuya imagen bajo $\phi$ vale $[a]$ en la componente correspondiente a $p_k$ y $0$ en todas las componentes $p_i$ con $i \neq k$. Reordenando los puntos, podemos suponer sin pérdida de generalidad que $k = 0$.
+
+Definimos el polinomio separador
+\[
+    h(x,y) := \prod_{\substack{1 \le i \le m \\ x_i \neq x_0}} (x - x_i) \;\cdot\; \prod_{\substack{1 \le i \le m \\ y_i \neq y_0}} (y - y_i) \in \K[x,y],
+\]
+con la convención habitual de que todo producto vacío es igual a $1$ (en particular, si $m = 0$ entonces $h = 1$). Comprobemos el comportamiento de $h$ en los puntos de $V(f,g)$:
+\begin{itemize}[leftmargin=2em]
+    \item En $p_0 = (x_0, y_0)$, cada factor $(x_0 - x_i)$ o $(y_0 - y_i)$ es no nulo por construcción, luego $h(p_0) \neq 0$. Así pues, $h \in \OO_{p_0}^\times$.
+    \item Para cada $i \in \{1,\dots,m\}$, como $p_i \neq p_0$, se cumple necesariamente $x_i \neq x_0$ o $y_i \neq y_0$. En el primer caso el factor $(x - x_i)$ aparece en $h$, y en el segundo aparece $(y - y_i)$; en ambos casos resulta $h(p_i) = 0$, es decir, $h \in I_{p_i}$.
+\end{itemize}
+
+Elijamos un entero $n \ge 1$ tal que $n \ge \dim_{\K}(\OO_{p_i}/\langle f, g \rangle)$ para todo $i \in \{1,\dots,m\}$ (si $m = 0$, tómese $n = 1$). En virtud del Lema~\ref{lem:nilpotencia}, para cada $i \ge 1$ se tiene $I_{p_i}^n = 0$ en $\OO_{p_i}/\langle f, g \rangle$, y al ser $h \in I_{p_i}$ concluimos que
+\[
+    [h^n] = 0 \quad \text{en } \OO_{p_i}/\langle f, g \rangle \quad \text{para todo } i \in \{1,\dots,m\}.
+\]
+Por otro lado, $h(p_0)^n \neq 0$, de modo que $h^n \in \OO_{p_0}^\times$ y el cociente $a/h^n$ pertenece a $\OO_{p_0}$. Aplicando el Corolario~\ref{cor:sobreyectividad-local} en el punto $p_0$, existe un polinomio $u \in \K[x,y]$ tal que $[u] = [a/h^n]$ en $\OO_{p_0}/\langle f, g \rangle$.
+
+Sea entonces $w := u h^n \in \K[x,y]$. Sus imágenes locales satisfacen:
+\[
+    \bigl([w]_{\langle f,g \rangle \OO_{p_i}}\bigr) =
+    \begin{cases}
+        [u][h^n] = [a/h^n][h^n] = [a] & \text{en } \OO_{p_0}/\langle f, g \rangle, \\[4pt]
+        [u][h^n] = [u] \cdot 0 = 0 & \text{en } \OO_{p_i}/\langle f, g \rangle \text{ para todo } i \ge 1.
+    \end{cases}
+\]
+Repitiendo esta construcción para cada $p_k \in V(f,g)$ y sumando los polinomios obtenidos, concluimos que $\phi$ es sobreyectivo. Tomando dimensiones sobre $\K$ en la aplicación lineal sobreyectiva $\phi$ resulta inmediatamente
+\[
+    \sum_{p \in V(f,g)} \mu_p(f,g)
+    = \dim_{\K}\!\left(\prod_{p \in V(f,g)} \OO_p / \langle f, g \rangle\right)
+    \le \dim_{\K}\bigl(\K[x,y]/\langle f, g \rangle\bigr).
+\]
+
+\medskip
+\noindent\textbf{Paso 2: Inyectividad de $\phi$ cuando $\K$ es algebraicamente cerrado.}
+Sea $[u]_{\langle f, g \rangle} \in \ker(\phi)$, con $u \in \K[x,y]$. Consideremos el \emph{ideal transportador} (o cociente de ideales)
+\[
+    I := \bigl(\langle f, g \rangle : u\bigr) = \bigl\{ h \in \K[x,y] : h u \in \langle f, g \rangle \bigr\}.
+\]
+Es inmediato verificar que $I$ es un ideal de $\K[x,y]$ y que $\langle f, g \rangle \subseteq I$, de donde se sigue la inclusión de conjuntos de ceros
+\[
+    V(I) \subseteq V(f, g) = \{p_0, \dots, p_m\}.
+\]
+Afirmamos que $V(I) = \emptyset$. Supongamos por contradicción que existe algún $p \in V(I)$. Entonces $p \in V(f,g)$, y como $[u] \in \ker(\phi)$, la componente de $\phi([u])$ en $p$ se anula: $u \in \langle f, g \rangle \OO_p$. Esto significa que existen $a_1, a_2, d_1, d_2 \in \K[x,y]$ con $d_1(p) \neq 0$ y $d_2(p) \neq 0$ tales que
+\[
+    u = \frac{a_1}{d_1} f + \frac{a_2}{d_2} g \quad \text{en } \OO_p.
+\]
+Poniendo $d := d_1 d_2 \in \K[x,y]$, tenemos $d(p) = d_1(p)d_2(p) \neq 0$ y, multiplicando la igualdad anterior por $d$,
+\[
+    d u = (a_1 d_2) f + (a_2 d_1) g \in \langle f, g \rangle \subseteq \K[x,y].
+\]
+Por definición de $I$, esto implica $d \in I$. Como $p \in V(I)$, debería cumplirse $d(p) = 0$, contradicción.
+
+Por consiguiente, $V(I) = \emptyset$. Al ser $\K$ algebraicamente cerrado, el Nullstellensatz débil (Teorema~\ref{thm:nullstellensatz-debil}) asegura que $1 \in I$, esto es, $u = 1 \cdot u \in \langle f, g \rangle$, lo cual equivale a $[u]_{\langle f, g \rangle} = 0$. Así $\ker(\phi) = \{0\}$, luego $\phi$ es un isomorfismo y las dimensiones sobre $\K$ coinciden.
+\end{proof}
+
+La Figura~\ref{fig:local-global} resume la estructura conmutativa del principio local-global y su relación con las proyecciones locales del Corolario~\ref{cor:sobreyectividad-local}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    >=Latex,
+    node distance=1.6cm and 2.8cm,
+    box/.style={
+        draw=azulborde, fill=fondoazul, rounded corners=3pt,
+        inner sep=6pt, font=\small, align=center
+    },
+    subbox/.style={
+        draw=grisborde, fill=fondogris, rounded corners=3pt,
+        inner sep=5pt, font=\small, align=center
+    },
+    arr/.style={->, thick, azuloscuro}
+]
+    % Nodo superior: K[x,y]
+    \node[subbox] (pol) at (0, 2.3) {$\K[x,y]$};
+
+    % Fila media: cociente global y producto local
+    \node[box] (glob) at (-3.2, 0) {$\K[x,y]/\langle f, g \rangle$\\[2pt]
+        {\footnotesize\color{azuloscuro} $\dim_{\K} = \text{dimensión global}$}};
+    \node[box] (prod) at (3.2, 0) {$\displaystyle\prod_{p \in V(f,g)} \OO_p/\langle f, g \rangle$\\[2pt]
+        {\footnotesize\color{azuloscuro} $\dim_{\K} = \sum_{p \in V(f,g)} \mu_p(f,g)$}};
+
+    % Fila inferior: factores locales individuales
+    \node[subbox] (loc0) at (0.5, -2.5) {$\OO_{p_0}/\langle f, g \rangle$\\{\footnotesize $\dim = \mu_{p_0}$}};
+    \node[font=\large, azuloscuro] (dots) at (3.2, -2.5) {$\cdots$};
+    \node[subbox] (locm) at (5.9, -2.5) {$\OO_{p_m}/\langle f, g \rangle$\\{\footnotesize $\dim = \mu_{p_m}$}};
+
+    % Flechas superiores
+    \draw[arr, ->>] (pol) -- node[above left, font=\footnotesize] {proy.\ canónica} (glob);
+    \draw[arr, ->>] (pol) -- node[above right, font=\footnotesize] {$(\pi_p)_{p \in V(f,g)}$} (prod);
+
+    % Flecha horizontal principal (isomorfismo local-global)
+    \draw[arr] (glob) -- node[above, font=\small] {$\phi$}
+        node[below, font=\footnotesize, align=center] {sobreyectiva ($\forall \K$)\\isomorfismo ($\K = \overline{\K}$)} (prod);
+
+    % Proyecciones a factores locales
+    \draw[arr, ->>] (prod) -- node[left, font=\footnotesize, xshift=-2pt] {$\mathrm{pr}_{p_0}$} (loc0);
+    \draw[arr, ->>] (prod) -- node[right, font=\footnotesize, xshift=2pt] {$\mathrm{pr}_{p_m}$} (locm);
+
+    % Flecha curva desde K[x,y] a loc0 (Corolario 15.4.1)
+    \draw[arr, dashed, ->>] (glob.south) to[bend right=20]
+        node[below left, font=\footnotesize, align=center] {$\pi_{p_0}$ sobreyectiva\\(Cor.~\ref{cor:sobreyectividad-local})} (loc0.west);
+\end{tikzpicture}
+\caption{Diagrama conmutativo del principio local-global (Teorema~\ref{thm:local-global}). Cuando $\K$ es algebraicamente cerrado, $\phi$ es un isomorfismo de $\K$-álgebras que descompone el anillo de coordenadas global en el producto de los anillos locales de intersección.}
+\label{fig:local-global}
+\end{figure}
+
+\begin{observacion}[Analogía con el Teorema Chino del Resto y anillos artinianos]
+\label{obs:artiniano-tcr}
+Desde el punto de vista del álgebra conmutativa, el anillo cociente $A := \K[x,y]/\langle f, g \rangle$ es una $\K$-álgebra de dimensión finita (Proposición~\ref{prop:finitud}), y por tanto un \emph{anillo artiniano}: toda cadena descendente de ideales de $A$ es una cadena descendente de $\K$-subespacios vectoriales y, en consecuencia, se estabiliza.
+
+Por el teorema de estructura de los anillos artinianos (una generalización del Teorema Chino del Resto), todo anillo artiniano conmutativo se descompone de manera única como producto finito de sus localizaciones en sus ideales maximales:
+\[
+    A \;\cong\; \prod_{\mm \in \MaxSpec(A)} A_{\mm}.
+\]
+Cuando $\K$ es algebraicamente cerrado, los ideales maximales de $A = \K[x,y]/\langle f, g \rangle$ se corresponden biyectivamente con los ideales maximales $\mm_p$ de $\K[x,y]$ que contienen a $\langle f, g \rangle$, es decir, con los puntos $p \in V(f,g)$ (Proposición~\ref{prop:ideales-maximales}), y la localización $A_{\mm_p}$ coincide precisamente con $\OO_p/\langle f, g \rangle \OO_p$. Así pues, la demostración del Teorema~\ref{thm:local-global} constituye una versión completamente explícita y geométrica del Teorema Chino del Resto: los polinomios $w_k = u_k h_k^n$ construidos en el Paso~1 desempeñan el papel de los \emph{idempotentes ortogonales} que separan los factores locales.
+\end{observacion}
+
+%======================================================================
+\section{Ejemplos desarrollados y contraejemplos}
+\label{sec:ejemplos}
+%======================================================================
+
+Ilustramos a continuación el funcionamiento del principio local-global, el cálculo explícito de las multiplicidades locales y de la nilpotencia de $I_p$, así como la necesidad imprescindible de la hipótesis de clausura algebraica.
+
+\begin{ejemplo}[Descomposición local-global explícita sobre $\C$]
+\label{ej:parabola-dos-rectas}
+Consideremos sobre $\K = \C$ los polinomios coprimos
+\[
+    f(x,y) = y - x^2, \qquad g(x,y) = y(y - 1).
+\]
+Geométricamente, $V(f)$ es la parábola $y = x^2$ y $V(g)$ es la unión de las dos rectas horizontales $y = 0$ e $y = 1$. Los puntos de intersección son
+\[
+    V(f,g) = \bigl\{\, p_0 = (0,0),\quad p_1 = (1,1),\quad p_2 = (-1,1) \,\bigr\}.
+\]
+
+\noindent\textbf{Cálculo global.} Eliminando $y = x^2$ en el anillo cociente obtenemos
+\[
+    \C[x,y]/\langle y - x^2,\, y(y-1) \rangle \;\cong\; \C[x]/\langle x^2(x^2 - 1) \rangle = \C[x]/\langle x^2(x-1)(x+1) \rangle,
+\]
+que es un $\C$-espacio vectorial de dimensión $4$, con base $\{1, x, x^2, x^3\}$.
+
+\noindent\textbf{Cálculos locales.}
+\begin{itemize}[leftmargin=2em]
+    \item En $p_0 = (0,0)$: el factor $y - 1$ no se anula en $p_0$, luego $y - 1 \in \OO_{p_0}^\times$. Por tanto,
+    \[
+        \langle y - x^2,\, y(y-1) \rangle \OO_{p_0} = \langle y - x^2,\, y \rangle \OO_{p_0} = \langle x^2,\, y \rangle \OO_{p_0},
+    \]
+    de donde $\OO_{p_0}/\langle f, g \rangle \cong \C[x]/\langle x^2 \rangle$ y $\mu_{p_0}(f,g) = 2$ (la recta $y = 0$ es tangente a la parábola $y = x^2$ en el origen).
+    \item En $p_1 = (1,1)$: tanto $y$ como $x + 1$ son unidades en $\OO_{p_1}$, pues $y(p_1) = 1 \neq 0$ y $(x+1)(p_1) = 2 \neq 0$. Como $y - x^2 = (y-1) - (x-1)(x+1)$, resulta
+    \[
+        \langle y - x^2,\, y(y-1) \rangle \OO_{p_1} = \langle x - 1,\, y - 1 \rangle \OO_{p_1} = I_{p_1},
+    \]
+    luego $\OO_{p_1}/\langle f, g \rangle \cong \C$ y $\mu_{p_1}(f,g) = 1$ (intersección transversal).
+    \item En $p_2 = (-1,1)$: análogamente, $y$ y $x - 1$ son unidades en $\OO_{p_2}$, luego $\langle f, g \rangle \OO_{p_2} = \langle x + 1,\, y - 1 \rangle \OO_{p_2} = I_{p_2}$, $\OO_{p_2}/\langle f, g \rangle \cong \C$ y $\mu_{p_2}(f,g) = 1$.
+\end{itemize}
+
+\noindent\textbf{Isomorfismo explícito y verificación.} El isomorfismo local-global del Teorema~\ref{thm:local-global} se identifica con
+\[
+    \phi : \C[x]/\langle x^2(x-1)(x+1) \rangle \xrightarrow{\ \sim\ } \C[x]/\langle x^2 \rangle \times \C \times \C, \qquad
+    [P(x)] \longmapsto \bigl([P(0) + P'(0)x],\; P(1),\; P(-1)\bigr).
+\]
+Los idempotentes ortogonales correspondientes a $(1,0,0)$, $(0,1,0)$ y $(0,0,1)$ son
+\[
+    e_0(x) = 1 - x^2, \qquad e_1(x) = \tfrac{1}{2}x^2(x+1), \qquad e_2(x) = -\tfrac{1}{2}x^2(x-1),
+\]
+que cumplen $e_0 + e_1 + e_2 = 1$ en $\C[x]/\langle x^2(x^2-1) \rangle$. La fórmula de dimensiones se verifica exactamente:
+\[
+    \mu_{p_0}(f,g) + \mu_{p_1}(f,g) + \mu_{p_2}(f,g) = 2 + 1 + 1 = 4 = \dim_{\C}\bigl(\C[x,y]/\langle f, g \rangle\bigr).
+\]
+\end{ejemplo}
+
+\begin{ejemplo}[Multiplicidad $> 1$, optimalidad de la cota de nilpotencia y serie geométrica]
+\label{ej:multiplicidad-cuatro}
+Tomemos sobre $\K = \C$ los polinomios coprimos
+\[
+    f(x,y) = y - x^2, \qquad g(x,y) = y^2.
+\]
+El único punto de intersección es $p = (0,0)$, pues $y^2 = 0 \implies y = 0 \implies x^2 = 0 \implies x = 0$. Sustituyendo $y = x^2$ se obtiene
+\[
+    \C[x,y]/\langle y - x^2,\, y^2 \rangle \;\cong\; \C[x]/\langle x^4 \rangle,
+\]
+y por el Teorema~\ref{thm:local-global} también $\OO_p/\langle f, g \rangle \cong \C[x]/\langle x^4 \rangle$, de modo que $\mu_p(f,g) = 4$.
+
+\begin{itemize}[leftmargin=2em]
+    \item \emph{Índice de nilpotencia de $I_p$:} En $\OO_p/\langle f, g \rangle$ tenemos $[y] = [x^2]$, por lo que el ideal maximal $I_p = \langle x, y \rangle$ coincide con el ideal principal $\langle x \rangle$. Sus potencias sucesivas son
+    \[
+        \overline{I}_p = \langle x \rangle \;\supsetneq\; \overline{I}_p^{\,2} = \langle x^2 \rangle \;\supsetneq\; \overline{I}_p^{\,3} = \langle x^3 \rangle \;\supsetneq\; \overline{I}_p^{\,4} = \langle x^4 \rangle = 0.
+    \]
+    Así, el menor entero positivo tal que $I_p^n = 0$ en $\OO_p/\langle f, g \rangle$ es $n = 4 = \dim_{\C}(\OO_p/\langle f, g \rangle)$, lo que demuestra que la cota superior del Lema~\ref{lem:nilpotencia} es óptima.
+    \item \emph{Representante polinómico (Corolario~\ref{cor:sobreyectividad-local}):} Calculemos el representante polinómico de la fracción $\frac{1}{1 - x - y} \in \OO_p$ módulo $\langle y - x^2, y^2 \rangle$. Aquí $q = 1 - u$ con $u = x + y \in I_p$. Como $[u] = [x + x^2]$ y $[x^4] = 0$, tenemos
+    \[
+        [u^2] = [x^2 + 2x^3], \qquad [u^3] = [x^3], \qquad [u^4] = 0,
+    \]
+    de donde
+    \[
+        \left[\frac{1}{1 - x - y}\right] = \bigl[1 + u + u^2 + u^3\bigr] = \bigl[1 + x + 2x^2 + 3x^3\bigr].
+    \]
+    En efecto, $(1 - x - x^2)(1 + x + 2x^2 + 3x^3) = 1 - 5x^4 - 3x^5 \equiv 1 \pmod{x^4}$.
+\end{itemize}
+\end{ejemplo}
+
+\begin{ejemplo}[Contraejemplo a la inyectividad de $\phi$ sobre $\R$]
+\label{ej:contraejemplo-real}
+Consideremos sobre $\K = \R$ los polinomios
+\[
+    f(x,y) = x^2 + 1, \qquad g(x,y) = y.
+\]
+Como $g = y$ es irreducible en $\R[x,y]$ y no divide a $x^2 + 1$, $f$ y $g$ son coprimos. Sin embargo, el sistema $x^2 + 1 = 0$, $y = 0$ carece de soluciones reales, por lo que $V_{\R}(f,g) = \emptyset$. En consecuencia, el producto de cocientes locales es el anillo nulo $\{0\}$ y
+\[
+    \sum_{p \in V_{\R}(f,g)} \mu_p(f,g) = 0.
+\]
+Por el contrario, el cociente global es
+\[
+    \R[x,y]/\langle x^2 + 1,\, y \rangle \;\cong\; \R[x]/\langle x^2 + 1 \rangle \;\cong\; \C,
+\]
+que tiene dimensión $2$ sobre $\R$. Así pues, el homomorfismo $\phi : \C \to \{0\}$ es sobreyectivo pero \emph{no} inyectivo, y la desigualdad del Teorema~\ref{thm:local-global} es estricta:
+\[
+    0 = \sum_{p \in V_{\R}(f,g)} \mu_p(f,g) \;<\; \dim_{\R}\bigl(\R[x,y]/\langle f, g \rangle\bigr) = 2.
+\]
+Al extender escalares al cuerpo algebraicamente cerrado $\C$, aparecen los dos puntos complejos $V_{\C}(f,g) = \{(i,0),\, (-i,0)\}$ y el homomorfismo $\phi_{\C} : \C[x]/\langle x^2+1 \rangle \xrightarrow{\sim} \C \times \C$, $[a + bx] \mapsto (a + bi,\, a - bi)$, se convierte en un isomorfismo que restablece la igualdad $1 + 1 = 2$.
+\end{ejemplo}
+
+\begin{observacion}[Perspectiva hacia el Teorema de Bézout II]
+El Teorema~\ref{thm:local-global} reduce el conteo de las intersecciones locales de dos curvas planas afines (contadas con multiplicidad) al cálculo de una única magnitud algebraica global: la dimensión $\dim_{\K}(\K[x,y]/\langle f, g \rangle)$. En el capítulo siguiente, pasando al plano proyectivo $\PP^2_{\K}$ para capturar también las intersecciones en la recta del infinito y analizando las dimensiones de los espacios de polinomios homogéneos, se probará que dicha dimensión es exactamente $\deg(f)\cdot \deg(g)$, completando así la demostración del teorema de Bézout.
+\end{observacion}
+
+\end{document}

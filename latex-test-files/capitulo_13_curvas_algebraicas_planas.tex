@@ -1,0 +1,906 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Codificación e idioma ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,provide=*]{babel}
+
+% --- Diseño de página, encabezados y tipografía ---
+\usepackage[margin=2.4cm, headheight=14pt]{geometry}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+
+% --- Matemáticas ---
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+
+% --- Gráficos, colores y cajas ---
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{babel,arrows.meta,calc}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage[colorlinks=true,linkcolor=azuloscuro,citecolor=azuloscuro,urlcolor=azuloscuro]{hyperref}
+
+% --- Paleta de colores ---
+\definecolor{azuloscuro}{RGB}{24,62,122}
+\definecolor{azulborde}{RGB}{66,115,185}
+\definecolor{fondoazul}{RGB}{242,247,255}
+\definecolor{fondogris}{RGB}{248,249,251}
+\definecolor{grisborde}{RGB}{160,170,185}
+
+% --- Encabezados y pies de página ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textsc{Geometría y Topología}}
+\fancyhead[R]{\small\textsc{Cap.\ 13: Curvas algebraicas planas}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% --- Entornos de teoremas ---
+\theoremstyle{plain}
+\newtheorem{teorema}{Teorema}[section]
+\newtheorem{proposicion}[teorema]{Proposición}
+\newtheorem{lema}[teorema]{Lema}
+\newtheorem{corolario}[teorema]{Corolario}
+
+\theoremstyle{definition}
+\newtheorem{definicion}[teorema]{Definición}
+\newtheorem{ejemplo}[teorema]{Ejemplo}
+
+\theoremstyle{remark}
+\newtheorem{observacion}[teorema]{Observación}
+
+% --- Estilos de cajas (conservando numeración y \label de amsthm) ---
+\tcolorboxenvironment{teorema}{
+    enhanced, breakable,
+    colback=fondoazul, colframe=azulborde,
+    boxrule=0.7pt, arc=2pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{proposicion}{
+    enhanced, breakable,
+    colback=fondogris, colframe=azulborde,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=5pt, bottom=5pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{definicion}{
+    enhanced, breakable,
+    colback=white, colframe=azuloscuro,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=4pt, bottom=4pt,
+    before skip=10pt, after skip=10pt
+}
+
+% --- Macros de notación ---
+\newcommand{\K}{\mathbb{K}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\Aff}{\mathbb{A}}
+\newcommand{\PP}{\mathbb{P}}
+\newcommand{\OO}{\mathcal{O}}
+\newcommand{\mm}{\mathfrak{m}}
+\DeclareMathOperator{\mult}{mult}
+\DeclareMathOperator{\ord}{ord}
+\DeclareMathOperator{\car}{char}
+\DeclareMathOperator{\cont}{cont}
+\DeclareMathOperator{\Res}{Res}
+\DeclareMathOperator{\Sing}{Sing}
+\DeclareMathOperator{\GL}{GL}
+
+\title{\vspace{-1cm}\textbf{Capítulo 13: Curvas algebraicas planas}\\[4pt]
+\large Exposición detallada y ampliada}
+\author{Basado en las notas de \emph{Geometría y Topología} (A.\ Laface)\\
+y \emph{Plane Algebraic Curves} (A.\ Gathmann, cap.\ 3)}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+En estas notas desarrollamos y ampliamos los fundamentos de la teoría de curvas algebraicas planas, tanto afines como proyectivas. Comenzamos estudiando las curvas afines $V(f) \subseteq \Aff^2_{\K}$, su descomposición en componentes irreducibles en el dominio de factorización única $\K[x,y]$, la cardinalidad de $V(f)$ y su complemento, la finitud de $V(f,g)$ para polinomios coprimos (mediante el lema de Gauss y su relación con la eliminación y la resultante) y el lema de Study sobre cuerpos algebraicamente cerrados. A continuación introducimos la multiplicidad de un punto, demostramos sus caracterizaciones algebraica, diferencial y geométrica (vía intersección con rectas y el cono tangente), probamos su invariancia afín y aditividad, y clasificamos los puntos suaves y singulares (en particular, singularidades ordinarias, nodos y cúspides). Luego trasladamos la teoría al plano proyectivo $\PP^2$, demostrando la independencia de la carta afín de la multiplicidad, el teorema de Euler para polinomios homogéneos, la ecuación proyectiva de la recta tangente y el criterio jacobiano de singularidad. Concluimos desarrollando en detalle los ejemplos computacionales y geométricos de las notas, incluyendo ilustraciones de curvas suaves, nodales y cuspidales y el análisis completo de las singularidades al infinito de una clausura proyectiva.
+\end{abstract}
+
+\tableofcontents
+\bigskip
+
+%======================================================================
+\section*{Preliminares y convenciones}
+\addcontentsline{toc}{section}{Preliminares y convenciones}
+%======================================================================
+
+A lo largo de este capítulo trabajamos sobre un cuerpo $\K$. En la Sección~\ref{sec:afines} precisaremos en cada enunciado las hipótesis exactas sobre $\K$ (infinito, algebraicamente cerrado o arbitrario) para poner de relieve dónde interviene cada propiedad. A partir de la Sección~\ref{sec:multiplicidad}, cuando hagamos uso de expansiones de Taylor y derivadas parciales, supondremos por defecto que $\car(\K) = 0$, indicando explícitamente qué resultados siguen siendo válidos en característica positiva.
+
+Recordamos las notaciones y hechos algebraicos básicos que emplearemos:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Plano afín y plano proyectivo:} Denotamos por $\Aff^2 = \Aff^2_{\K} := \K^2$ el plano afín y por $\PP^2 = \PP^2_{\K} := (\K^3 \setminus \{0\})/\K^\times$ el plano proyectivo sobre $\K$, cuyas coordenadas homogéneas escribimos $[x_0 : x_1 : x_2]$.
+    \item \textbf{Cartas afines estándar:} Para $i \in \{0,1,2\}$, la carta afín $U_i := \{[x_0:x_1:x_2] \in \PP^2 : x_i \neq 0\}$ se identifica con $\Aff^2$ mediante $[x_0:x_1:x_2] \mapsto (x_j/x_i, x_k/x_i)$ (por ejemplo, en $U_0$, $[1:x:y] \leftrightarrow (x,y)$). El complemento $L_\infty := \PP^2 \setminus U_0 = V(x_0)$ es la \emph{recta al infinito} respecto de $U_0$.
+    \item \textbf{Factorización en $\K[x,y]$:} Como $\K$ es un cuerpo, $\K[x]$ es un dominio de ideales principales (DIP) y, por el teorema de Gauss sobre anillos de polinomios, $\K[x,y] = \K[x][y]$ es un dominio de factorización única (DFU) cuyas unidades son los escalares no nulos $\K^\times$.
+    \item \textbf{Anillo graduado de polinomios homogéneos:} Denotamos por $\K[x_0, x_1, x_2]_d$ el espacio vectorial de los polinomios homogéneos de grado $d$ (junto con el polinomio nulo). Todo polinomio $f \in \K[x,y]$ de grado $d$ se escribe de modo único como suma de sus partes homogéneas $f = \sum_{k=0}^d f_k$ con $f_k \in \K[x,y]_k$.
+\end{itemize}
+
+%======================================================================
+\section{Curvas planas afines, irreducibilidad y cardinalidad}
+\label{sec:afines}
+%======================================================================
+
+\subsection{Definiciones básicas y descomposición en componentes}
+
+\begin{definicion}[Curva plana afín, grado e irreducibilidad]
+\label{def:curva-afin}
+Sea $f \in \K[x,y]$ un polinomio no constante. La \emph{curva plana afín} definida por $f$ es el lugar de ceros
+\[
+    V(f) := \bigl\{(x,y) \in \Aff^2_{\K} : f(x,y) = 0\bigr\}.
+\]
+El \emph{grado} de la curva definida por $f$ es $\deg(f)$. Decimos que la curva es \emph{irreducible} si $f$ es un polinomio irreducible en $\K[x,y]$, y \emph{reducida} si $f$ es libre de cuadrados (es decir, no es divisible por el cuadrado de ningún polinomio no constante).
+\end{definicion}
+
+\begin{observacion}[Uniones, intersecciones y papel del polinomio definitorio]
+\label{obs:union-interseccion}
+Para cualesquiera $f, g \in \K[x,y]$ no constantes:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Como $\K$ es un dominio íntegro, $f(p)g(p) = 0$ si y solo si $f(p) = 0$ o $g(p) = 0$. En consecuencia,
+    \[
+        V(f \cdot g) = V(f) \cup V(g).
+    \]
+    Denotamos además la intersección de dos curvas por $V(f,g) := V(f) \cap V(g)$.
+    \item Como $\K[x,y]$ es un DFU, todo polinomio no constante $f$ admite una factorización única (salvo orden y multiplicación por elementos de $\K^\times$)
+    \[
+        f = c \, f_1^{e_1} f_2^{e_2} \cdots f_r^{e_r},
+    \]
+    con $c \in \K^\times$, $f_1, \dots, f_r \in \K[x,y]$ irreducibles no asociados dos a dos y $e_i \ge 1$. De \textup{(i)} se sigue la descomposición conjuntista
+    \[
+        V(f) = \bigcup_{i=1}^{r} V(f_i).
+    \]
+    Las curvas $V(f_i)$ se llaman las \emph{componentes irreducibles} de $V(f)$, y el entero $e_i$ es la \emph{multiplicidad} de la componente $V(f_i)$ en $f$.
+    \item Nótese que, como subconjuntos de $\Aff^2_{\K}$, $V(f)$ y $V(f^2)$ coinciden, aunque $\deg(f^2) = 2\deg(f)$. Por ello, cuando hablamos del grado o de la multiplicidad de una curva, entendemos implícitamente que conservamos la ecuación $f$ salvo escalares en $\K^\times$ (o bien restringimos la atención a curvas reducidas sobre un cuerpo algebraicamente cerrado, caso en el que el Lema de Study~\ref{cor:study} identifica de manera biyectiva el conjunto $V(f)$ con la clase de $f$ en $\K[x,y]/\K^\times$).
+\end{enumerate}
+\end{observacion}
+
+\subsection{Cardinalidad de \texorpdfstring{$V(f)$}{V(f)} y de su complemento}
+
+\begin{lema}[Cardinalidad de $V(f)$ y $\Aff^2_{\K} \setminus V(f)$]
+\label{lem:cardinalidad}
+Sea $f \in \K[x,y]$ un polinomio no constante. Entonces:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Si $\K$ es infinito, entonces $\Aff^2_{\K} \setminus V(f)$ es infinito.
+    \item Si $\K$ es algebraicamente cerrado, entonces $V(f)$ es infinito.
+\end{enumerate}
+\end{lema}
+
+\begin{proof}
+Dado que $f$ es no constante, al menos una de las variables $x$ o $y$ aparece con exponente positivo en $f$. Intercambiando $x$ e $y$ si es necesario, podemos escribir $f$ como polinomio en $x$ con coeficientes en $\K[y]$:
+\[
+    f(x,y) = a_n(y) x^n + a_{n-1}(y) x^{n-1} + \cdots + a_0(y),
+\]
+con $n \ge 1$ y $a_n \in \K[y] \setminus \{0\}$. Como $a_n$ es un polinomio no nulo en una variable sobre un cuerpo, posee a lo sumo $\deg(a_n)$ raíces en $\K$. Si $\K$ es infinito, el conjunto
+\[
+    S := \{b \in \K : a_n(b) \neq 0\}
+\]
+es, por tanto, infinito.
+
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Fijado $b \in S$, el polinomio de una variable $x \mapsto f(x,b)$ tiene grado exacto $n \ge 1$ (pues su coeficiente líder es $a_n(b) \neq 0$), de modo que tiene a lo sumo $n$ raíces en $\K$. Al ser $\K$ infinito, existen infinitos $a \in \K$ tales que $f(a,b) \neq 0$. Cada uno de tales pares $(a,b)$ pertenece a $\Aff^2_{\K} \setminus V(f)$, luego $\Aff^2_{\K} \setminus V(f)$ es infinito.
+    \item Observemos primero que todo cuerpo algebraicamente cerrado $\K$ es necesariamente infinito: si $\K = \{c_1, \dots, c_m\}$ fuese finito, el polinomio no constante $1 + \prod_{j=1}^m (t - c_j) \in \K[t]$ no tendría raíces en $\K$. Así $S$ es infinito. Para cada $b \in S$, el polinomio $x \mapsto f(x,b)$ tiene grado $n \ge 1$ y, siendo $\K$ algebraicamente cerrado, posee al menos una raíz $x_b \in \K$. De este modo $(x_b, b) \in V(f)$ para todo $b \in S$. Como pares con distinta segunda coordenada son distintos, concluimos que $V(f)$ es infinito. \qedhere
+\end{enumerate}
+\end{proof}
+
+\subsection{Intersección de curvas coprimas y lema de Gauss}
+
+Para demostrar que dos curvas sin componentes comunes se cortan en un conjunto finito de puntos, necesitamos pasar del DFU $\K[x,y] = \K[x][y]$ al DIP $\K(x)[y]$. El puente algebraico exacto es el lema de Gauss.
+
+\begin{lema}[Lema de Gauss sobre coprimalidad]
+\label{lem:gauss}
+Sea $R$ un dominio de factorización única con cuerpo de fracciones $F = \operatorname{Frac}(R)$. Para todo polinomio no nulo $h \in R[y]$, denotemos por $\cont(h) \in R \setminus \{0\}$ el máximo común divisor de sus coeficientes (definido salvo unidades de $R$), y digamos que $h$ es \emph{primitivo} si $\cont(h)$ es una unidad de $R$. Entonces:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item El producto de dos polinomios primitivos en $R[y]$ es primitivo.
+    \item Si $f, g \in R[y]$ son coprimos en $R[y]$, entonces son coprimos en $F[y]$.
+\end{enumerate}
+\end{lema}
+
+\begin{proof}
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Sean $p(y) = \sum_i a_i y^i$ y $q(y) = \sum_j b_j y^j$ primitivos en $R[y]$. Si $pq$ no fuese primitivo, existiría un elemento irreducible (luego primo, pues $R$ es DFU) $\pi \in R$ que divide a todos los coeficientes de $pq$. Como $p$ y $q$ son primitivos, existen índices mínimos $i_0, j_0$ tales que $\pi \nmid a_{i_0}$ y $\pi \nmid b_{j_0}$. El coeficiente de $y^{i_0 + j_0}$ en $pq$ es
+    \[
+        c_{i_0 + j_0} = a_{i_0} b_{j_0} + \sum_{\substack{i+j = i_0 + j_0 \\ i < i_0 \text{ o } j < j_0}} a_i b_j.
+    \]
+    En la suma, todo término es divisible por $\pi$ por minimalidad de $i_0$ y $j_0$. Como $\pi \mid c_{i_0+j_0}$, se sigue que $\pi \mid a_{i_0} b_{j_0}$, contradiciendo que $\pi$ es primo.
+    \item Supongamos por contradicción que $f, g \in R[y]$ no son coprimos en $F[y]$, de modo que poseen un divisor común $h \in F[y]$ con $\deg_y(h) \ge 1$. Multiplicando $h$ por un común denominador en $R$ de sus coeficientes y dividiendo luego por su contenido, obtenemos un polinomio primitivo $h_0 \in R[y]$ con $\deg_y(h_0) = \deg_y(h) \ge 1$ tal que $h_0 \mid f$ y $h_0 \mid g$ en $F[y]$. Escribamos $f = h_0 q$ con $q \in F[y]$. Expresando $q = \frac{a}{b} q^*$ donde $a, b \in R \setminus \{0\}$ son coprimos y $q^* \in R[y]$ es primitivo, tenemos la igualdad en $R[y]$:
+    \[
+        b f = a \, h_0 q^*.
+    \]
+    Por \textup{(i)}, $h_0 q^*$ es primitivo, por lo que tomando contenidos a ambos lados obtenemos $b \cont(f) = a$ salvo unidades de $R$. Como $a$ y $b$ son coprimos, $b$ debe ser una unidad en $R$, luego $q \in R[y]$ y por tanto $h_0 \mid f$ en $R[y]$. El mismo argumento da $h_0 \mid g$ en $R[y]$, contradiciendo que $f$ y $g$ sean coprimos en $R[y]$ (ya que $\deg_y(h_0) \ge 1$ impide que $h_0$ sea una unidad). \qedhere
+\end{enumerate}
+\end{proof}
+
+\begin{lema}[Finitud de $V(f,g)$ para polinomios coprimos]
+\label{lem:finitud-interseccion}
+Sean $f, g \in \K[x,y]$ dos polinomios no constantes y coprimos en $\K[x,y]$. Entonces $V(f,g) = V(f) \cap V(g)$ es un conjunto finito.
+\end{lema}
+
+\begin{proof}
+Consideremos $f$ y $g$ como elementos de $R[y]$ con $R = \K[x]$, cuyo cuerpo de fracciones es $F = \K(x)$. Al ser $f$ y $g$ coprimos en $\K[x,y] = R[y]$, el Lema~\ref{lem:gauss}\textup{(ii)} garantiza que también son coprimos en el anillo de polinomios $\K(x)[y]$.
+
+Como $\K(x)$ es un cuerpo, $\K(x)[y]$ es un dominio de ideales principales (en efecto, un dominio euclidiano), por lo que la identidad de Bézout asegura la existencia de $u, v \in \K(x)[y]$ tales que
+\[
+    u f + v g = 1.
+\]
+Los coeficientes de $u$ y $v$ son fracciones racionales en $x$. Multiplicando ambos miembros por un común denominador no nulo $c(x) \in \K[x] \setminus \{0\}$ de dichos coeficientes, obtenemos polinomios $U, V \in \K[x,y]$ tales que
+\[
+    U(x,y) f(x,y) + V(x,y) g(x,y) = c(x).
+\]
+Si $(a,b) \in V(f,g)$, evaluando la identidad anterior en $(a,b)$ resulta
+\[
+    c(a) = U(a,b) f(a,b) + V(a,b) g(a,b) = 0.
+\]
+Como $c(x) \in \K[x] \setminus \{0\}$ tiene a lo sumo $\deg(c)$ raíces en $\K$, el conjunto de primeras coordenadas de $V(f,g)$ es finito.
+
+Repitiendo exactamente el mismo argumento con los papeles de $x$ e $y$ intercambiados, obtenemos $U', V' \in \K[x,y]$ y $d(y) \in \K[y] \setminus \{0\}$ tales que $U' f + V' g = d(y)$, de modo que $d(b) = 0$ para todo $(a,b) \in V(f,g)$. En consecuencia,
+\[
+    V(f,g) \subseteq \{a \in \K : c(a) = 0\} \times \{b \in \K : d(b) = 0\},
+\]
+que es un producto cartesiano de dos conjuntos finitos. Por tanto $V(f,g)$ es finito.
+\end{proof}
+
+\begin{observacion}[Ideal de eliminación y resultante]
+\label{obs:eliminacion-resultante}
+La demostración del Lema~\ref{lem:finitud-interseccion} muestra que, cuando $f, g \in \K[x,y]$ son coprimos, el \emph{ideal de eliminación}
+\[
+    I_x := \langle f, g \rangle \cap \K[x]
+\]
+es un ideal no nulo del DIP $\K[x]$ (contiene a $c(x) \neq 0$). Por tanto $I_x = \langle c_{\min}(x) \rangle$ para un único polinomio mónico $c_{\min}(x) \in \K[x]$, que es el polinomio de grado mínimo que anula las primeras coordenadas de $V(f,g)$. Computacionalmente, $c_{\min}(x)$ se calcula mediante una base de Gröbner de $\langle f, g \rangle$ respecto al orden lexicográfico con $y > x$ (véase el Ejemplo~\ref{ej:eliminacion}).
+
+Desde el punto de vista clásico, un elemento explícito de $I_x$ viene dado por la \emph{resultante} $\Res_y(f,g) \in \K[x]$ de $f$ y $g$ vistos como polinomios en $y$, definida como el determinante de su matriz de Sylvester. Se cumple que $\Res_y(f,g) \in \langle f, g \rangle \cap \K[x]$ y que $\Res_y(f,g) \neq 0$ si y solo si $f$ y $g$ no comparten ningún factor no constante en $\K(x)[y]$, lo cual proporciona un método efectivo (sin división de polinomios) para construir $c(x)$.
+\end{observacion}
+
+\subsection{Criterio de divisibilidad geométrico y lema de Study}
+
+\begin{corolario}[Criterio de divisibilidad geométrico]
+\label{cor:divisibilidad}
+Sea $\K$ un cuerpo algebraicamente cerrado, $f \in \K[x,y]$ un polinomio no constante y $g \in \K[x,y]$ un polinomio irreducible. Las siguientes condiciones son equivalentes:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item $g$ divide a $f$ en $\K[x,y]$;
+    \item $V(g) \subseteq V(f)$.
+\end{enumerate}
+\end{corolario}
+
+\begin{proof}
+\textup{(i)} $\Rightarrow$ \textup{(ii)} es inmediato: si $f = g h$, entonces $g(p) = 0$ implica $f(p) = g(p)h(p) = 0$.
+
+\textup{(ii)} $\Rightarrow$ \textup{(i)}: Supongamos $V(g) \subseteq V(f)$. Entonces $V(f,g) = V(g) \cap V(f) = V(g)$, que es infinito por el Lema~\ref{lem:cardinalidad}\textup{(ii)} al ser $\K$ algebraicamente cerrado y $g$ no constante. Si $f$ y $g$ fuesen coprimos, el Lema~\ref{lem:finitud-interseccion} implicaría que $V(f,g)$ es finito, contradicción. Por tanto $f$ y $g$ comparten un factor no constante; siendo $g$ irreducible, forzosamente $g \mid f$.
+\end{proof}
+
+\begin{corolario}[Lema de Study y correspondencia biyectiva para curvas reducidas]
+\label{cor:study}
+Sea $\K$ un cuerpo algebraicamente cerrado y sean $f, g \in \K[x,y]$ polinomios no constantes.
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Si $g$ es libre de cuadrados (curva reducida), entonces $V(g) \subseteq V(f)$ si y solo si $g \mid f$.
+    \item Si tanto $f$ como $g$ son libres de cuadrados, entonces
+    \[
+        V(f) = V(g) \iff f = \lambda g \quad \text{para algún } \lambda \in \K^\times.
+    \]
+\end{enumerate}
+En particular, sobre un cuerpo algebraicamente cerrado existe una biyección natural entre las curvas planas afines reducidas (como subconjuntos de $\Aff^2_{\K}$) y los polinomios libres de cuadrados en $\K[x,y]$ módulo $\K^\times$.
+\end{corolario}
+
+\begin{proof}
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Factoricemos $g = g_1 g_2 \cdots g_r$ en irreducibles no asociados dos a dos en el DFU $\K[x,y]$. Entonces
+    \[
+        V(g) \subseteq V(f)
+        \iff \bigcup_{i=1}^r V(g_i) \subseteq V(f)
+        \iff \forall i,\; V(g_i) \subseteq V(f)
+        \iff \forall i,\; g_i \mid f,
+    \]
+    donde la última equivalencia proviene del Corolario~\ref{cor:divisibilidad}. Como $\K[x,y]$ es DFU y los $g_i$ son irreducibles distintos dos a dos, $g_i \mid f$ para todo $i$ equivale a que el producto $g = g_1 \cdots g_r$ divida a $f$.
+    \item Aplicando \textup{(i)} a las dos inclusiones $V(g) \subseteq V(f)$ y $V(f) \subseteq V(g)$, obtenemos $g \mid f$ y $f \mid g$, es decir, $f$ y $g$ son asociados en $\K[x,y]$; luego $f = \lambda g$ con $\lambda \in \K^\times$. \qedhere
+\end{enumerate}
+\end{proof}
+
+\begin{observacion}[Advertencia sobre cuerpos no algebraicamente cerrados]
+\label{obs:campo-base}
+El Corolario~\ref{cor:divisibilidad} y el Lema de Study pueden fallar drásticamente si $\K$ no es algebraicamente cerrado:
+\begin{itemize}[leftmargin=2em]
+    \item Sobre $\K = \R$, consideremos $f(x,y) = x$ y $g(x,y) = x^2 + y^2$. El polinomio $g$ es irreducible en $\R[x,y]$, pero su lugar de ceros real se reduce a un único punto: $V_{\R}(g) = \{(0,0)\} \subseteq V_{\R}(f)$, mientras que $g \nmid f$.
+    \item Más extremo aún es $g(x,y) = x^2 + y^2 + 1$ sobre $\R$: aquí $V_{\R}(g) = \emptyset \subseteq V_{\R}(f)$ para todo polinomio $f \in \R[x,y]$, sin que $g$ divida a $f$.
+\end{itemize}
+En ambos casos falla el Lema~\ref{lem:cardinalidad}\textup{(ii)} ($V_{\R}(g)$ no es infinito). Al pasar a la clausura algebraica $\C$, en cambio, $x^2 + y^2 = (x+iy)(x-iy)$ es reducible con dos rectas complejas infinitas, y $V_{\C}(x^2 + y^2 + 1)$ es infinito, restaurando la validez del Corolario~\ref{cor:divisibilidad}.
+\end{observacion}
+
+%======================================================================
+\section{Multiplicidad, suavidad, tangentes y singularidades afines}
+\label{sec:multiplicidad}
+%======================================================================
+
+En adelante supondremos que $\car(\K) = 0$ (señalando explícitamente los resultados puramente algebraicos que no dependen de la característica).
+
+\subsection{Expansión de Taylor y multiplicidad de un punto}
+
+Sea $f \in \K[x,y] \setminus \{0\}$ de grado $d$ y sea $p = (a,b) \in \Aff^2_{\K}$. Realizando el cambio de coordenadas $u = x - a$, $v = y - b$, podemos escribir $f(x,y) = f(a+u, b+v)$ y agrupar sus monomios por grado total en $(u,v)$:
+\[
+    f(x,y) = \sum_{k=0}^{d} f_k(x-a, y-b),
+\]
+donde cada $f_k(u,v) \in \K[u,v]_k$ es un polinomio homogéneo de grado $k$ (o idénticamente nulo). Cuando $\car(\K) = 0$, la fórmula de Taylor proporciona la expresión explícita de cada componente homogénea:
+\begin{equation}
+\label{eq:taylor}
+    f_k(u,v) = \frac{1}{k!} \sum_{j=0}^{k} \binom{k}{j} \frac{\partial^k f}{\partial x^j \partial y^{k-j}}(p)\, u^j v^{k-j}
+    = \sum_{i+j = k} \frac{1}{i!\, j!} \frac{\partial^k f}{\partial x^i \partial y^j}(p)\, u^i v^j.
+\end{equation}
+
+\begin{definicion}[Multiplicidad de un punto]
+\label{def:multiplicidad}
+Sea $C = V(f) \subseteq \Aff^2_{\K}$ una curva plana afín y $p = (a,b) \in \Aff^2_{\K}$. La \emph{multiplicidad} de $C$ (o de $f$) en $p$ es el grado del primer término homogéneo no nulo en la expansión de Taylor de $f$ alrededor de $p$:
+\[
+    \mult_p(C) = \mult_p(f) := \min\bigl\{k \ge 0 : f_k \not\equiv 0\bigr\}.
+\]
+\end{definicion}
+
+Obsérvese que $f_0 = f(p)$, de modo que
+\[
+    p \in C \iff f(p) = 0 \iff \mult_p(C) \ge 1.
+\]
+
+\begin{proposicion}[Caracterizaciones algebraica y diferencial de la multiplicidad]
+\label{prop:equiv-mult}
+Sea $f \in \K[x,y] \setminus \{0\}$, $p = (a,b) \in \Aff^2_{\K}$, y denotemos por $\mm_p := \langle x-a, y-b \rangle \subset \K[x,y]$ el ideal maximal de los polinomios que se anulan en $p$ (con la convención $\mm_p^0 = \K[x,y]$). Entonces:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item \textup{(Caracterización algebraica, válida en cualquier característica)}
+    \[
+        \mult_p(f) = \max\bigl\{m \ge 0 : f \in \mm_p^m\bigr\}.
+    \]
+    \item \textup{(Caracterización diferencial, para $\car(\K) = 0$)}
+    \[
+        \mult_p(f) = \min\left\{k \ge 0 : \text{existen } i, j \ge 0 \text{ con } i+j = k \text{ y } \frac{\partial^k f}{\partial x^i \partial y^j}(p) \neq 0\right\}.
+    \]
+    En particular, $\mult_p(f) \ge m$ si y solo si todas las derivadas parciales de $f$ de orden estrictamente menor que $m$ se anulan en $p$.
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+Poniendo $u = x - a$ y $v = y - b$, tenemos $\K[x,y] = \K[u,v]$ y $\mm_p = \langle u, v \rangle$.
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Por definición de potencia de un ideal, $\mm_p^m = \langle u^i v^j : i + j = m \rangle$. Por consiguiente, un polinomio $f = \sum_{k=0}^d f_k(u,v)$ pertenece a $\mm_p^m$ si y solo si todo monomio que aparece en $f$ tiene grado total al menos $m$, esto es, si y solo si $f_0 = f_1 = \dots = f_{m-1} \equiv 0$. Por definición de $m_0 := \mult_p(f)$, esto equivale a $m \le m_0$. Así el máximo entero $m \ge 0$ con $f \in \mm_p^m$ es precisamente $m_0$.
+    \item Si $\car(\K) = 0$, entonces $i!\, j! \neq 0$ en $\K$ para todos $i, j \ge 0$. Por la fórmula de Taylor~\eqref{eq:taylor}, los coeficientes de $f_k(u,v)$ son exactamente $\frac{1}{i!\, j!}\frac{\partial^k f}{\partial x^i \partial y^j}(p)$ para $i + j = k$. Luego $f_k \equiv 0$ si y solo si todas las derivadas parciales de orden $k$ se anulan en $p$, de donde se sigue la igualdad enunciada. \qedhere
+\end{enumerate}
+\end{proof}
+
+\subsection{Invariancia afín y aditividad}
+
+\begin{proposicion}[Invariancia bajo transformaciones afines y aditividad]
+\label{prop:invariancia-aditividad}
+Sean $f, g \in \K[x,y] \setminus \{0\}$ y $p \in \Aff^2_{\K}$.
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item \textup{(Invariancia afín)} Sea $T : \Aff^2 \to \Aff^2$, $T(w) = A w + b_0$ con $A \in \GL_2(\K)$ y $b_0 \in \K^2$, una transformación afín invertible, y sea $q := T^{-1}(p)$. Si $\tilde{f}(w) := f(T(w))$ es la ecuación de la curva transformada $T^{-1}(V(f))$, entonces
+    \[
+        \mult_q(\tilde{f}) = \mult_p(f),
+    \]
+    y el término homogéneo inicial de $\tilde{f}$ en $q$ viene dado por $\tilde{f}_m(w - q) = f_m\bigl(A(w - q)\bigr)$, donde $m = \mult_p(f)$.
+    \item \textup{(Aditividad)} Se cumple
+    \[
+        \mult_p(f g) = \mult_p(f) + \mult_p(g),
+    \]
+    y el término homogéneo inicial de $fg$ en $p$ es el producto $f_r g_s$ de los términos iniciales de $f$ y $g$ (con $r = \mult_p(f)$ y $s = \mult_p(g)$).
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Como $p = T(q) = Aq + b_0$, para todo $w \in \Aff^2$ se tiene $T(w) - p = A(w - q)$. Sustituyendo en la expansión de Taylor $f(p + u) = \sum_{k=m}^d f_k(u)$ con $m = \mult_p(f)$ y $f_m \not\equiv 0$, obtenemos
+    \[
+        \tilde{f}(w) = f\bigl(p + A(w - q)\bigr) = \sum_{k=m}^{d} f_k\bigl(A(w - q)\bigr).
+    \]
+    Dado que $A$ es una aplicación lineal, cada polinomio $w' \mapsto f_k(A w')$ es homogéneo de grado $k$. Además, al ser $A$ invertible, $f_m \circ A$ no puede ser idénticamente nulo (pues $(f_m \circ A) \circ A^{-1} = f_m \not\equiv 0$). Por unicidad de la descomposición homogénea en $w' = w - q$, se deduce que $\tilde{f}_k \equiv 0$ para $k < m$ y $\tilde{f}_m(w') = f_m(A w') \not\equiv 0$. Por tanto $\mult_q(\tilde{f}) = m = \mult_p(f)$.
+    \item Escribamos $f(p + u) = f_r(u) + f_{r+1}(u) + \cdots$ y $g(p + u) = g_s(u) + g_{s+1}(u) + \cdots$, donde $f_r \not\equiv 0$ es homogéneo de grado $r$ y $g_s \not\equiv 0$ es homogéneo de grado $s$. Multiplicando término a término,
+    \[
+        (fg)(p + u) = f_r(u) g_s(u) + \sum_{k > r+s} \left(\sum_{i+j=k} f_i(u) g_j(u)\right).
+    \]
+    El producto $f_r g_s$ es homogéneo de grado $r + s$, y al ser $\K[u,v]$ un dominio íntegro, $f_r \not\equiv 0$ y $g_s \not\equiv 0$ implican $f_r g_s \not\equiv 0$. Luego $\mult_p(fg) = r + s = \mult_p(f) + \mult_p(g)$ y $(fg)_{r+s} = f_r g_s$. \qedhere
+\end{enumerate}
+\end{proof}
+
+\subsection{Caracterización geométrica por rectas y cono tangente}
+
+La multiplicidad admite una interpretación geométrica muy transparente al restringir la curva a rectas que pasan por $p$. Dada una recta afín $L$ por $p$ con vector director $v = (v_1, v_2) \in \K^2 \setminus \{(0,0)\}$, parametrizada por $t \mapsto p + tv$, consideramos el polinomio de una variable $t \mapsto f(p + tv) \in \K[t]$ y su orden de anulación en $t = 0$:
+\[
+    \ord_{t=0} f(p + tv) :=
+    \begin{cases}
+        \max\{k \ge 0 : t^k \mid f(p + tv)\}, & \text{si } f(p + tv) \not\equiv 0, \\
+        +\infty, & \text{si } f(p + tv) \equiv 0 \text{ (es decir, } L \subseteq C\text{)}.
+    \end{cases}
+\]
+
+\begin{proposicion}[Intersección con rectas y cono tangente]
+\label{prop:cono-tangente}
+Sea $\K$ un cuerpo infinito, $C = V(f) \subseteq \Aff^2_{\K}$ una curva afín y $p = (a,b) \in \Aff^2_{\K}$ con $m = \mult_p(C)$. Entonces:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Para todo vector director $v \neq 0$, se cumple $\ord_{t=0} f(p + tv) \ge m$, dándose la igualdad si y solo si $f_m(v) \neq 0$.
+    \item La multiplicidad coincide con el mínimo orden de intersección con rectas por $p$:
+    \[
+        \mult_p(C) = \min_{v \in \K^2 \setminus \{0\}} \ord_{t=0} f(p + tv).
+    \]
+    \item Las rectas $L = \{p + tv : t \in \K\}$ con $\ord_{t=0} f(p + tv) > m$ son exactamente aquellas contenidas en el lugar de ceros $V\bigl(f_m(x-a, y-b)\bigr)$.
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+Sustituyendo $u = tv$ en la expansión de Taylor $f(p + u) = \sum_{k=m}^d f_k(u)$ y usando la homogeneidad de cada $f_k$, obtenemos
+\[
+    f(p + tv) = \sum_{k=m}^{d} f_k(tv) = t^m f_m(v) + t^{m+1} f_{m+1}(v) + \cdots + t^d f_d(v).
+\]
+De aquí se sigue de inmediato \textup{(i)}: $t^m$ divide siempre a $f(p + tv)$, y el coeficiente de $t^m$ es $f_m(v)$, luego $\ord_{t=0} f(p + tv) = m \iff f_m(v) \neq 0$ y $\ord_{t=0} f(p + tv) > m \iff f_m(v) = 0$.
+
+Como $f_m \not\equiv 0$ y $\K$ es infinito, el Lema~\ref{lem:cardinalidad}\textup{(i)} (o directamente el hecho de que un polinomio no nulo sobre un cuerpo infinito no se anula idénticamente) asegura que existe $v \neq 0$ con $f_m(v) \neq 0$, lo que demuestra \textup{(ii)}. Por último, como $f_m$ es homogéneo, $f_m(v) = 0 \iff f_m(tv) = 0$ para todo $t \in \K$, lo cual prueba \textup{(iii)}.
+\end{proof}
+
+\begin{definicion}[Cono tangente y rectas tangentes]
+\label{def:cono-tangente}
+Sea $C = V(f) \subseteq \Aff^2_{\K}$ y $p = (a,b) \in C$ con $m = \mult_p(C) \ge 1$. La curva afín
+\[
+    TC_p(C) := V\bigl(f_m(x-a, y-b)\bigr)
+\]
+se denomina el \emph{cono tangente} a $C$ en $p$. Si $\K$ es algebraicamente cerrado, toda forma binaria $f_m(u,v) \in \K[u,v]_m$ se factoriza completamente en factores lineales:
+\[
+    f_m(x-a, y-b) = \prod_{j=1}^{r} \bigl(\alpha_j (x-a) + \beta_j (y-b)\bigr)^{e_j}, \qquad \sum_{j=1}^{r} e_j = m,
+\]
+donde las rectas $L_j := V\bigl(\alpha_j(x-a) + \beta_j(y-b)\bigr)$ son distintas dos a dos. Las rectas $L_1, \dots, L_r$ son las \emph{rectas tangentes} a $C$ en $p$, y $e_j$ es la \emph{multiplicidad} de la tangente $L_j$.
+\end{definicion}
+
+(Recordemos brevemente por qué toda forma binaria $f_m(u,v) \not\equiv 0$ factoriza linealmente sobre $\K$ algebraicamente cerrado: si $v^s$ es la mayor potencia de $v$ que divide a $f_m(u,v)$, escribimos $f_m(u,v) = v^s h(u,v)$ con $h(u,0) \not\equiv 0$; entonces $h(u,1)$ es un polinomio de grado $m - s$ en $u$, que factoriza como $c \prod (u - \gamma_k)$ en $\K[u]$, y rehomogeneizando obtenemos $f_m(u,v) = c v^s \prod (u - \gamma_k v)$.)
+
+\subsection{Suavidad, recta tangente, singularidades ordinarias, nodos y cúspides}
+
+\begin{definicion}[Puntos suaves y puntos singulares]
+\label{def:suave-singular}
+Sea $C = V(f) \subseteq \Aff^2_{\K}$ y $p = (a,b) \in C$. Decimos que:
+\begin{itemize}[leftmargin=2em]
+    \item $p$ es un punto \emph{suave} (o \emph{no singular}) de $C$ si $\mult_p(C) = 1$;
+    \item $p$ es un punto \emph{singular} de $C$ si $\mult_p(C) \ge 2$.
+\end{itemize}
+La curva $C$ es \emph{suave} si todos sus puntos son suaves. Denotamos por $\Sing(C)$ el conjunto de puntos singulares de $C$.
+\end{definicion}
+
+Por la Proposición~\ref{prop:equiv-mult}\textup{(ii)} (en $\car(\K) = 0$), un punto $p = (a,b) \in \Aff^2_{\K}$ es:
+\begin{itemize}[leftmargin=2em]
+    \item un punto suave de $C$ si y solo si $f(p) = 0$ y $\nabla f(p) = \bigl(\frac{\partial f}{\partial x}(p), \frac{\partial f}{\partial y}(p)\bigr) \neq (0,0)$;
+    \item un punto singular de $C$ si y solo si
+    \[
+        f(p) = 0, \qquad \frac{\partial f}{\partial x}(p) = 0, \qquad \frac{\partial f}{\partial y}(p) = 0.
+    \]
+\end{itemize}
+Si $p = (a,b)$ es un punto suave de $C$, el término lineal de la expansión de Taylor
+\[
+    f_1(x-a, y-b) = \frac{\partial f}{\partial x}(p)(x-a) + \frac{\partial f}{\partial y}(p)(y-b)
+\]
+es no nulo y el cono tangente se reduce a una única recta, la \emph{recta tangente} a $C$ en $p$:
+\[
+    T_p C := V\left(\frac{\partial f}{\partial x}(p)(x-a) + \frac{\partial f}{\partial y}(p)(y-b)\right).
+\]
+Por la Proposición~\ref{prop:cono-tangente}, $T_p C$ es la única recta por $p$ que corta a $C$ en $p$ con orden $\ge 2$.
+
+\begin{definicion}[Singularidades ordinarias, nodos y cúspides]
+\label{def:ordinaria-nodo-cuspide}
+Sea $C = V(f) \subseteq \Aff^2_{\K}$ y $p = (a,b) \in C$ un punto singular de multiplicidad $m = \mult_p(C) \ge 2$.
+\begin{itemize}[leftmargin=2em]
+    \item Decimos que $p$ es una \emph{singularidad ordinaria} si el polinomio homogéneo inicial $f_m(x-a, y-b)$ se factoriza sobre $\overline{\K}$ (o sobre $\K$, si $\K$ es algebraicamente cerrado) como producto de $m$ formas lineales distintas dos a dos (es decir, si el cono tangente consta de $m$ rectas tangentes distintas, cada una de multiplicidad $1$).
+    \item Si $m = 2$ y $p$ es una singularidad ordinaria (dos tangentes distintas), decimos que $p$ es un \emph{nodo} (o punto doble ordinario).
+    \item Si $m = 2$ y $p$ es una singularidad no ordinaria ($f_2$ es el cuadrado de una única forma lineal, luego existe una única recta tangente de multiplicidad $2$), decimos que $p$ es una \emph{cúspide} (o punto doble no ordinario).\footnote{En clasificaciones más finas, se distingue entre \emph{cúspide ordinaria} (como $y^2 - x^3 = 0$, donde la tangente doble $y=0$ corta a la curva con orden $3$) y \emph{tacnodo} (como $y^2 - x^4 = 0$, donde dos ramas suaves son tangentes entre sí y el orden es $4$). En el presente capítulo seguimos la convención de las notas y llamamos cúspide al caso no ordinario con $m=2$.}
+\end{itemize}
+\end{definicion}
+
+Obsérvese que, por la Proposición~\ref{prop:invariancia-aditividad}\textup{(i)}, una transformación afín invertible $T$ transforma el cono tangente mediante $f_m \circ A$ con $A \in \GL_2(\K)$, lo cual preserva el número y las multiplicidades de los factores lineales de $f_m$. Por consiguiente, las nociones de punto suave, singularidad ordinaria, nodo y cúspide son invariantes afines.
+
+%======================================================================
+\section{Curvas planas proyectivas, clausura proyectiva y singularidades}
+\label{sec:proyectivas}
+%======================================================================
+
+\subsection{Curvas proyectivas y clausura proyectiva}
+
+\begin{definicion}[Curva plana proyectiva]
+\label{def:curva-proyectiva}
+Sea $F \in \K[x_0, x_1, x_2]_d$ un polinomio homogéneo no constante de grado $d \ge 1$. Como $F(\lambda x_0, \lambda x_1, \lambda x_2) = \lambda^d F(x_0, x_1, x_2)$ para todo $\lambda \in \K^\times$, la condición $F(p) = 0$ no depende del representante elegido para $p = [x_0 : x_1 : x_2] \in \PP^2$. La \emph{curva plana proyectiva} definida por $F$ es
+\[
+    V(F) := \bigl\{[x_0 : x_1 : x_2] \in \PP^2 : F(x_0, x_1, x_2) = 0\bigr\}.
+\]
+Su \emph{grado} es $d = \deg(F)$, y es \emph{irreducible} si $F$ es irreducible en $\K[x_0, x_1, x_2]$.
+\end{definicion}
+
+La relación entre curvas afines y proyectivas se establece mediante las operaciones de deshomogeneización y homogeneización respecto de una carta afín, digamos $U_0 = \{x_0 \neq 0\} \cong \Aff^2$ con coordenadas $(x, y) = (x_1/x_0, x_2/x_0)$:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Deshomogeneización:} Dada $C = V(F) \subseteq \PP^2$, su intersección con la carta $U_0$ es la curva afín $C \cap U_0 = V(f)$ definida por $f(x,y) := F(1, x, y)$.
+    \item \textbf{Homogeneización y clausura proyectiva:} Dada una curva afín $C = V(f) \subseteq \Aff^2 \cong U_0$ con $f \in \K[x,y]$ de grado $d \ge 1$, su \emph{homogeneización} es el polinomio homogéneo de grado $d$
+    \[
+        f^h(x_0, x_1, x_2) := x_0^d \, f\!\left(\frac{x_1}{x_0}, \frac{x_2}{x_0}\right) \in \K[x_0, x_1, x_2]_d.
+    \]
+    Por construcción, $x_0 \nmid f^h$ y $f^h(1, x, y) = f(x,y)$. La curva proyectiva
+    \[
+        \overline{C} := V(f^h) \subseteq \PP^2
+    \]
+    se llama la \emph{clausura proyectiva} de $C$. Satisface $\overline{C} \cap U_0 = C$, y los puntos de $\overline{C} \setminus C = \overline{C} \cap L_\infty$ se llaman los \emph{puntos al infinito} de $C$. Si $f = f_d^{\mathrm{top}} + f_{d-1}^{\mathrm{top}} + \cdots + f_0^{\mathrm{top}}$ es la descomposición de $f$ en partes homogéneas, entonces $f^h(0, x_1, x_2) = f_d^{\mathrm{top}}(x_1, x_2)$, por lo que los puntos al infinito de $C$ son exactamente
+    \[
+        \overline{C} \cap L_\infty = \bigl\{[0 : x_1 : x_2] \in \PP^2 : f_d^{\mathrm{top}}(x_1, x_2) = 0\bigr\}.
+    \]
+\end{itemize}
+
+\subsection{Multiplicidad proyectiva e independencia de la carta}
+
+\begin{definicion}[Multiplicidad proyectiva]
+\label{def:mult-proyectiva}
+Sea $C = V(F) \subseteq \PP^2$ una curva proyectiva y $p \in \PP^2$. Para definir la multiplicidad $\mult_p(C)$:
+\begin{enumerate}[label=\textup{\arabic*.}]
+    \item Se elige una carta afín $U_i \cong \Aff^2$ ($i \in \{0,1,2\}$) que contenga a $p$.
+    \item Se deshomogeneiza $F$ en $U_i$ (poniendo $x_i = 1$), obteniendo un polinomio $F_i$ en dos variables y el punto afín $p_i \in \Aff^2$ correspondiente a $p$.
+    \item Se define $\mult_p(C) := \mult_{p_i}(F_i)$.
+\end{enumerate}
+Decimos que $p \in C$ es \emph{suave}, \emph{singular}, \emph{singularidad ordinaria}, \emph{nodo} o \emph{cúspide} si $p_i$ posee dicha propiedad para la curva afín $V(F_i) \subseteq U_i$.
+\end{definicion}
+
+La buena definición de todos estos conceptos locales descansa sobre el siguiente resultado (que amplía y demuestra rigurosamente la Observación~13.9.3 de las notas).
+
+\begin{proposicion}[Independencia de la carta afín]
+\label{prop:indep-carta}
+La multiplicidad $\mult_p(C)$ y el tipo del cono tangente en $p$ (en particular, el carácter de punto suave, singularidad ordinaria, nodo o cúspide) no dependen de la carta afín $U_i$ que contiene a $p$.
+\end{proposicion}
+
+\begin{proof}
+Por simetría de los índices $\{0,1,2\}$, basta comparar las cartas $U_0$ y $U_1$ en un punto $p \in U_0 \cap U_1$. Como $x_0 \neq 0$ y $x_1 \neq 0$ en $p$, podemos escribir
+\[
+    p = [1 : a : b] = [a^{-1} : 1 : a^{-1} b], \qquad \text{con } a \in \K^\times.
+\]
+Sus coordenadas afines son $p_0 = (a,b)$ en $U_0$ y $p_1 = (a^{-1}, a^{-1}b)$ en $U_1$. Las ecuaciones deshomogeneizadas son $g(x,y) := F(1, x, y)$ en $U_0$ y $h(u,v) := F(u, 1, v)$ en $U_1$. Si $d = \deg(F)$, la homogeneidad de $F$ implica que para todo $u \neq 0$:
+\[
+    h(u,v) = F(u, 1, v) = u^d \, F\!\left(1, u^{-1}, u^{-1}v\right) = u^d \, g\!\left(u^{-1}, u^{-1}v\right).
+\]
+Introduzcamos coordenadas centradas en $p_1$: $\tilde{u} := u - a^{-1}$ y $\tilde{v} := v - a^{-1}b$, de modo que $u = a^{-1} + \tilde{u}$ y $v = a^{-1}b + \tilde{v}$. Entonces las coordenadas centradas en $p_0$ se expresan como
+\[
+    u^{-1} - a = \frac{1 - au}{u} = -\frac{a}{u}(u - a^{-1}) = -\frac{a}{u}\tilde{u},
+\]
+\[
+    u^{-1}v - b = \frac{v - bu}{u} = \frac{(v - a^{-1}b) - b(u - a^{-1})}{u} = \frac{\tilde{v} - b\tilde{u}}{u}.
+\]
+Sea $m := \mult_{p_0}(g)$, y escribamos la expansión de Taylor de $g$ en $p_0 = (a,b)$:
+\[
+    g(x,y) = \sum_{k=m}^{d} g_k(x-a, y-b), \qquad g_m \not\equiv 0.
+\]
+Sustituyendo $x - a = -\frac{a}{u}\tilde{u}$ e $y - b = \frac{\tilde{v} - b\tilde{u}}{u}$ en $h(u,v) = u^d g(u^{-1}, u^{-1}v)$ y aprovechando que cada $g_k$ es homogéneo de grado $k \le d$, obtenemos la identidad polinómica exacta
+\[
+    h(u,v) = \sum_{k=m}^{d} u^{d-k} \, g_k\bigl(-a\tilde{u},\; \tilde{v} - b\tilde{u}\bigr).
+\]
+Como $u = a^{-1} + \tilde{u}$ con $a^{-1} \neq 0$, para cada $k \in \{m, \dots, d\}$ el desarrollo binomial da $u^{d-k} = a^{-(d-k)} + (\text{términos de grado} \ge 1 \text{ en } \tilde{u})$. Por tanto:
+\begin{itemize}[leftmargin=2em]
+    \item Todo sumando con $k > m$ solo aporta términos de grado $\ge k > m$ en $(\tilde{u}, \tilde{v})$.
+    \item El sumando $k = m$ aporta como término homogéneo de grado mínimo (exactamente $m$) el polinomio
+    \[
+        h_m(\tilde{u}, \tilde{v}) = a^{-(d-m)} \, g_m\bigl(-a\tilde{u},\; \tilde{v} - b\tilde{u}\bigr).
+    \]
+\end{itemize}
+La aplicación lineal $(\tilde{u}, \tilde{v}) \mapsto (-a\tilde{u}, \tilde{v} - b\tilde{u})$ tiene determinante $-a \neq 0$, luego es invertible, y $a^{-(d-m)} \neq 0$. Como $g_m \not\equiv 0$, resulta $h_m \not\equiv 0$ y $h_k \equiv 0$ para todo $k < m$. Esto demuestra $\mult_{p_1}(h) = m = \mult_{p_0}(g)$, y además muestra que $h_m$ se obtiene de $g_m$ mediante un escalar no nulo y un cambio lineal invertible de variables, preservando por ende el número y las multiplicidades de los factores lineales del cono tangente.
+\end{proof}
+
+\subsection{Teorema de Euler, recta tangente proyectiva y criterio de singularidad}
+
+\begin{teorema}[Teorema de Euler para polinomios homogéneos]
+\label{teo:euler}
+Sea $F \in \K[x_0, x_1, \dots, x_n]$ un polinomio homogéneo de grado $d \ge 0$ (sobre un cuerpo arbitrario $\K$). Entonces se cumple la identidad polinómica
+\[
+    \sum_{i=0}^{n} x_i \frac{\partial F}{\partial x_i} = d \cdot F.
+\]
+\end{teorema}
+
+\begin{proof}
+Tanto el miembro izquierdo como el derecho son $\K$-lineales en $F$. Por consiguiente, basta comprobar la igualdad cuando $F$ es un monomio de grado $d$, digamos $M = x_0^{\alpha_0} x_1^{\alpha_1} \cdots x_n^{\alpha_n}$ con $\alpha_i \in \Z_{\ge 0}$ y $\sum_{i=0}^n \alpha_i = d$. Para cada $i \in \{0, \dots, n\}$,
+\[
+    x_i \frac{\partial M}{\partial x_i} = \alpha_i \, M
+\]
+(fórmula válida también cuando $\alpha_i = 0$, en cuyo caso ambos miembros se anulan). Sumando sobre $i = 0, \dots, n$ resulta
+\[
+    \sum_{i=0}^{n} x_i \frac{\partial M}{\partial x_i} = \left(\sum_{i=0}^{n} \alpha_i\right) M = d \cdot M. \qedhere
+\]
+\end{proof}
+
+\begin{proposicion}[Criterio de singularidad proyectiva]
+\label{prop:criterio-sing-proy}
+Sea $C = V(F) \subseteq \PP^2$ una curva proyectiva definida por un polinomio homogéneo $F \in \K[x_0, x_1, x_2]_d$, donde suponemos $\car(\K) = 0$ (o más generalmente $\car(\K) \nmid d$). Un punto $p \in \PP^2$ es un punto singular de $C$ si y solo si
+\[
+    \frac{\partial F}{\partial x_0}(p) = \frac{\partial F}{\partial x_1}(p) = \frac{\partial F}{\partial x_2}(p) = 0.
+\]
+\end{proposicion}
+
+\begin{proof}
+Por simetría de las variables $x_0, x_1, x_2$, podemos suponer sin pérdida de generalidad que $p \in U_0$, y escribir $p = [1 : a : b]$. Su punto afín correspondiente es $p_A = (a,b) \in \Aff^2$, y la ecuación local de $C$ en $U_0$ es $g(x,y) := F(1, x, y)$.
+
+Por definición, $p$ es singular en $C$ si y solo si $p_A$ es singular en $V(g)$, lo cual (en $\car(\K) = 0$, o mediante el criterio diferencial) equivale a las tres condiciones
+\begin{equation}
+\label{eq:sing-afin}
+    g(p_A) = 0, \qquad \frac{\partial g}{\partial x}(p_A) = 0, \qquad \frac{\partial g}{\partial y}(p_A) = 0.
+\end{equation}
+Por la regla de la cadena (diferenciando $g(x,y) = F(1,x,y)$), las derivadas afines y proyectivas satisfacen
+\[
+    \frac{\partial g}{\partial x}(p_A) = \frac{\partial F}{\partial x_1}(p), \qquad
+    \frac{\partial g}{\partial y}(p_A) = \frac{\partial F}{\partial x_2}(p).
+\]
+Además, evaluando el Teorema de Euler~\ref{teo:euler} en $p = [1 : a : b]$ tenemos
+\begin{equation}
+\label{eq:euler-p}
+    d \cdot F(p) = \frac{\partial F}{\partial x_0}(p) + a \frac{\partial F}{\partial x_1}(p) + b \frac{\partial F}{\partial x_2}(p).
+\end{equation}
+
+\emph{($\Rightarrow$)} Si $p \in C$ es singular, se cumplen~\eqref{eq:sing-afin}, luego $F(p) = g(p_A) = 0$ y $\frac{\partial F}{\partial x_1}(p) = \frac{\partial F}{\partial x_2}(p) = 0$. Sustituyendo en~\eqref{eq:euler-p} se deduce inmediatamente que $\frac{\partial F}{\partial x_0}(p) = 0$.
+
+\emph{($\Leftarrow$)} Si las tres derivadas parciales de $F$ se anulan en $p$, la identidad~\eqref{eq:euler-p} implica $d \cdot F(p) = 0$. Como $\car(\K) \nmid d$, resulta $F(p) = 0$, es decir, $p \in C$ y $g(p_A) = 0$. Además $\frac{\partial g}{\partial x}(p_A) = \frac{\partial F}{\partial x_1}(p) = 0$ y $\frac{\partial g}{\partial y}(p_A) = \frac{\partial F}{\partial x_2}(p) = 0$, por lo que se cumplen todas las condiciones~\eqref{eq:sing-afin} y $p$ es singular.
+\end{proof}
+
+\begin{observacion}[Papel de la característica en la Proposición~\ref{prop:criterio-sing-proy}]
+\label{obs:caracteristica-euler}
+La hipótesis $\car(\K) \nmid d$ es esencial para deducir automáticamente $p \in C$ a partir de la anulación del gradiente homogéneo. Por ejemplo, si $\car(\K) = q > 0$, el polinomio homogéneo $F = x_0^q + x_1^q + x_2^q$ de grado $d = q$ tiene todas sus derivadas parciales idénticamente nulas en todo $\PP^2$, incluso en puntos $p \notin V(F)$. En característica arbitraria, si se añade explícitamente la condición $p \in C$ (i.e.\ $F(p) = 0$), la equivalencia ``$p \in C$ es singular $\iff \frac{\partial F}{\partial x_i}(p) = 0$ para $i=0,1,2$'' sigue siendo válida en todo caso (pues~\eqref{eq:euler-p} con $F(p)=0$ no requiere dividir por $d$).
+\end{observacion}
+
+\begin{proposicion}[Ecuación proyectiva de la recta tangente]
+\label{prop:tangente-proy}
+Sea $C = V(F) \subseteq \PP^2$ una curva proyectiva ($\car(\K) = 0$) y sea $p \in C$ un punto suave. Entonces la recta tangente proyectiva a $C$ en $p$ es
+\[
+    T_p C = V\!\left(\frac{\partial F}{\partial x_0}(p)\, x_0 + \frac{\partial F}{\partial x_1}(p)\, x_1 + \frac{\partial F}{\partial x_2}(p)\, x_2\right).
+\]
+\end{proposicion}
+
+\begin{proof}
+Por la Proposición~\ref{prop:criterio-sing-proy}, al ser $p \in C$ suave, al menos una derivada parcial $\frac{\partial F}{\partial x_i}(p)$ es no nula, por lo que la forma lineal $\sum_{i=0}^2 \frac{\partial F}{\partial x_i}(p) x_i$ define efectivamente una recta proyectiva. Supongamos sin pérdida de generalidad que $p = [1 : a : b] \in U_0$, con $g(x,y) = F(1,x,y)$ y $p_A = (a,b)$. La recta tangente afín en $U_0$ es
+\[
+    \frac{\partial g}{\partial x}(p_A)(x - a) + \frac{\partial g}{\partial y}(p_A)(y - b) = 0.
+\]
+Homogeneizando mediante $x = x_1/x_0$, $y = x_2/x_0$ y multiplicando por $x_0$, obtenemos la clausura proyectiva de dicha tangente:
+\[
+    \frac{\partial F}{\partial x_1}(p)(x_1 - a x_0) + \frac{\partial F}{\partial x_2}(p)(x_2 - b x_0)
+    = \left(-a\frac{\partial F}{\partial x_1}(p) - b\frac{\partial F}{\partial x_2}(p)\right) x_0
+      + \frac{\partial F}{\partial x_1}(p) x_1 + \frac{\partial F}{\partial x_2}(p) x_2 = 0.
+\]
+Como $F(p) = 0$, el Teorema de Euler~\eqref{eq:euler-p} nos da $-a\frac{\partial F}{\partial x_1}(p) - b\frac{\partial F}{\partial x_2}(p) = \frac{\partial F}{\partial x_0}(p)$, lo que produce exactamente la ecuación proyectiva enunciada.
+\end{proof}
+
+%======================================================================
+\section{Ejemplos detallados y aplicaciones}
+\label{sec:ejemplos}
+%======================================================================
+
+En esta sección desarrollamos con todo detalle los cuatro ejemplos de las notas originales (Secciones~13.11 a~13.14), complementando los cálculos simbólicos con demostraciones analíticas a mano e ilustraciones geométricas.
+
+\subsection{Eliminación para la intersección \texorpdfstring{$V(f,g)$}{V(f,g)} (Ejemplo 13.11.1)}
+
+\begin{ejemplo}
+\label{ej:eliminacion}
+Consideremos sobre $\Q$ las dos curvas afines definidas por los polinomios
+\[
+    f(x,y) = 3x^2 y^3 + 2x^3 - y + 1, \qquad
+    g(x,y) = 2x^3 y^3 - 5x y^2 - y^2 + 2.
+\]
+Queremos determinar un polinomio no nulo $c(x) \in \Q[x]$ que anule todas las primeras coordenadas de $V(f,g)$ (como en la demostración del Lema~\ref{lem:finitud-interseccion}). Observemos primero que podemos eliminar el término líder en $y^3$ formando la combinación
+\[
+    2x f - 3g = (15x + 3)y^2 - 2xy + (4x^4 + 2x - 6),
+\]
+de grado $2$ en $y$; iterando el algoritmo de Euclides en $\Q(x)[y]$ (o calculando la resultante $\Res_y(f,g)$) se obtiene una relación $U f + V g = c(x)$. En \textsc{Magma}, esto se ejecuta directamente mediante el ideal de eliminación $\langle f, g \rangle \cap \Q[x]$ (Observación~\ref{obs:eliminacion-resultante}):
+\begin{quote}\small
+\begin{verbatim}
+> A<x,y> := AffineSpace(Rationals(), 2);
+> f := 3*x^2*y^3 + 2*x^3 - y + 1;
+> g := 2*x^3*y^3 - 5*x*y^2 - y^2 + 2;
+> EliminationIdeal(Ideal([f, g]), {x});
+\end{verbatim}
+\end{quote}
+El ideal obtenido es principal, generado por el polinomio mónico de grado $16$:
+\begin{align*}
+    c(x) &= x^{16} + \frac{3}{2}x^{13} - \frac{9}{2}x^{12} - \frac{5}{4}x^{11} + \frac{1}{2}x^{10}
+            + \frac{303}{16}x^9 + \frac{313}{16}x^8 + \frac{13}{16}x^7 \\
+         &\quad + \frac{177}{8}x^6 + \frac{137}{8}x^5 - \frac{23}{16}x^4
+            + \frac{735}{64}x^3 + \frac{147}{64}x^2 - \frac{15}{64}x - \frac{3}{64}.
+\end{align*}
+El hecho de que $c(x)$ sea no nulo certifica que $f$ y $g$ no tienen factores comunes de grado positivo en $y$ (y, como no comparten factores en $\Q[x]$ pues $f(x,0) = 2x^3 + 1$ y $g(x,0) = 2$ son coprimos, son efectivamente coprimos en $\Q[x,y]$). Geométricamente, todo punto $(a,b) \in V_{\C}(f,g)$ satisface $c(a) = 0$, de modo que existen a lo sumo $16$ valores posibles para la primera coordenada $a$, confirmando la finitud de $V_{\C}(f,g)$.
+\end{ejemplo}
+
+\subsection{Punto suave, nodo y cúspide en el origen (Ejemplo 13.12.1)}
+
+\begin{ejemplo}
+\label{ej:nodo-cuspide}
+Estudiemos el comportamiento local en el origen $p = (0,0)$ de tres curvas cúbicas afines sobre $\K$ ($\car(\K) = 0$):
+\begin{enumerate}[label=\textup{(\arabic*)}, leftmargin=2em]
+    \item \textbf{Curva suave:} $C_1 : f(x,y) = y^2 - (x-1)x(x+1) = x + y^2 - x^3 = 0$.
+    La descomposición en partes homogéneas alrededor de $(0,0)$ es
+    \[
+        f_0 = 0, \qquad f_1(x,y) = x, \qquad f_2(x,y) = y^2, \qquad f_3(x,y) = -x^3.
+    \]
+    Por tanto $\mult_p(C_1) = 1$: el origen es un \emph{punto suave} de $C_1$, y su recta tangente es $T_p C_1 = V(x)$ (el eje $y$). Además, sobre $\R$, la ecuación $y^2 = x(x-1)(x+1)$ exige $x \in [-1,0] \cup [1, +\infty)$, produciendo un óvalo cerrado en $[-1,0]$ y una rama abierta en $[1, +\infty)$.
+
+    \item \textbf{Curva nodal:} $C_2 : f(x,y) = y^2 - x^2(x+1) = (y^2 - x^2) - x^3 = 0$.
+    Aquí $f_0 = 0$, $f_1 \equiv 0$, $f_2(x,y) = y^2 - x^2 = (y-x)(y+x)$ y $f_3(x,y) = -x^3$. Luego $\mult_p(C_2) = 2$, y el cono tangente $TC_p(C_2) = V(y^2 - x^2)$ se descompone en dos rectas tangentes distintas:
+    \[
+        L_1 : y = x, \qquad L_2 : y = -x.
+    \]
+    Por tanto $p = (0,0)$ es una singularidad ordinaria de multiplicidad $2$, es decir, un \emph{nodo}. Geométricamente, dos ramas suaves de $C_2$ se cruzan transversalmente en el origen con pendientes $+1$ y $-1$.
+
+    \item \textbf{Curva cuspidal:} $C_3 : f(x,y) = y^2 - x^3 = 0$.
+    En este caso $f_0 = 0$, $f_1 \equiv 0$, $f_2(x,y) = y^2$ y $f_3(x,y) = -x^3$. Así $\mult_p(C_3) = 2$, pero el cono tangente $TC_p(C_3) = V(y^2)$ es la recta doble $y = 0$ (multiplicidad $2$). En consecuencia, $p = (0,0)$ es una singularidad no ordinaria de multiplicidad $2$, esto es, una \emph{cúspide}. Nótese que para la tangente doble $y = 0$, $f(t, 0) = -t^3$ tiene orden de anulación $3 > 2$.
+\end{enumerate}
+La Figura~\ref{fig:c1-c2-c3} ilustra la geometría real de las tres curvas junto con sus respectivos conos tangentes en el origen.
+\end{ejemplo}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=1.15]
+    % --- Panel 1: C1 suave ---
+    \begin{scope}[shift={(0,0)}]
+        \draw[->, gray!70] (-1.45,0) -- (2.15,0) node[right, black] {\small $x$};
+        \draw[->, gray!70] (0,-1.85) -- (0,1.95) node[above, black] {\small $y$};
+
+        % Óvalo en [-1, 0]: x = -sin^2(t), y = sin(t)*cos(t)*sqrt(1 + sin^2(t)), t in [0, pi]
+        \draw[azuloscuro, very thick, domain=0:180, samples=100, smooth]
+            plot ({-sin(\x)*sin(\x)}, {sin(\x)*cos(\x)*sqrt(1 + sin(\x)*sin(\x))});
+        % Rama en [1, infty): x = 1 + t^2, y = t*sqrt((1+t^2)*(2+t^2))
+        \draw[azuloscuro, very thick, domain=-0.92:0.92, samples=80, smooth]
+            plot ({1 + \x*\x}, {\x*sqrt((1 + \x*\x)*(2 + \x*\x))});
+
+        % Recta tangente x = 0
+        \draw[red!80!black, dashed, thick] (0,-1.55) -- (0,1.65);
+        \node[red!80!black, right] at (0.05, 1.45) {\scriptsize $T_p C_1 : x=0$};
+
+        \fill[black] (0,0) circle (2pt) node[above left=2pt, fill=white, inner sep=1pt] {\scriptsize $p$};
+        \node[below] at (0.35,-2.05) {\small (a) $C_1$: punto suave};
+    \end{scope}
+
+    % --- Panel 2: C2 nodo ---
+    \begin{scope}[shift={(4.7,0)}]
+        \draw[->, gray!70] (-1.45,0) -- (1.85,0) node[right, black] {\small $x$};
+        \draw[->, gray!70] (0,-1.85) -- (0,1.95) node[above, black] {\small $y$};
+
+        % Parametrización exacta: x = t^2 - 1, y = t*(t^2 - 1)
+        \draw[azuloscuro, very thick, domain=-1.52:1.52, samples=120, smooth]
+            plot ({\x*\x - 1}, {\x*(\x*\x - 1)});
+
+        % Dos rectas tangentes y = x y y = -x
+        \draw[red!80!black, dashed, thick] (-1.25,-1.25) -- (1.45,1.45)
+            node[above, xshift=-4pt] {\scriptsize $y=x$};
+        \draw[red!80!black, dashed, thick] (-1.25,1.25) -- (1.45,-1.45)
+            node[below, xshift=-4pt] {\scriptsize $y=-x$};
+
+        \fill[black] (0,0) circle (2pt) node[right=4pt, fill=white, inner sep=1pt] {\scriptsize $p$};
+        \node[below] at (0.2,-2.05) {\small (b) $C_2$: nodo ($m=2$)};
+    \end{scope}
+
+    % --- Panel 3: C3 cúspide ---
+    \begin{scope}[shift={(9.3,0)}]
+        \draw[->, gray!70] (-0.85,0) -- (1.95,0) node[right, black] {\small $x$};
+        \draw[->, gray!70] (0,-1.85) -- (0,1.95) node[above, black] {\small $y$};
+
+        % Parametrización exacta: x = t^2, y = t^3
+        \draw[azuloscuro, very thick, domain=-1.21:1.21, samples=100, smooth]
+            plot ({\x*\x}, {\x*\x*\x});
+
+        % Recta tangente doble y = 0
+        \draw[red!80!black, dashed, thick] (-0.65,0) -- (1.75,0);
+        \node[red!80!black, above] at (1.15, 0.06) {\scriptsize $y^2 = 0$};
+
+        \fill[black] (0,0) circle (2pt) node[above left=2pt, fill=white, inner sep=1pt] {\scriptsize $p$};
+        \node[below] at (0.55,-2.05) {\small (c) $C_3$: cúspide ($m=2$)};
+    \end{scope}
+\end{tikzpicture}
+\caption{Representación real de las curvas del Ejemplo~\ref{ej:nodo-cuspide} cerca del origen $p = (0,0)$: (a) $C_1 : y^2 = x^3 - x$ es suave con tangente $x = 0$; (b) $C_2 : y^2 = x^2(x+1)$ tiene un nodo con tangentes $y = \pm x$; (c) $C_3 : y^2 = x^3$ tiene una cúspide con tangente doble $y = 0$.}
+\label{fig:c1-c2-c3}
+\end{figure}
+
+\subsection{Verificación analítica de suavidad afín (Ejemplo 13.13.1)}
+
+\begin{ejemplo}
+\label{ej:suavidad-afin}
+Consideremos la curva plana afín $C = V(f) \subseteq \Aff^2_{\K}$ ($\car(\K) = 0$) definida por
+\[
+    f(x,y) = x + y^2 + x^2 y^2 = 0.
+\]
+En \textsc{Magma}, la instrucción \texttt{IsSingular(Curve(A, f))} devuelve \texttt{false}. Demostremos analíticamente a mano que $C$ es suave sobre cualquier cuerpo $\K$ de característica cero (en particular, incluso sobre $\C$).
+
+Un punto $p = (x,y) \in \Aff^2_{\K}$ es singular en $C$ si y solo si satisface el sistema
+\begin{equation}
+\label{eq:sist-suave}
+    \left\{
+    \begin{aligned}
+        f(x,y) &= x + y^2(1 + x^2) = 0, \\
+        \frac{\partial f}{\partial x}(x,y) &= 1 + 2x y^2 = 0, \\
+        \frac{\partial f}{\partial y}(x,y) &= 2y(1 + x^2) = 0.
+    \end{aligned}
+    \right.
+\end{equation}
+Como $\car(\K) \neq 2$, la tercera ecuación $2y(1 + x^2) = 0$ da lugar a dos casos:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Caso 1: $y = 0$.} Sustituyendo $y = 0$ en la segunda ecuación obtenemos $1 = 0$, contradicción.
+    \item \textbf{Caso 2: $1 + x^2 = 0$.} Sustituyendo $1 + x^2 = 0$ en la primera ecuación resulta $x + y^2 \cdot 0 = x = 0$, lo cual contradice $1 + x^2 = 0$ (pues daría $1 = 0$).
+\end{itemize}
+En ambos casos el sistema~\eqref{eq:sist-suave} es incompatible. En consecuencia, $\Sing(C) = \emptyset$: la curva afín $C$ es completamente suave.
+\end{ejemplo}
+
+\subsection{Singularidades en la clausura proyectiva (Ejemplo 13.14.1)}
+
+Una curva afín suave puede adquirir singularidades al pasar a su clausura proyectiva en la recta al infinito $L_\infty$. El siguiente ejemplo (continuación directa del Ejemplo~\ref{ej:suavidad-afin}) ilustra este fenómeno con precisión.
+
+\begin{ejemplo}
+\label{ej:clausura-proyectiva}
+Sea $\overline{C} = V(F) \subseteq \PP^2_{\K}$ ($\car(\K) = 0$) la clausura proyectiva de la curva afín $C : x + y^2 + x^2 y^2 = 0$ del Ejemplo~\ref{ej:suavidad-afin}. Como $\deg(f) = 4$, su homogeneización respecto a $x_0$ es
+\[
+    F(x_0, x_1, x_2) = x_0^4 \left(\frac{x_1}{x_0} + \frac{x_2^2}{x_0^2} + \frac{x_1^2 x_2^2}{x_0^4}\right)
+    = x_0^3 x_1 + x_0^2 x_2^2 + x_1^2 x_2^2.
+\]
+
+\paragraph{1. Determinación de todos los puntos singulares.}
+Por la Proposición~\ref{prop:criterio-sing-proy}, un punto $p = [x_0 : x_1 : x_2] \in \PP^2$ es singular en $\overline{C}$ si y solo si anula las tres derivadas parciales:
+\[
+    \frac{\partial F}{\partial x_0} = 3x_0^2 x_1 + 2x_0 x_2^2 = 0, \qquad
+    \frac{\partial F}{\partial x_1} = x_0^3 + 2x_1 x_2^2 = 0, \qquad
+    \frac{\partial F}{\partial x_2} = 2x_2(x_0^2 + x_1^2) = 0.
+\]
+Ya sabemos por el Ejemplo~\ref{ej:suavidad-afin} que $\overline{C} \cap U_0 \cong C$ no contiene ningún punto singular, por lo que todo punto singular debe pertenecer a la recta al infinito $L_\infty = V(x_0)$. (También puede comprobarse directamente: si $x_0 \neq 0$, dividiendo por $x_0$ recuperamos el sistema~\eqref{eq:sist-suave}).
+
+Poniendo $x_0 = 0$ en $F(0, x_1, x_2) = x_1^2 x_2^2 = 0$, los únicos puntos de $\overline{C}$ en $L_\infty$ son
+\[
+    p_1 = [0 : 0 : 1] \qquad \text{y} \qquad p_2 = [0 : 1 : 0].
+\]
+Evaluando el gradiente en ambos puntos:
+\[
+    \nabla F(p_1) = (0, 0, 0), \qquad \nabla F(p_2) = (0, 0, 0).
+\]
+Por consiguiente, el lugar singular proyectivo es exactamente
+\[
+    \Sing(\overline{C}) = \bigl\{[0 : 0 : 1],\; [0 : 1 : 0]\bigr\}.
+\]
+
+\paragraph{2. Análisis local y clasificación de $p_1 = [0 : 0 : 1]$.}
+Trabajamos en la carta afín $U_2 = \{x_2 \neq 0\}$ con coordenadas $(u, v) = (x_0/x_2, x_1/x_2)$, en la que $p_1$ corresponde al origen $(0,0)$. Deshomogeneizando $F$ con $x_2 = 1$:
+\[
+    g_1(u,v) := F(u, v, 1) = (u^2 + v^2) + u^3 v.
+\]
+\begin{itemize}[leftmargin=2em]
+    \item El término homogéneo inicial es $(g_1)_2(u,v) = u^2 + v^2$, luego $\mult_{p_1}(\overline{C}) = 2$.
+    \item Sobre la clausura algebraica $\overline{\K}$ (en particular sobre $\C$), el cono tangente factoriza en dos formas lineales distintas:
+    \[
+        u^2 + v^2 = (u + i v)(u - i v).
+    \]
+    Por tanto $p_1 = [0 : 0 : 1]$ es una \emph{singularidad ordinaria} de multiplicidad $2$, es decir, un \emph{nodo}. (Sobre $\R$, sus dos tangentes son complejas conjugadas y $p_1$ aparece como un punto real aislado de $\overline{C}(\R)$, llamado \emph{acnodo}.)
+\end{itemize}
+
+\paragraph{3. Análisis local y clasificación de $p_2 = [0 : 1 : 0]$.}
+Trabajamos ahora en la carta afín $U_1 = \{x_1 \neq 0\}$ con coordenadas $(u, w) = (x_0/x_1, x_2/x_1)$, en la que $p_2$ corresponde al origen $(0,0)$. Deshomogeneizando $F$ con $x_1 = 1$:
+\[
+    g_2(u,w) := F(u, 1, w) = w^2 + u^3 + u^2 w^2.
+\]
+\begin{itemize}[leftmargin=2em]
+    \item El término homogéneo inicial es $(g_2)_2(u,w) = w^2$, luego $\mult_{p_2}(\overline{C}) = 2$.
+    \item El cono tangente $V(w^2)$ consiste en la única recta doble $w = 0$ (multiplicidad $2$), que no se descompone en factores lineales distintos sobre ningún cuerpo. Por tanto $p_2 = [0 : 1 : 0]$ es una \emph{singularidad no ordinaria} de multiplicidad $2$, esto es, una \emph{cúspide} (localmente análoga a $w^2 + u^3 = 0$).
+\end{itemize}
+
+Este análisis manual reproduce exactamente la salida de \textsc{Magma} de las notas:
+\begin{quote}\small
+\begin{verbatim}
+> pts := SingularPoints(D);
+> pts;
+{@ (0 : 0 : 1), (0 : 1 : 0) @}
+> [IsOrdinarySingularity(D, p) : p in pts];
+[ true, false ]
+\end{verbatim}
+\end{quote}
+Nótese que \textsc{Magma} evalúa \texttt{IsOrdinarySingularity} geométricamente (sobre $\overline{\Q}$), razón por la cual $[0:0:1]$ resulta ordinaria pese a que $u^2 + v^2$ es irreducible sobre $\Q$.
+\end{ejemplo}
+
+\begin{center}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Punto singular & Carta afín & Ecuación local & Cono tangente & Clasificación \\
+\midrule
+$p_1 = [0:0:1]$ & $U_2$ ($x_2=1$) & $u^2 + v^2 + u^3 v = 0$ & $u^2 + v^2 = (u+iv)(u-iv)$ & Nodo (ordinaria, $m=2$) \\
+$p_2 = [0:1:0]$ & $U_1$ ($x_1=1$) & $w^2 + u^3 + u^2 w^2 = 0$ & $w^2 = 0$ (recta doble) & Cúspide (no ordinaria, $m=2$) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\end{document}

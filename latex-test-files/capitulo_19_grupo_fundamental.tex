@@ -1,0 +1,965 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Codificación e idioma ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,provide=*]{babel}
+
+% --- Diseño de página, encabezados y tipografía ---
+\usepackage[margin=2.4cm, headheight=14pt]{geometry}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+
+% --- Matemáticas ---
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+
+% --- Gráficos, colores y cajas ---
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{babel,arrows.meta,calc,decorations.markings}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage[colorlinks=true,linkcolor=azuloscuro,citecolor=azuloscuro,urlcolor=azuloscuro]{hyperref}
+
+% --- Paleta de colores ---
+\definecolor{azuloscuro}{RGB}{24,62,122}
+\definecolor{azulborde}{RGB}{66,115,185}
+\definecolor{fondoazul}{RGB}{242,247,255}
+\definecolor{fondogris}{RGB}{248,249,251}
+\definecolor{grisborde}{RGB}{160,170,185}
+
+% --- Encabezados y pies de página ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textsc{Geometría y Topología}}
+\fancyhead[R]{\small\textsc{Cap.\ 19: Grupo fundamental}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% --- Entornos de teoremas ---
+\theoremstyle{plain}
+\newtheorem{teorema}{Teorema}[section]
+\newtheorem{proposicion}[teorema]{Proposición}
+\newtheorem{lema}[teorema]{Lema}
+\newtheorem{corolario}[teorema]{Corolario}
+
+\theoremstyle{definition}
+\newtheorem{definicion}[teorema]{Definición}
+\newtheorem{ejemplo}[teorema]{Ejemplo}
+
+\theoremstyle{remark}
+\newtheorem{observacion}[teorema]{Observación}
+
+% --- Estilos de cajas (conservando numeración y \label de amsthm) ---
+\tcolorboxenvironment{teorema}{
+    enhanced, breakable,
+    colback=fondoazul, colframe=azulborde,
+    boxrule=0.7pt, arc=2pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{proposicion}{
+    enhanced, breakable,
+    colback=fondogris, colframe=azulborde,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=5pt, bottom=5pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{definicion}{
+    enhanced, breakable,
+    colback=white, colframe=azuloscuro,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=4pt, bottom=4pt,
+    before skip=10pt, after skip=10pt
+}
+
+% --- Macros de notación ---
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\id}{\mathrm{id}}
+\newcommand{\im}{\operatorname{im}}
+\newcommand{\Top}{\mathbf{Top}}
+\newcommand{\Topp}{\mathbf{Top}_*}
+\newcommand{\Grp}{\mathbf{Grp}}
+\newcommand{\rel}{\operatorname{rel}}
+\newcommand{\homrel}[1]{\simeq_{#1}}
+
+\title{\vspace{-1cm}\textbf{Capítulo 19: Grupo fundamental}\\[4pt]
+\large Exposición detallada y ampliada}
+\author{Basado en las notas de \emph{Geometría y Topología} (A.\ Laface)\\
+y \emph{A First Course in Algebraic Topology} (C.\ Kosniowski, caps.\ 13--15)}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+En estas notas desarrollamos y ampliamos la construcción y propiedades fundamentales del primer grupo de homotopía $\pi_1(X, x_0)$ de un espacio topológico basado. Comenzamos estudiando las relaciones de homotopía y homotopía relativa, verificando rigurosamente que son relaciones de equivalencia y probando el lema de reparametrización de caminos. A continuación demostramos con todo detalle que $\pi_1(X, x_0)$ es un grupo bajo concatenación de lazos y analizamos el efecto del cambio de punto base. En la tercera sección estudiamos la functorialidad de $\pi_1$, su comportamiento frente a productos topológicos y la conmutatividad del grupo fundamental de todo grupo topológico. Posteriormente probamos la invariancia homotópica tanto para homotopías basadas como para homotopías libres, deduciendo que las equivalencias homotópicas y las retracciones por deformación inducen isomorfismos. Finalmente, examinamos los espacios simplemente conexos, contraíbles, estrellados y convexos, junto con ejemplos, contraejemplos y el criterio de extensión al disco que sirve de puente hacia el cálculo de $\pi_1(S^1)$.
+\end{abstract}
+
+\tableofcontents
+\bigskip
+
+%======================================================================
+\section*{Preliminares y convenciones}
+\addcontentsline{toc}{section}{Preliminares y convenciones}
+%======================================================================
+
+El objetivo central de la topología algebraica es asociar invariantes algebraicos (grupos, anillos, módulos) a espacios topológicos, de modo que problemas geométricos y topológicos ---como distinguir dos espacios salvo homeomorfismo o decidir si una aplicación continua se extiende a un espacio mayor--- puedan traducirse a problemas algebraicos. El \emph{grupo fundamental} $\pi_1(X, x_0)$, introducido por Henri Poincaré en 1895, es el primero y más accesible de estos invariantes: mide, en esencia, las obstrucciones para deformar continuamente lazos cerrados en $X$ hasta un punto.
+
+Fijamos las siguientes convenciones y resultados de topología general que usaremos de forma recurrente:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Intervalo unidad:} Denotamos $I := [0, 1] = \{t \in \R : 0 \le t \le 1\}$, dotado de la topología subespacio de $\R$. Análogamente, $I^2 = I \times I$ lleva la topología producto.
+    \item \textbf{Esfera y disco unidad:} Para $n \ge 1$, denotamos por $D^n := \{x \in \R^n : \|x\| \le 1\}$ el disco cerrado de dimensión $n$ y por $S^{n-1} := \{x \in \R^n : \|x\| = 1\}$ su borde.
+    \item \textbf{Espacios basados:} Un \emph{espacio basado} es un par $(X, x_0)$ formado por un espacio topológico $X$ y un punto distinguido $x_0 \in X$ (llamado \emph{punto base}). Una \emph{aplicación basada} $f : (X, x_0) \to (Y, y_0)$ es una función continua $f : X \to Y$ tal que $f(x_0) = y_0$.
+    \item \textbf{Lema de pegado:} Si $X = A_1 \cup \dots \cup A_k$ es unión finita de subconjuntos \emph{cerrados} $A_i \subseteq X$ y $f_i : A_i \to Y$ son aplicaciones continuas que coinciden en todas las intersecciones $A_i \cap A_j$, entonces la aplicación $f : X \to Y$ definida por $f|_{A_i} = f_i$ es continua. En efecto, para todo cerrado $C \subseteq Y$ se tiene $f^{-1}(C) = \bigcup_{i=1}^k f_i^{-1}(C)$, que es unión finita de cerrados en $X$. Esta herramienta justifica la continuidad de todas las concatenaciones y homotopías definidas a trozos en este capítulo.
+    \item \textbf{Propiedad universal del producto:} Una función $f = (f_1, f_2) : Z \to X \times Y$ es continua si y solo si sus componentes $f_1 = p_1 \circ f : Z \to X$ y $f_2 = p_2 \circ f : Z \to Y$ son continuas.
+    \item \textbf{Orden de variables en homotopías:} Escribiremos las homotopías en la forma $H : X \times I \to Y$, $(x, s) \mapsto H(x, s)$, donde $x \in X$ es la variable espacial (en particular, $t \in I$ cuando $X = I$ es el dominio de un camino) y $s \in I$ es el parámetro de deformación, de modo que $H(\cdot, 0)$ es la aplicación inicial y $H(\cdot, 1)$ es la aplicación final.
+\end{itemize}
+
+%======================================================================
+\section{Homotopías, caminos y lazos}
+\label{sec:homotopias}
+%======================================================================
+
+\subsection{Homotopía y homotopía relativa}
+
+\begin{definicion}[Homotopía y homotopía relativa]
+\label{def:homotopia}
+Sean $X, Y$ espacios topológicos y $f, g : X \to Y$ aplicaciones continuas.
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Decimos que $f$ y $g$ son \emph{homotópicas}, y escribimos $f \simeq g$, si existe una aplicación continua $H : X \times I \to Y$ tal que
+    \[
+        H(x, 0) = f(x) \qquad \text{y} \qquad H(x, 1) = g(x) \qquad \text{para todo } x \in X.
+    \]
+    Una tal aplicación $H$ se llama una \emph{homotopía} de $f$ a $g$ (y escribimos $H : f \simeq g$).
+    \item Sea $A \subseteq X$ un subconjunto tal que $f|_A = g|_A$. Decimos que $f$ y $g$ son \emph{homotópicas relativamente a $A$}, y escribimos $f \homrel{A} g$ (o bien $f \simeq g \text{ rel } A$), si existe una homotopía $H : X \times I \to Y$ de $f$ a $g$ que mantiene fijos los valores sobre $A$ durante toda la deformación:
+    \[
+        H(a, s) = f(a) = g(a) \qquad \text{para todo } a \in A \text{ y todo } s \in I.
+    \]
+\end{enumerate}
+\end{definicion}
+
+Intuitivamente, una homotopía $H : X \times I \to Y$ puede verse como una familia uniparamétrica $\{h_s : X \to Y\}_{s \in I}$, definida por $h_s(x) := H(x, s)$, que deforma continuamente $h_0 = f$ en $h_1 = g$ a medida que el ``tiempo'' $s$ recorre $[0,1]$. Cuando $A = \emptyset$, la homotopía relativa coincide con la homotopía libre.
+
+El siguiente resultado resuelve el ejercicio planteado en la Definición~19.1.1 de las notas.
+
+\begin{proposicion}[Relación de equivalencia]
+\label{prop:homotopia-equiv}
+Para cualesquiera espacios topológicos $X, Y$ y cualquier subconjunto $A \subseteq X$, la relación $\homrel{A}$ es una relación de equivalencia sobre el conjunto $\mathcal{C}(X, Y)$ de aplicaciones continuas de $X$ en $Y$. En particular (tomando $A = \emptyset$), la homotopía libre $\simeq$ es una relación de equivalencia.
+\end{proposicion}
+
+\begin{proof}
+Verificamos las tres propiedades exigidas:
+\begin{enumerate}[label=\textup{(\arabic*)}]
+    \item \emph{Reflexividad:} Para toda $f \in \mathcal{C}(X, Y)$, la función $H(x, s) := f(x)$ (composición de $f$ con la proyección continua $X \times I \to X$) es continua, cumple $H(x,0) = H(x,1) = f(x)$ y $H(a,s) = f(a)$ para todo $a \in A$, $s \in I$. Luego $f \homrel{A} f$.
+    \item \emph{Simetría:} Si $H : f \homrel{A} g$, definimos $\overline{H} : X \times I \to Y$ mediante
+    \[
+        \overline{H}(x, s) := H(x, 1 - s).
+    \]
+    Como $(x, s) \mapsto (x, 1 - s)$ es continua, $\overline{H}$ es continua. Además, $\overline{H}(x, 0) = H(x, 1) = g(x)$, $\overline{H}(x, 1) = H(x, 0) = f(x)$, y para $a \in A$ se tiene $\overline{H}(a, s) = H(a, 1 - s) = f(a) = g(a)$. Por tanto $g \homrel{A} f$.
+    \item \emph{Transitividad:} Sean $F : f \homrel{A} g$ y $G : g \homrel{A} h$. Definimos $H : X \times I \to Y$ por
+    \[
+        H(x, s) :=
+        \begin{cases}
+            F(x, 2s), & 0 \le s \le \tfrac{1}{2}, \\[4pt]
+            G(x, 2s - 1), & \tfrac{1}{2} \le s \le 1.
+        \end{cases}
+    \]
+    Los subconjuntos $X \times [0, \frac{1}{2}]$ y $X \times [\frac{1}{2}, 1]$ son cerrados en $X \times I$ y cubren $X \times I$. Sobre su intersección $X \times \{\frac{1}{2}\}$ ambas expresiones coinciden:
+    \[
+        F(x, 1) = g(x) = G(x, 0) \qquad \text{para todo } x \in X.
+    \]
+    Por el lema de pegado, $H$ es continua. Claramente $H(x, 0) = F(x, 0) = f(x)$ y $H(x, 1) = G(x, 1) = h(x)$. Finalmente, si $a \in A$, entonces $H(a, s) = F(a, 2s) = f(a)$ para $s \in [0, \frac{1}{2}]$ y $H(a, s) = G(a, 2s-1) = g(a) = f(a)$ para $s \in [\frac{1}{2}, 1]$. Luego $f \homrel{A} h$. \qedhere
+\end{enumerate}
+\end{proof}
+
+Denotamos por $[X, Y]$ el conjunto cociente $\mathcal{C}(X, Y) / {\simeq}$ de clases de homotopía libre, y por $[f]$ la clase de equivalencia de $f$. La homotopía es además compatible con la composición de aplicaciones:
+
+\begin{proposicion}[Compatibilidad con la composición]
+\label{prop:comp-homotopia}
+Sean $f_0, f_1 : X \to Y$ y $g_0, g_1 : Y \to Z$ aplicaciones continuas.
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Si $f_0 \homrel{A} f_1$ y $g_0 \homrel{B} g_1$ con $f_0(A) \subseteq B$, entonces $g_0 \circ f_0 \homrel{A} g_1 \circ f_1$.
+    \item En particular, si $f_0 \simeq f_1$ y $g_0 \simeq g_1$, entonces $g_0 \circ f_0 \simeq g_1 \circ f_1$.
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+Sean $F : f_0 \homrel{A} f_1$ y $G : g_0 \homrel{B} g_1$. Primero, la composición $g_0 \circ F : X \times I \to Z$ es una homotopía relativa a $A$ de $g_0 \circ f_0$ a $g_0 \circ f_1$, ya que para $a \in A$ se tiene $(g_0 \circ F)(a, s) = g_0(f_0(a))$. En segundo lugar, definimos $K(x, s) := G(f_1(x), s) = (G \circ (f_1 \times \id_I))(x, s)$; entonces $K$ es continua, $K(x,0) = g_0(f_1(x))$, $K(x,1) = g_1(f_1(x))$, y para todo $a \in A$ se cumple $f_1(a) = f_0(a) \in B$, por lo cual $K(a, s) = G(f_0(a), s) = g_0(f_0(a))$. Así $g_0 \circ f_1 \homrel{A} g_1 \circ f_1$. Por transitividad (Proposición~\ref{prop:homotopia-equiv}), $g_0 \circ f_0 \homrel{A} g_1 \circ f_1$. El inciso \textup{(ii)} es el caso $A = B = \emptyset$.
+\end{proof}
+
+\subsection{Caminos, concatenación y lema de reparametrización}
+
+\begin{definicion}[Camino, lazo y operaciones elementales]
+\label{def:camino-lazo}
+Sea $X$ un espacio topológico.
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Un \emph{camino} (o \emph{trayectoria}) en $X$ es una aplicación continua $\alpha : I \to X$. Los puntos $\alpha(0)$ y $\alpha(1)$ se denominan respectivamente \emph{punto inicial} y \emph{punto final} de $\alpha$; decimos que $\alpha$ \emph{une} $\alpha(0)$ con $\alpha(1)$.
+    \item Dos caminos $\alpha, \beta : I \to X$ con los mismos extremos ($\alpha(0) = \beta(0)$ y $\alpha(1) = \beta(1)$) se dicen \emph{homotópicos como caminos} si son homotópicos relativamente a $\{0, 1\}$, lo cual escribiremos $\alpha \homrel{\{0,1\}} \beta$ (o simplemente $\alpha \simeq \beta$ cuando quede claro que los extremos están fijos).
+    \item Si $\alpha, \beta : I \to X$ son caminos tales que $\alpha(1) = \beta(0)$, su \emph{concatenación} (o \emph{producto}) es el camino $\alpha \cdot \beta : I \to X$ definido por
+    \[
+        (\alpha \cdot \beta)(t) :=
+        \begin{cases}
+            \alpha(2t), & 0 \le t \le \tfrac{1}{2}, \\[4pt]
+            \beta(2t - 1), & \tfrac{1}{2} \le t \le 1.
+        \end{cases}
+    \]
+    \item El \emph{camino inverso} de $\alpha$ es $\bar{\alpha} : I \to X$, definido por $\bar{\alpha}(t) := \alpha(1 - t)$, que va de $\alpha(1)$ a $\alpha(0)$.
+    \item Dado $x_0 \in X$, el \emph{camino constante} en $x_0$ es $c_{x_0} : I \to X$, $c_{x_0}(t) := x_0$ para todo $t \in I$.
+    \item Un \emph{lazo basado en $x_0$} es un camino $\gamma : I \to X$ con $\gamma(0) = \gamma(1) = x_0$. El \emph{grupo fundamental} de $X$ en el punto base $x_0$ es el conjunto cociente
+    \[
+        \pi_1(X, x_0) := \{ \gamma : I \to X \mid \gamma \text{ es un lazo en } x_0 \} / {\homrel{\{0,1\}}}.
+    \]
+\end{enumerate}
+\end{definicion}
+
+Obsérvese que $\alpha \cdot \beta$ es continuo por el lema de pegado sobre los cerrados $[0, \frac{1}{2}]$ y $[\frac{1}{2}, 1]$, ya que en $t = \frac{1}{2}$ se tiene $\alpha(1) = \beta(0)$. Asimismo, $(\alpha \cdot \beta)(0) = \alpha(0)$ y $(\alpha \cdot \beta)(1) = \beta(1)$.
+
+Una observación técnica extraordinariamente útil es que reparametrizar un camino mediante cualquier función continua que fije los extremos $0$ y $1$ no altera su clase de homotopía:
+
+\begin{lema}[Reparametrización de caminos]
+\label{lem:reparam}
+Sea $\alpha : I \to X$ un camino y sea $\varphi : I \to I$ una aplicación continua tal que $\varphi(0) = 0$ y $\varphi(1) = 1$. Entonces $\alpha \circ \varphi \homrel{\{0,1\}} \alpha$.
+\end{lema}
+
+\begin{proof}
+Dado que el intervalo $I = [0,1]$ es convexo, la interpolación lineal
+\[
+    \Phi : I \times I \longrightarrow I, \qquad \Phi(t, s) := (1 - s)\varphi(t) + s t,
+\]
+toma valores en $I$ y es continua. Además cumple $\Phi(t, 0) = \varphi(t)$, $\Phi(t, 1) = t$, $\Phi(0, s) = (1-s)\cdot 0 + s\cdot 0 = 0$ y $\Phi(1, s) = (1-s)\cdot 1 + s\cdot 1 = 1$ para todo $s \in I$. Por tanto $\Phi : \varphi \homrel{\{0,1\}} \id_I$. Componiendo con $\alpha$, la aplicación $H := \alpha \circ \Phi : I \times I \to X$ es una homotopía relativa a $\{0, 1\}$ entre $\alpha \circ \varphi$ y $\alpha \circ \id_I = \alpha$.
+\end{proof}
+
+\begin{observacion}
+El Lema~\ref{lem:reparam} resuelve directamente los Ejercicios~69, 72 y~73 de la colección del curso: por ejemplo, si $0 < r < 1$ y definimos $(\alpha \cdot_r \beta)(t) = \alpha(t/r)$ en $[0, r]$ y $\beta((t-r)/(1-r))$ en $[r, 1]$, entonces $\alpha \cdot_r \beta = (\alpha \cdot \beta) \circ \varphi$, donde $\varphi : I \to I$ es la función continua afín a trozos que envía $[0, r]$ en $[0, \frac{1}{2}]$ y $[r, 1]$ en $[\frac{1}{2}, 1]$. Como $\varphi(0)=0$ y $\varphi(1)=1$, el Lema~\ref{lem:reparam} da de inmediato $\alpha \cdot_r \beta \homrel{\{0,1\}} \alpha \cdot \beta$.
+\end{observacion}
+
+%======================================================================
+\section{Estructura de grupo y cambio de punto base}
+\label{sec:grupo}
+%======================================================================
+
+\subsection{El teorema fundamental de estructura de grupo}
+
+Aunque el Teorema~19.2.1 de las notas se enuncia para lazos en $x_0$, exactamente las mismas homotopías funcionan para caminos arbitrarios con extremos compatibles. A continuación presentamos la demostración completa y detallada para $\pi_1(X, x_0)$, verificando explícitamente cada empalme y condición de borde, y señalando después su extensión natural a caminos generales.
+
+\begin{teorema}[Estructura de grupo de $\pi_1(X, x_0)$]
+\label{thm:grupo}
+Sea $(X, x_0)$ un espacio basado. La operación
+\[
+    \pi_1(X, x_0) \times \pi_1(X, x_0) \longrightarrow \pi_1(X, x_0), \qquad [\alpha] \cdot [\beta] := [\alpha \cdot \beta],
+\]
+está bien definida y dota a $\pi_1(X, x_0)$ de una estructura de grupo, cuyo elemento neutro es $[c_{x_0}]$ y donde el inverso de $[\alpha]$ es $[\alpha]^{-1} = [\bar{\alpha}]$.
+\end{teorema}
+
+\begin{proof}
+Verificamos sucesivamente la buena definición y los tres axiomas de grupo.
+
+\medskip
+\noindent\textbf{1. Buena definición.}
+Sean $\alpha, \alpha', \beta, \beta'$ lazos en $x_0$ tales que $\alpha \homrel{\{0,1\}} \alpha'$ mediante $F : I \times I \to X$ y $\beta \homrel{\{0,1\}} \beta'$ mediante $G : I \times I \to X$. Definimos $H : I \times I \to X$ por
+\[
+    H(t, s) :=
+    \begin{cases}
+        F(2t, s), & 0 \le t \le \tfrac{1}{2}, \\[4pt]
+        G(2t - 1, s), & \tfrac{1}{2} \le t \le 1.
+    \end{cases}
+\]
+Los rectángulos $R_1 = [0, \frac{1}{2}] \times I$ y $R_2 = [\frac{1}{2}, 1] \times I$ son cerrados en $I^2$ y se intersecan en $\{\frac{1}{2}\} \times I$. Sobre dicha intersección,
+\[
+    F(1, s) = x_0 = G(0, s) \qquad \text{para todo } s \in I,
+\]
+pues $F$ y $G$ son homotopías relativas a $\{0, 1\}$. Por el lema de pegado, $H$ es continua. Además:
+\begin{itemize}[leftmargin=2em]
+    \item $H(t, 0) = (\alpha \cdot \beta)(t)$ y $H(t, 1) = (\alpha' \cdot \beta')(t)$ para todo $t \in I$;
+    \item $H(0, s) = F(0, s) = x_0$ y $H(1, s) = G(1, s) = x_0$ para todo $s \in I$.
+\end{itemize}
+Luego $\alpha \cdot \beta \homrel{\{0,1\}} \alpha' \cdot \beta'$, y el producto $[\alpha] \cdot [\beta] := [\alpha \cdot \beta]$ no depende de los representantes elegidos.
+
+\medskip
+\noindent\textbf{2. Asociatividad.}
+Dados tres lazos $\alpha, \beta, \gamma$ en $x_0$, las expresiones explícitas de las dos asociaciones son
+\[
+    ((\alpha \cdot \beta) \cdot \gamma)(t) =
+    \begin{cases}
+        \alpha(4t), & 0 \le t \le \tfrac{1}{4}, \\
+        \beta(4t - 1), & \tfrac{1}{4} \le t \le \tfrac{1}{2}, \\
+        \gamma(2t - 1), & \tfrac{1}{2} \le t \le 1,
+    \end{cases}
+    \qquad
+    (\alpha \cdot (\beta \cdot \gamma))(t) =
+    \begin{cases}
+        \alpha(2t), & 0 \le t \le \tfrac{1}{2}, \\
+        \beta(4t - 2), & \tfrac{1}{2} \le t \le \tfrac{3}{4}, \\
+        \gamma(4t - 3), & \tfrac{3}{4} \le t \le 1.
+    \end{cases}
+\]
+Construimos una homotopía $H : I \times I \to X$ de $(\alpha \cdot \beta) \cdot \gamma$ a $\alpha \cdot (\beta \cdot \gamma)$ descomponiendo el cuadrado $I^2$ en tres trapecios cerrados $A_1, A_2, A_3$ separados por los segmentos $t = \frac{s+1}{4}$ y $t = \frac{s+2}{4}$ (véase la Figura~\ref{fig:homotopias-grupo}, izquierda):
+\[
+    H(t, s) :=
+    \begin{cases}
+        \alpha\!\left(\dfrac{4t}{s+1}\right), & 0 \le t \le \dfrac{s+1}{4}, \\[10pt]
+        \beta(4t - s - 1), & \dfrac{s+1}{4} \le t \le \dfrac{s+2}{4}, \\[10pt]
+        \gamma\!\left(\dfrac{4t - s - 2}{2 - s}\right), & \dfrac{s+2}{4} \le t \le 1.
+    \end{cases}
+\]
+Verifiquemos rigurosamente que $H$ es una homotopía válida relativa a $\{0, 1\}$:
+\begin{itemize}[leftmargin=2em]
+    \item \emph{Rango de los argumentos y continuidad en cada región:} Para $s \in [0, 1]$ los denominadores $s + 1 \in [1, 2]$ y $2 - s \in [1, 2]$ no se anulan. En $A_1$, $0 \le \frac{4t}{s+1} \le 1$; en $A_2$, $0 \le 4t - s - 1 \le 1$; en $A_3$, $0 \le \frac{4t - s - 2}{2 - s} \le \frac{4 - s - 2}{2 - s} = 1$. Así cada rama es continua en su región cerrada.
+    \item \emph{Empalmes:} Sobre la frontera $t = \frac{s+1}{4}$ se tiene $\alpha(1) = x_0 = \beta(0)$. Sobre la frontera $t = \frac{s+2}{4}$ se tiene $\beta(1) = x_0 = \gamma(0)$. Por el lema de pegado, $H$ es continua en todo $I^2$.
+    \item \emph{Condiciones de borde:} Al evaluar en $s = 0$ obtenemos $((\alpha \cdot \beta) \cdot \gamma)(t)$, y en $s = 1$ obtenemos $(\alpha \cdot (\beta \cdot \gamma))(t)$. Finalmente, $H(0, s) = \alpha(0) = x_0$ y $H(1, s) = \gamma(1) = x_0$ para todo $s \in I$.
+\end{itemize}
+(Nótese que $H$ también puede obtenerse directamente del Lema~\ref{lem:reparam}, escribiendo $(\alpha \cdot \beta) \cdot \gamma = (\alpha \cdot (\beta \cdot \gamma)) \circ \varphi$ para la reparametrización lineal a trozos $\varphi : I \to I$ que envía $[0, \frac{1}{4}] \to [0, \frac{1}{2}]$, $[\frac{1}{4}, \frac{1}{2}] \to [\frac{1}{2}, \frac{3}{4}]$ y $[\frac{1}{2}, 1] \to [\frac{3}{4}, 1]$.)
+
+\medskip
+\noindent\textbf{3. Elemento neutro.}
+Para un lazo $\alpha$ en $x_0$, la homotopía $H_L : c_{x_0} \cdot \alpha \homrel{\{0,1\}} \alpha$ (Figura~\ref{fig:homotopias-grupo}, centro) viene dada por
+\[
+    H_L(t, s) :=
+    \begin{cases}
+        x_0, & 0 \le t \le \dfrac{1 - s}{2}, \\[10pt]
+        \alpha\!\left(\dfrac{2t + s - 1}{s + 1}\right), & \dfrac{1 - s}{2} \le t \le 1.
+    \end{cases}
+\]
+El denominador $s + 1 \in [1, 2]$ no se anula, el argumento $\frac{2t+s-1}{s+1}$ recorre $[0, 1]$ cuando $t \in [\frac{1-s}{2}, 1]$, y en la frontera $t = \frac{1-s}{2}$ ambas ramas valen $\alpha(0) = x_0$. Por el lema de pegado, $H_L$ es continua; además $H_L(t, 0) = (c_{x_0} \cdot \alpha)(t)$, $H_L(t, 1) = \alpha(t)$, $H_L(0, s) = x_0$ y $H_L(1, s) = \alpha(1) = x_0$. Luego $[c_{x_0}] \cdot [\alpha] = [\alpha]$.
+
+De modo completamente análogo, la homotopía $H_R : \alpha \cdot c_{x_0} \homrel{\{0,1\}} \alpha$ está dada por
+\[
+    H_R(t, s) :=
+    \begin{cases}
+        \alpha\!\left(\dfrac{2t}{1 + s}\right), & 0 \le t \le \dfrac{1 + s}{2}, \\[10pt]
+        x_0, & \dfrac{1 + s}{2} \le t \le 1,
+    \end{cases}
+\]
+que coincide en la frontera $t = \frac{1+s}{2}$ con el valor $\alpha(1) = x_0$, satisface $H_R(\cdot, 0) = \alpha \cdot c_{x_0}$, $H_R(\cdot, 1) = \alpha$, y fija los extremos $t = 0, 1$ en $x_0$. Por tanto $[\alpha] \cdot [c_{x_0}] = [\alpha]$.
+
+\medskip
+\noindent\textbf{4. Elemento inverso.}
+Sea $\bar{\alpha}(t) = \alpha(1 - t)$. Para probar que $\alpha \cdot \bar{\alpha} \homrel{\{0,1\}} c_{x_0}$, definimos (Figura~\ref{fig:homotopias-grupo}, derecha):
+\[
+    H(t, s) :=
+    \begin{cases}
+        \alpha(2t), & 0 \le t \le \dfrac{1 - s}{2}, \\[8pt]
+        \alpha(1 - s), & \dfrac{1 - s}{2} \le t \le \dfrac{1 + s}{2}, \\[8pt]
+        \bar{\alpha}(2t - 1) = \alpha(2 - 2t), & \dfrac{1 + s}{2} \le t \le 1.
+    \end{cases}
+\]
+Intuitivamente, en el instante $s$, el lazo recorre $\alpha$ solo hasta el punto $\alpha(1 - s)$, permanece estacionario allí durante el intervalo $[\frac{1-s}{2}, \frac{1+s}{2}]$, y luego retrocede por el mismo camino hasta $x_0$. Comprobamos todos los requisitos:
+\begin{itemize}[leftmargin=2em]
+    \item Los argumentos $2t$, $1 - s$ y $2 - 2t$ permanecen en $[0, 1]$ en sus respectivos dominios cerrados.
+    \item En la frontera $t = \frac{1-s}{2}$, la primera y la segunda rama coinciden con $\alpha(1 - s)$. En la frontera $t = \frac{1+s}{2}$, la tercera rama vale $\alpha(2 - (1 + s)) = \alpha(1 - s)$, coincidiendo con la segunda. Así $H$ es continua por el lema de pegado.
+    \item En $s = 0$, la región central colapsa al segmento $t = \frac{1}{2}$ y se obtiene $H(t, 0) = (\alpha \cdot \bar{\alpha})(t)$. En $s = 1$, la región central abarca todo $[0, 1]$ y $H(t, 1) = \alpha(0) = x_0 = c_{x_0}(t)$.
+    \item Para todo $s \in I$, $H(0, s) = \alpha(0) = x_0$ y $H(1, s) = \bar{\alpha}(1) = \alpha(0) = x_0$.
+\end{itemize}
+Por consiguiente $[\alpha] \cdot [\bar{\alpha}] = [c_{x_0}]$. Como $\bar{\bar{\alpha}} = \alpha$, aplicando el resultado anterior al lazo $\bar{\alpha}$ obtenemos de inmediato $\bar{\alpha} \cdot \alpha = \bar{\alpha} \cdot \bar{\bar{\alpha}} \homrel{\{0,1\}} c_{x_0}$, esto es, $[\bar{\alpha}] \cdot [\alpha] = [c_{x_0}]$.
+\end{proof}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=2.7, >=Stealth]
+    % --- 1. Asociatividad ---
+    \begin{scope}[xshift=0cm]
+        \fill[fondoazul] (0,0) -- (0.25,0) -- (0.5,1) -- (0,1) -- cycle;
+        \fill[fondogris] (0.25,0) -- (0.5,0) -- (0.75,1) -- (0.5,1) -- cycle;
+        \fill[fondoazul!60] (0.5,0) -- (1,0) -- (1,1) -- (0.75,1) -- cycle;
+        \draw[thick] (0,0) rectangle (1,1);
+        \draw[azuloscuro, thick] (0.25,0) -- (0.5,1);
+        \draw[azuloscuro, thick] (0.5,0) -- (0.75,1);
+        % Etiquetas interiores
+        \node at (0.18, 0.5) {\small $\alpha$};
+        \node at (0.50, 0.5) {\small $\beta$};
+        \node at (0.82, 0.5) {\small $\gamma$};
+        % Ejes y bordes
+        \node[below] at (0.125,0) {\scriptsize $\alpha$};
+        \node[below] at (0.375,0) {\scriptsize $\beta$};
+        \node[below] at (0.75,0) {\scriptsize $\gamma$};
+        \node[above] at (0.25,1) {\scriptsize $\alpha$};
+        \node[above] at (0.625,1) {\scriptsize $\beta$};
+        \node[above] at (0.875,1) {\scriptsize $\gamma$};
+        \node[left] at (0,0) {\scriptsize $s=0$};
+        \node[left] at (0,1) {\scriptsize $s=1$};
+        \node[below] at (0.5,-0.22) {\small (a) Asociatividad};
+    \end{scope}
+
+    % --- 2. Neutro izquierdo ---
+    \begin{scope}[xshift=1.65cm]
+        \fill[fondogris] (0,0) -- (0.5,0) -- (0,1) -- cycle;
+        \fill[fondoazul] (0.5,0) -- (1,0) -- (1,1) -- (0,1) -- cycle;
+        \draw[thick] (0,0) rectangle (1,1);
+        \draw[azuloscuro, thick] (0.5,0) -- (0,1);
+        \node at (0.17, 0.30) {\small $c_{x_0}$};
+        \node at (0.62, 0.55) {\small $\alpha$};
+        \node[below] at (0.25,0) {\scriptsize $c_{x_0}$};
+        \node[below] at (0.75,0) {\scriptsize $\alpha$};
+        \node[above] at (0.5,1) {\scriptsize $\alpha$};
+        \node[left] at (0,0) {\scriptsize $s=0$};
+        \node[left] at (0,1) {\scriptsize $s=1$};
+        \node[below] at (0.5,-0.22) {\small (b) Neutro $c_{x_0}\cdot\alpha \simeq \alpha$};
+    \end{scope}
+
+    % --- 3. Inverso ---
+    \begin{scope}[xshift=3.3cm]
+        \fill[fondoazul] (0,0) -- (0.5,0) -- (0,1) -- cycle;
+        \fill[fondogris] (0.5,0) -- (1,1) -- (0,1) -- cycle;
+        \fill[fondoazul!60] (0.5,0) -- (1,0) -- (1,1) -- cycle;
+        \draw[thick] (0,0) rectangle (1,1);
+        \draw[azuloscuro, thick] (0.5,0) -- (0,1);
+        \draw[azuloscuro, thick] (0.5,0) -- (1,1);
+        \node at (0.16, 0.28) {\small $\alpha$};
+        \node at (0.50, 0.68) {\scriptsize $\alpha(1-s)$};
+        \node at (0.84, 0.28) {\small $\bar{\alpha}$};
+        \node[below] at (0.25,0) {\scriptsize $\alpha$};
+        \node[below] at (0.75,0) {\scriptsize $\bar{\alpha}$};
+        \node[above] at (0.5,1) {\scriptsize $c_{x_0}$};
+        \node[left] at (0,0) {\scriptsize $s=0$};
+        \node[left] at (0,1) {\scriptsize $s=1$};
+        \node[below] at (0.5,-0.22) {\small (c) Inverso $\alpha\cdot\bar{\alpha} \simeq c_{x_0}$};
+    \end{scope}
+\end{tikzpicture}
+\caption{Descomposición del cuadrado $I^2$ (eje horizontal $t \in [0,1]$, eje vertical $s \in [0,1]$) para las tres homotopías del Teorema~\ref{thm:grupo}.}
+\label{fig:homotopias-grupo}
+\end{figure}
+
+\begin{observacion}[El grupoide fundamental]
+\label{obs:grupoide}
+Al inspeccionar la demostración del Teorema~\ref{thm:grupo}, se comprueba sin cambio alguno que las mismas fórmulas de homotopía valen para \emph{caminos arbitrarios} siempre que sus extremos sean compatibles para la concatenación. Explícitamente, si $\alpha$ une $x_0$ con $x_1$, $\beta$ une $x_1$ con $x_2$ y $\gamma$ une $x_2$ con $x_3$, entonces:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item La concatenación está bien definida en clases de homotopía relativa a $\{0, 1\}$.
+    \item $([\alpha] \cdot [\beta]) \cdot [\gamma] = [\alpha] \cdot ([\beta] \cdot [\gamma])$.
+    \item $[c_{x_0}] \cdot [\alpha] = [\alpha]$ y $[\alpha] \cdot [c_{x_1}] = [\alpha]$.
+    \item $[\alpha] \cdot [\bar{\alpha}] = [c_{x_0}]$ y $[\bar{\alpha}] \cdot [\alpha] = [c_{x_1}]$.
+\end{enumerate}
+Esta estructura algebraica (una operación parcialmente definida que satisface asociatividad, identidades locales e inversos) se denomina el \emph{grupoide fundamental} $\Pi_1(X)$ de $X$. Su utilidad práctica es inmediata en el estudio del cambio de punto base y de las homotopías libres.
+\end{observacion}
+
+\subsection{Dependencia del punto base}
+
+A priori, la definición de $\pi_1(X, x_0)$ depende de la elección del punto base $x_0 \in X$. El siguiente resultado muestra que dos puntos en la misma componente arco-conexa producen grupos fundamentales isomorfos.
+
+\begin{proposicion}[Cambio de punto base]
+\label{prop:cambio-base}
+Sea $\omega : I \to X$ un camino de $x_0 = \omega(0)$ a $x_1 = \omega(1)$. La aplicación
+\[
+    \varphi_\omega : \pi_1(X, x_0) \longrightarrow \pi_1(X, x_1), \qquad [\gamma] \longmapsto [\bar{\omega} \cdot \gamma \cdot \omega],
+\]
+es un isomorfismo de grupos que depende únicamente de la clase de homotopía $[\omega]$ (relativa a $\{0,1\}$). Además:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Su inverso es $\varphi_\omega^{-1} = \varphi_{\bar{\omega}}$.
+    \item Si $\eta$ es otro camino de $x_1$ a $x_2$, entonces $\varphi_{\omega \cdot \eta} = \varphi_\eta \circ \varphi_\omega$.
+    \item Si $\omega'$ es otro camino de $x_0$ a $x_1$, entonces $\varphi_\omega = \varphi_{\omega'}$ si y solo si el elemento $[\omega \cdot \bar{\omega}']$ pertenece al centro $Z\bigl(\pi_1(X, x_0)\bigr)$. En particular, $\varphi_\omega$ es independiente del camino $\omega$ elegido entre $x_0$ y $x_1$ si y solo si $\pi_1(X, x_0)$ es abeliano.
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+Obsérvese primero que si $\gamma$ es un lazo en $x_0$, entonces $\bar{\omega}$ va de $x_1$ a $x_0$, $\gamma$ de $x_0$ a $x_0$, y $\omega$ de $x_0$ a $x_1$; por tanto $\bar{\omega} \cdot \gamma \cdot \omega$ es un lazo en $x_1$. Por la Observación~\ref{obs:grupoide}, la clase $[\bar{\omega} \cdot \gamma \cdot \omega]$ no depende del paréntesis ni de los representantes $\gamma$ y $\omega$ en sus clases de homotopía relativa a $\{0, 1\}$, luego $\varphi_\omega$ está bien definida.
+
+Para cualesquiera $[\alpha], [\beta] \in \pi_1(X, x_0)$, usando las identidades del grupoide fundamental:
+\[
+    \varphi_\omega([\alpha]) \cdot \varphi_\omega([\beta])
+    = [\bar{\omega} \cdot \alpha \cdot \omega \cdot \bar{\omega} \cdot \beta \cdot \omega]
+    = [\bar{\omega} \cdot \alpha \cdot c_{x_0} \cdot \beta \cdot \omega]
+    = [\bar{\omega} \cdot (\alpha \cdot \beta) \cdot \omega]
+    = \varphi_\omega([\alpha] \cdot [\beta]).
+\]
+Luego $\varphi_\omega$ es un homomorfismo de grupos.
+
+Para probar \textup{(i)}, calculamos para todo $[\gamma] \in \pi_1(X, x_0)$:
+\[
+    (\varphi_{\bar{\omega}} \circ \varphi_\omega)([\gamma])
+    = [\omega \cdot (\bar{\omega} \cdot \gamma \cdot \omega) \cdot \bar{\omega}]
+    = [c_{x_0} \cdot \gamma \cdot c_{x_0}] = [\gamma].
+\]
+Análogamente, $\varphi_\omega \circ \varphi_{\bar{\omega}} = \id_{\pi_1(X, x_1)}$, por lo que $\varphi_\omega$ es un isomorfismo con inverso $\varphi_{\bar{\omega}}$.
+
+Para \textup{(ii)}, basta notar que $\overline{\omega \cdot \eta} = \bar{\eta} \cdot \bar{\omega}$ (pues $(\overline{\omega \cdot \eta})(t) = (\omega \cdot \eta)(1-t)$ recorre $\bar{\eta}$ en $[0, \frac{1}{2}]$ y $\bar{\omega}$ en $[\frac{1}{2}, 1]$), de modo que
+\[
+    \varphi_{\omega \cdot \eta}([\gamma]) = [\bar{\eta} \cdot \bar{\omega} \cdot \gamma \cdot \omega \cdot \eta] = \varphi_\eta(\varphi_\omega([\gamma])).
+\]
+
+Finalmente, para \textup{(iii)}, pongamos $u := [\omega \cdot \bar{\omega}'] \in \pi_1(X, x_0)$. Como $\varphi_\omega = \varphi_{\omega'}$ equivale a $\varphi_{\bar{\omega}'} \circ \varphi_\omega = \id_{\pi_1(X, x_0)}$, y para todo $g = [\gamma] \in \pi_1(X, x_0)$ se tiene
+\[
+    (\varphi_{\bar{\omega}'} \circ \varphi_\omega)(g) = [\omega' \cdot \bar{\omega} \cdot \gamma \cdot \omega \cdot \bar{\omega}'] = u^{-1} g u,
+\]
+resulta que $\varphi_\omega = \varphi_{\omega'}$ si y solo si $u^{-1} g u = g$ para todo $g \in \pi_1(X, x_0)$, es decir, $u \in Z\bigl(\pi_1(X, x_0)\bigr)$. Si $\pi_1(X, x_0)$ es abeliano, todo elemento es central y $\varphi_\omega$ es independiente de $\omega$. Recíprocamente, dado cualquier $h = [\alpha] \in \pi_1(X, x_0)$, fijando un camino $\omega$ de $x_0$ a $x_1$ podemos formar el camino $\omega' := \bar{\alpha} \cdot \omega$ de $x_0$ a $x_1$, para el cual $[\omega \cdot \bar{\omega}'] = [\omega \cdot \bar{\omega} \cdot \alpha] = [\alpha] = h$; si $\varphi_\omega = \varphi_{\omega'}$ para todo camino $\omega'$, entonces todo $h \in \pi_1(X, x_0)$ es central y el grupo es abeliano.
+\end{proof}
+
+\begin{corolario}
+\label{cor:arcoconexo}
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Si $X_0$ es la componente arco-conexa de $x_0$ en $X$, entonces la inclusión induce una igualdad natural $\pi_1(X, x_0) = \pi_1(X_0, x_0)$ (todo lazo en $x_0$ y toda homotopía de lazos en $x_0$ tiene imagen conexa por arcos, luego contenida en $X_0$).
+    \item Si $X$ es arco-conexo, entonces $\pi_1(X, x_0) \cong \pi_1(X, x_1)$ para cualesquiera $x_0, x_1 \in X$. En este caso suele escribirse simplemente $\pi_1(X)$ cuando solo interesa su clase de isomorfismo.
+\end{enumerate}
+\end{corolario}
+
+%======================================================================
+\section{Functorialidad y propiedades algebraicas}
+\label{sec:functorialidad}
+%======================================================================
+
+\subsection{Homomorfismo inducido y el funtor \texorpdfstring{$\pi_1$}{pi\_1}}
+
+\begin{proposicion}[Homomorfismo inducido]
+\label{prop:hom-inducido}
+Sea $f : (X, x_0) \to (Y, y_0)$ una aplicación continua basada. Entonces la asignación
+\[
+    f_* : \pi_1(X, x_0) \longrightarrow \pi_1(Y, y_0), \qquad f_*([\gamma]) := [f \circ \gamma],
+\]
+es un homomorfismo de grupos bien definido.
+\end{proposicion}
+
+\begin{proof}
+Si $\gamma : I \to X$ es un lazo en $x_0$, entonces $f \circ \gamma : I \to Y$ es continua y cumple $(f \circ \gamma)(0) = f(x_0) = y_0 = (f \circ \gamma)(1)$, luego es un lazo en $y_0$. Si $\gamma \homrel{\{0,1\}} \gamma'$ mediante una homotopía $H : I \times I \to X$, entonces $f \circ H : I \times I \to Y$ es continua, satisface $(f \circ H)(t,0) = (f \circ \gamma)(t)$, $(f \circ H)(t,1) = (f \circ \gamma')(t)$ y $(f \circ H)(0,s) = (f \circ H)(1,s) = f(x_0) = y_0$. Luego $f \circ \gamma \homrel{\{0,1\}} f \circ \gamma'$, de modo que $f_*$ está bien definida.
+
+Finalmente, para cualesquiera lazos $\alpha, \beta$ en $x_0$,
+\[
+    (f \circ (\alpha \cdot \beta))(t) =
+    \begin{cases}
+        f(\alpha(2t)), & 0 \le t \le \tfrac{1}{2}, \\
+        f(\beta(2t - 1)), & \tfrac{1}{2} \le t \le 1,
+    \end{cases}
+    = ((f \circ \alpha) \cdot (f \circ \beta))(t),
+\]
+de donde $f_*([\alpha] \cdot [\beta]) = [f \circ (\alpha \cdot \beta)] = [(f \circ \alpha) \cdot (f \circ \beta)] = f_*([\alpha]) \cdot f_*([\beta])$.
+\end{proof}
+
+\begin{proposicion}[Propiedades funtoriales]
+\label{prop:functorialidad}
+Sean $f : (X, x_0) \to (Y, y_0)$ y $h : (Y, y_0) \to (Z, z_0)$ aplicaciones continuas basadas. Entonces:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item $(\id_{(X, x_0)})_* = \id_{\pi_1(X, x_0)}$;
+    \item $(h \circ f)_* = h_* \circ f_*$.
+\end{enumerate}
+En particular, si $f : (X, x_0) \to (Y, y_0)$ es un homeomorfismo, entonces $f_* : \pi_1(X, x_0) \to \pi_1(Y, y_0)$ es un isomorfismo de grupos.
+\end{proposicion}
+
+\begin{proof}
+Para todo $[\gamma] \in \pi_1(X, x_0)$ se tiene $(\id_X)_*([\gamma]) = [\id_X \circ \gamma] = [\gamma]$, lo que prueba \textup{(i)}, y
+\[
+    (h \circ f)_*([\gamma]) = [(h \circ f) \circ \gamma] = [h \circ (f \circ \gamma)] = h_*(f_*([\gamma])),
+\]
+que prueba \textup{(ii)}. Si $f$ es un homeomorfismo con inversa continua $g : (Y, y_0) \to (X, x_0)$, entonces $g \circ f = \id_X$ y $f \circ g = \id_Y$ implican
+\[
+    g_* \circ f_* = (g \circ f)_* = (\id_X)_* = \id_{\pi_1(X, x_0)}, \qquad
+    f_* \circ g_* = (f \circ g)_* = (\id_Y)_* = \id_{\pi_1(Y, y_0)},
+\]
+por lo que $f_*$ es un isomorfismo de grupos con inverso $(f_*)^{-1} = g_*$.
+\end{proof}
+
+En el lenguaje de la teoría de categorías, las Proposiciones~\ref{prop:hom-inducido} y~\ref{prop:functorialidad} establecen que $\pi_1 : \Topp \to \Grp$ es un \emph{funtor covariante} desde la categoría de espacios topológicos basados hacia la categoría de grupos. En consecuencia, si $X$ e $Y$ son espacios arco-conexos con grupos fundamentales no isomorfos, entonces $X$ e $Y$ no pueden ser homeomorfos.
+
+También es inmediata la compatibilidad de $f_*$ con el cambio de punto base: si $\omega$ es un camino en $X$ de $x_0$ a $x_1$, entonces $f \circ \omega$ es un camino en $Y$ de $f(x_0)$ a $f(x_1)$ y el diagrama siguiente conmuta:
+\begin{center}
+\begin{tikzpicture}[>=Stealth]
+    \node (A) at (0,1.4) {$\pi_1(X, x_0)$};
+    \node (B) at (3.6,1.4) {$\pi_1(Y, f(x_0))$};
+    \node (C) at (0,0) {$\pi_1(X, x_1)$};
+    \node (D) at (3.6,0) {$\pi_1(Y, f(x_1))$};
+    \draw[->] (A) -- node[above] {\small $f_*$} (B);
+    \draw[->] (C) -- node[below] {\small $f_*$} (D);
+    \draw[->] (A) -- node[left] {\small $\varphi_\omega$} (C);
+    \draw[->] (B) -- node[right] {\small $\varphi_{f \circ \omega}$} (D);
+\end{tikzpicture}
+\end{center}
+ya que $f_*(\varphi_\omega([\gamma])) = [f \circ (\bar{\omega} \cdot \gamma \cdot \omega)] = [\overline{f \circ \omega} \cdot (f \circ \gamma) \cdot (f \circ \omega)] = \varphi_{f \circ \omega}(f_*([\gamma]))$.
+
+\subsection{Grupo fundamental de un producto}
+
+El funtor $\pi_1$ preserva productos finitos (de hecho, productos arbitrarios).
+
+\begin{teorema}[Producto de espacios]
+\label{thm:producto}
+Sean $(X, x_0)$ y $(Y, y_0)$ espacios basados, y sean $p_1 : X \times Y \to X$, $p_2 : X \times Y \to Y$ las proyecciones canónicas. Entonces la aplicación
+\[
+    \Psi : \pi_1(X \times Y, (x_0, y_0)) \longrightarrow \pi_1(X, x_0) \times \pi_1(Y, y_0), \qquad [\gamma] \longmapsto \bigl((p_1)_*([\gamma]),\, (p_2)_*([\gamma])\bigr),
+\]
+es un isomorfismo de grupos.
+\end{teorema}
+
+\begin{proof}
+Dado que $(p_1)_*$ y $(p_2)_*$ son homomorfismos de grupos, $\Psi$ es un homomorfismo de grupos. Construimos explícitamente su inversa. Para cada par de lazos $\alpha : I \to X$ en $x_0$ y $\beta : I \to Y$ en $y_0$, el lazo producto $(\alpha, \beta) : I \to X \times Y$, $t \mapsto (\alpha(t), \beta(t))$, es continuo por la propiedad universal del producto y está basado en $(x_0, y_0)$. Si $F : \alpha \homrel{\{0,1\}} \alpha'$ y $G : \beta \homrel{\{0,1\}} \beta'$, entonces $(F, G) : I \times I \to X \times Y$ es una homotopía relativa a $\{0, 1\}$ entre $(\alpha, \beta)$ y $(\alpha', \beta')$. Así la aplicación
+\[
+    \Phi : \pi_1(X, x_0) \times \pi_1(Y, y_0) \longrightarrow \pi_1(X \times Y, (x_0, y_0)), \qquad ([\alpha], [\beta]) \longmapsto [(\alpha, \beta)],
+\]
+está bien definida. Comprobamos que $\Phi$ y $\Psi$ son mutuamente inversas:
+\begin{itemize}[leftmargin=2em]
+    \item Para todo $[\gamma] \in \pi_1(X \times Y, (x_0, y_0))$, se tiene $\gamma = (p_1 \circ \gamma, p_2 \circ \gamma)$, de donde
+    \[
+        (\Phi \circ \Psi)([\gamma]) = \Phi([p_1 \circ \gamma], [p_2 \circ \gamma]) = [(p_1 \circ \gamma, p_2 \circ \gamma)] = [\gamma].
+    \]
+    \item Para todo $([\alpha], [\beta]) \in \pi_1(X, x_0) \times \pi_1(Y, y_0)$, como $p_1 \circ (\alpha, \beta) = \alpha$ y $p_2 \circ (\alpha, \beta) = \beta$,
+    \[
+        (\Psi \circ \Phi)([\alpha], [\beta]) = \bigl([p_1 \circ (\alpha, \beta)],\, [p_2 \circ (\alpha, \beta)]\bigr) = ([\alpha], [\beta]).
+    \]
+\end{itemize}
+Por consiguiente $\Psi$ es un homomorfismo biyectivo, es decir, un isomorfismo de grupos.
+\end{proof}
+
+\begin{observacion}
+Si $i : X \hookrightarrow X \times Y$ y $j : Y \hookrightarrow X \times Y$ son las inclusiones $i(x) = (x, y_0)$ y $j(y) = (x_0, y)$, entonces para cualesquiera lazos $\alpha$ en $x_0$ y $\beta$ en $y_0$ se cumple
+\[
+    (\alpha, \beta) = (\alpha \cdot c_{x_0},\, c_{y_0} \cdot \beta) = (i \circ \alpha) \cdot (j \circ \beta)
+    \quad \text{y} \quad
+    (j \circ \beta) \cdot (i \circ \alpha) = (c_{x_0} \cdot \alpha,\, \beta \cdot c_{y_0}),
+\]
+de donde $\Psi([(i \circ \alpha) \cdot (j \circ \beta)]) = ([\alpha], [\beta]) = \Psi([(j \circ \beta) \cdot (i \circ \alpha)])$. Esto muestra que $\Phi([\alpha], [\beta]) = [(i \circ \alpha) \cdot (j \circ \beta)]$ y que los lazos $(i \circ \alpha) \cdot (j \circ \beta)$ y $(j \circ \beta) \cdot (i \circ \alpha)$ son homotópicos (Ejercicios~79 y~80). Una vez que en el Capítulo~20 se pruebe que $\pi_1(S^1) \cong \Z$, el Teorema~\ref{thm:producto} dará inmediatamente para el $n$-toro $T^n = (S^1)^n$:
+\[
+    \pi_1(T^n) \cong \Z^n.
+\]
+\end{observacion}
+
+\subsection{Aplicación: grupo fundamental de un grupo topológico}
+
+Recordemos que un \emph{grupo topológico} es un grupo $G$ dotado de una topología tal que la multiplicación $m : G \times G \to G$, $(g, h) \mapsto gh$, y la inversión $\nu : G \to G$, $g \mapsto g^{-1}$, son continuas. Como aplicación elegante de la functorialidad y del Teorema~\ref{thm:producto} (correspondiente al Ejercicio~81), probamos:
+
+\begin{proposicion}[Conmutatividad de $\pi_1(G, e)$]
+\label{prop:grupo-topologico}
+Sea $G$ un grupo topológico con elemento neutro $e$. Entonces:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Para cualesquiera lazos $\alpha, \beta$ en $e$, su producto puntual $(\alpha * \beta)(t) := \alpha(t)\beta(t)$ satisface
+    \[
+        [\alpha * \beta] = [\alpha] \cdot [\beta] = [\beta] \cdot [\alpha].
+    \]
+    En particular, $\pi_1(G, e)$ es un grupo abeliano.
+    \item El homomorfismo inducido por la inversión $\nu : G \to G$ cumple $\nu_*([\alpha]) = [\alpha]^{-1}$ para todo $[\alpha] \in \pi_1(G, e)$.
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+Consideremos el homomorfismo inducido por la multiplicación $m : (G \times G, (e,e)) \to (G, e)$ compuesto con el isomorfismo $\Phi : \pi_1(G, e) \times \pi_1(G, e) \xrightarrow{\sim} \pi_1(G \times G, (e,e))$ del Teorema~\ref{thm:producto}:
+\[
+    \mu := m_* \circ \Phi : \pi_1(G, e) \times \pi_1(G, e) \longrightarrow \pi_1(G, e), \qquad ([\alpha], [\beta]) \longmapsto [m \circ (\alpha, \beta)] = [\alpha * \beta].
+\]
+Como $m(g, e) = g$ y $m(e, h) = h$, tenemos $\mu([\alpha], [c_e]) = [\alpha * c_e] = [\alpha]$ y $\mu([c_e], [\beta]) = [c_e * \beta] = [\beta]$. Por ser $\mu$ un homomorfismo de grupos, para cualesquiera $a = [\alpha]$ y $b = [\beta]$ en $\pi_1(G, e)$ se cumple por un lado
+\[
+    \mu(a, b) = \mu\bigl((a, 1) \cdot (1, b)\bigr) = \mu(a, 1) \cdot \mu(1, b) = a \cdot b,
+\]
+y por otro lado
+\[
+    \mu(a, b) = \mu\bigl((1, b) \cdot (a, 1)\bigr) = \mu(1, b) \cdot \mu(a, 1) = b \cdot a.
+\]
+Esto prueba simultáneamente $[\alpha * \beta] = [\alpha] \cdot [\beta] = [\beta] \cdot [\alpha]$, de modo que $\pi_1(G, e)$ es abeliano (este es el célebre \emph{argumento de Eckmann--Hilton}).
+
+Para \textup{(ii)}, obsérvese que el producto puntual de $\alpha$ y $\nu \circ \alpha$ es el lazo constante: $(\alpha * (\nu \circ \alpha))(t) = \alpha(t)\alpha(t)^{-1} = e = c_e(t)$. Aplicando el inciso \textup{(i)} resulta
+\[
+    [\alpha] \cdot \nu_*([\alpha]) = [\alpha] \cdot [\nu \circ \alpha] = [\alpha * (\nu \circ \alpha)] = [c_e] = 1,
+\]
+de donde $\nu_*([\alpha]) = [\alpha]^{-1}$.
+\end{proof}
+
+%======================================================================
+\section{Invariancia homotópica, retracciones y equivalencias}
+\label{sec:invariancia}
+%======================================================================
+
+El grupo fundamental no solo es un invariante topológico (preservado por homeomorfismos), sino también un \emph{invariante homotópico}: espacios con el mismo tipo de homotopía tienen grupos fundamentales isomorfos. Estudiamos primero el caso de homotopías que fijan el punto base y luego el caso general de homotopías libres.
+
+\subsection{Homotopías basadas y homotopías libres}
+
+\begin{proposicion}[Invariancia bajo homotopía basada]
+\label{prop:homotopia-basada}
+Sean $f, g : (X, x_0) \to (Y, y_0)$ aplicaciones continuas basadas. Si $f \homrel{\{x_0\}} g$, entonces
+\[
+    f_* = g_* : \pi_1(X, x_0) \longrightarrow \pi_1(Y, y_0).
+\]
+\end{proposicion}
+
+\begin{proof}
+Sea $H : X \times I \to Y$ una homotopía de $f$ a $g$ relativa a $\{x_0\}$, y sea $\gamma : I \to X$ un lazo en $x_0$. Consideremos la composición
+\[
+    K : I \times I \xrightarrow{\;\gamma \times \id_I\;} X \times I \xrightarrow{\;H\;} Y, \qquad K(t, s) := H(\gamma(t), s).
+\]
+Entonces $K$ es continua, $K(t, 0) = H(\gamma(t), 0) = (f \circ \gamma)(t)$, $K(t, 1) = H(\gamma(t), 1) = (g \circ \gamma)(t)$, y en los extremos $t \in \{0, 1\}$ se cumple
+\[
+    K(0, s) = H(\gamma(0), s) = H(x_0, s) = y_0, \qquad K(1, s) = H(\gamma(1), s) = H(x_0, s) = y_0
+\]
+para todo $s \in I$. Luego $f \circ \gamma \homrel{\{0,1\}} g \circ \gamma$, es decir, $f_*([\gamma]) = g_*([\gamma])$.
+\end{proof}
+
+¿Qué ocurre cuando $f, g : X \to Y$ son homotópicas mediante una homotopía \emph{libre} $H : X \times I \to Y$, sin exigir que $H(x_0, s)$ permanezca fijo? En ese caso $f(x_0)$ y $g(x_0)$ pueden incluso ser puntos distintos, pero el trazo $s \mapsto H(x_0, s)$ define un camino entre ellos que conecta $f_*$ y $g_*$ mediante el isomorfismo de cambio de punto base.
+
+\begin{teorema}[Efecto de una homotopía libre]
+\label{thm:homotopia-libre}
+Sean $f, g : X \to Y$ aplicaciones continuas y sea $H : X \times I \to Y$ una homotopía (libre) de $f$ a $g$. Fijado $x_0 \in X$, definimos el camino $\omega : I \to Y$ desde $y_0 := f(x_0)$ hasta $y_1 := g(x_0)$ por $\omega(s) := H(x_0, s)$. Entonces el siguiente diagrama conmuta:
+\begin{center}
+\begin{tikzpicture}[>=Stealth]
+    \node (A) at (0,0.8) {$\pi_1(X, x_0)$};
+    \node (B) at (3.8,1.5) {$\pi_1(Y, f(x_0))$};
+    \node (C) at (3.8,0.1) {$\pi_1(Y, g(x_0))$};
+    \draw[->] (A) -- node[above left] {\small $f_*$} (B);
+    \draw[->] (A) -- node[below left] {\small $g_*$} (C);
+    \draw[->] (B) -- node[right] {\small $\varphi_\omega$} (C);
+\end{tikzpicture}
+\end{center}
+es decir, $g_* = \varphi_\omega \circ f_*$.
+\end{teorema}
+
+\begin{proof}
+Sea $\gamma : I \to X$ un lazo en $x_0$, y definamos $K : I \times I \to Y$ mediante $K(t, s) := H(\gamma(t), s)$. Evaluando $K$ sobre los cuatro lados del cuadrado $I^2$ obtenemos (véase la Figura~\ref{fig:homotopia-libre}):
+\begin{itemize}[leftmargin=2em]
+    \item borde inferior ($s = 0$): $K(t, 0) = H(\gamma(t), 0) = (f \circ \gamma)(t)$;
+    \item borde superior ($s = 1$): $K(t, 1) = H(\gamma(t), 1) = (g \circ \gamma)(t)$;
+    \item borde izquierdo ($t = 0$) y borde derecho ($t = 1$): $K(0, s) = K(1, s) = H(x_0, s) = \omega(s)$.
+\end{itemize}
+Consideremos en $I^2$ los dos caminos $p_1, p_2 : I \to I^2$ de $(0,0)$ a $(1,1)$ dados por:
+\[
+    p_1(u) :=
+    \begin{cases}
+        (2u, 0), & 0 \le u \le \tfrac{1}{2}, \\
+        (1, 2u - 1), & \tfrac{1}{2} \le u \le 1,
+    \end{cases}
+    \qquad
+    p_2(u) :=
+    \begin{cases}
+        (0, 2u), & 0 \le u \le \tfrac{1}{2}, \\
+        (2u - 1, 1), & \tfrac{1}{2} \le u \le 1.
+    \end{cases}
+\]
+Como el cuadrado $I^2$ es convexo, la homotopía lineal $L(u, r) := (1 - r) p_1(u) + r p_2(u)$ permanece en $I^2$ y satisface $L(0, r) = (0, 0)$ y $L(1, r) = (1, 1)$ para todo $r \in I$; luego $p_1 \homrel{\{0,1\}} p_2$. Componiendo con $K$ resulta $K \circ p_1 \homrel{\{0,1\}} K \circ p_2$. Pero $K \circ p_1 = (f \circ \gamma) \cdot \omega$ y $K \circ p_2 = \omega \cdot (g \circ \gamma)$, por lo que
+\[
+    [(f \circ \gamma) \cdot \omega] = [\omega \cdot (g \circ \gamma)]
+\]
+en el grupoide fundamental $\Pi_1(Y)$. Multiplicando a la izquierda por $[\bar{\omega}]$ (Observación~\ref{obs:grupoide}) obtenemos
+\[
+    \varphi_\omega(f_*([\gamma])) = [\bar{\omega} \cdot (f \circ \gamma) \cdot \omega] = [\bar{\omega} \cdot \omega \cdot (g \circ \gamma)] = [c_{y_1} \cdot (g \circ \gamma)] = [g \circ \gamma] = g_*([\gamma]). \qedhere
+\]
+\end{proof}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=2.8, >=Stealth]
+    \fill[fondoazul] (0,0) rectangle (1,1);
+    \draw[thick, azuloscuro, postaction={decorate},
+          decoration={markings, mark=at position 0.52 with {\arrow{Stealth}}}] (0,0) -- (1,0) node[midway, below] {\small $f \circ \gamma$};
+    \draw[thick, azuloscuro, postaction={decorate},
+          decoration={markings, mark=at position 0.52 with {\arrow{Stealth}}}] (1,0) -- (1,1) node[midway, right] {\small $\omega$};
+    \draw[thick, red!75!black, postaction={decorate},
+          decoration={markings, mark=at position 0.52 with {\arrow{Stealth}}}] (0,0) -- (0,1) node[midway, left] {\small $\omega$};
+    \draw[thick, red!75!black, postaction={decorate},
+          decoration={markings, mark=at position 0.52 with {\arrow{Stealth}}}] (0,1) -- (1,1) node[midway, above] {\small $g \circ \gamma$};
+    \draw[dashed, gray!80, ->] (0.72, 0.28) -- (0.28, 0.72);
+    \node at (0.5, 0.5) {\small $K(t,s) = H(\gamma(t),s)$};
+    \fill[black] (0,0) circle (0.7pt) node[below left] {\scriptsize $(0,0)$};
+    \fill[black] (1,0) circle (0.7pt) node[below right] {\scriptsize $(1,0)$};
+    \fill[black] (0,1) circle (0.7pt) node[above left] {\scriptsize $(0,1)$};
+    \fill[black] (1,1) circle (0.7pt) node[above right] {\scriptsize $(1,1)$};
+\end{tikzpicture}
+\caption{Restricción de $K(t,s) = H(\gamma(t), s)$ al borde de $I^2$: la deformación lineal del camino azul $(f \circ \gamma) \cdot \omega$ en el camino rojo $\omega \cdot (g \circ \gamma)$ demuestra el Teorema~\ref{thm:homotopia-libre}.}
+\label{fig:homotopia-libre}
+\end{figure}
+
+Nótese que la Proposición~\ref{prop:homotopia-basada} es el caso particular del Teorema~\ref{thm:homotopia-libre} en que $\omega = c_{y_0}$, pues entonces $\varphi_{c_{y_0}} = \id_{\pi_1(Y, y_0)}$.
+
+\subsection{Equivalencias homotópicas}
+
+\begin{definicion}[Equivalencia homotópica]
+\label{def:equiv-homotopica}
+Una aplicación continua $f : X \to Y$ es una \emph{equivalencia homotópica} si existe una aplicación continua $g : Y \to X$ (llamada \emph{inversa homotópica} de $f$) tal que
+\[
+    g \circ f \simeq \id_X \qquad \text{y} \qquad f \circ g \simeq \id_Y.
+\]
+En tal caso decimos que $X$ e $Y$ son \emph{homotópicamente equivalentes} (o que tienen el mismo \emph{tipo de homotopía}), y escribimos $X \simeq Y$.
+\end{definicion}
+
+Por la Proposición~\ref{prop:comp-homotopia}, la relación de equivalencia homotópica entre espacios topológicos es reflexiva, simétrica y transitiva. Todo homeomorfismo es en particular una equivalencia homotópica, pero el recíproco dista mucho de ser cierto: por ejemplo, $\R^n$ y un punto $\{0\}$ son homotópicamente equivalentes (Sección~\ref{sec:convexos}), pese a no ser homeomorfos para $n \ge 1$.
+
+\begin{teorema}[Invariancia homotópica del grupo fundamental]
+\label{thm:invariancia-homotopica}
+Si $f : X \to Y$ es una equivalencia homotópica, entonces para todo $x_0 \in X$ el homomorfismo inducido
+\[
+    f_* : \pi_1(X, x_0) \longrightarrow \pi_1(Y, f(x_0))
+\]
+es un isomorfismo de grupos.
+\end{teorema}
+
+\begin{proof}
+Sea $g : Y \to X$ una inversa homotópica de $f$, de modo que $g \circ f \simeq \id_X$ y $f \circ g \simeq \id_Y$. Fijemos $x_0 \in X$ y pongamos $y_0 := f(x_0) \in Y$, $x_1 := g(y_0) \in X$ e $y_1 := f(x_1) \in Y$.
+
+Como $g \circ f \simeq \id_X$, el Teorema~\ref{thm:homotopia-libre} proporciona un camino $\alpha$ en $X$ de $x_1 = (g \circ f)(x_0)$ a $x_0 = \id_X(x_0)$ tal que
+\[
+    \varphi_\alpha \circ (g \circ f)_* = (\id_X)_* = \id_{\pi_1(X, x_0)},
+\]
+donde $(g \circ f)_* = g_* \circ f_*$ con $f_* : \pi_1(X, x_0) \to \pi_1(Y, y_0)$ y $g_* : \pi_1(Y, y_0) \to \pi_1(X, x_1)$. Puesto que $\varphi_\alpha : \pi_1(X, x_1) \to \pi_1(X, x_0)$ es un isomorfismo (Proposición~\ref{prop:cambio-base}), la igualdad $(\varphi_\alpha \circ g_*) \circ f_* = \id_{\pi_1(X, x_0)}$ implica que:
+\begin{enumerate}[label=\textup{(\alph*)}]
+    \item $f_* : \pi_1(X, x_0) \to \pi_1(Y, y_0)$ es \emph{inyectivo};
+    \item $\varphi_\alpha \circ g_*$ es sobreyectivo, luego $g_* : \pi_1(Y, y_0) \to \pi_1(X, x_1)$ es \emph{sobreyectivo}.
+\end{enumerate}
+Aplicando exactamente el mismo razonamiento a la homotopía $f \circ g \simeq \id_Y$ con punto base $y_0 \in Y$, existe un camino $\beta$ en $Y$ de $y_1 = (f \circ g)(y_0)$ a $y_0$ tal que
+\[
+    \varphi_\beta \circ f_*' \circ g_* = \id_{\pi_1(Y, y_0)},
+\]
+donde $f_*' : \pi_1(X, x_1) \to \pi_1(Y, y_1)$ es el homomorfismo inducido por $f$ en $x_1$. De aquí deducimos que $g_* : \pi_1(Y, y_0) \to \pi_1(X, x_1)$ es también \emph{inyectivo}.
+
+En consecuencia, $g_* : \pi_1(Y, y_0) \to \pi_1(X, x_1)$ es un isomorfismo. Despejando en $\varphi_\alpha \circ g_* \circ f_* = \id_{\pi_1(X, x_0)}$ obtenemos
+\[
+    f_* = (g_*)^{-1} \circ \varphi_\alpha^{-1} : \pi_1(X, x_0) \longrightarrow \pi_1(Y, y_0),
+\]
+que es composición de isomorfismos y, por tanto, un isomorfismo.
+\end{proof}
+
+\subsection{Retractos y retracciones por deformación}
+
+En la práctica, el mecanismo más habitual para exhibir equivalencias homotópicas entre subespacios es la retracción por deformación.
+
+\begin{definicion}[Retracto y retracción por deformación]
+\label{def:retraccion}
+Sea $A \subseteq X$ un subespacio y sea $\iota : A \hookrightarrow X$ la inclusión canónica.
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Una \emph{retracción} de $X$ sobre $A$ es una aplicación continua $r : X \to A$ tal que $r \circ \iota = \id_A$ (esto es, $r(a) = a$ para todo $a \in A$). Si existe tal $r$, decimos que $A$ es un \emph{retracto} de $X$.
+    \item Una \emph{retracción por deformación} (en sentido débil) es una retracción $r : X \to A$ tal que $\iota \circ r \simeq \id_X$.
+    \item Una \emph{retracción por deformación fuerte} (la noción adoptada en la Observación~19.4.2 de las notas) es una retracción $r : X \to A$ tal que $\iota \circ r \homrel{A} \id_X$, es decir, existe una homotopía $H : X \times I \to X$ con $H(x, 0) = x$, $H(x, 1) \in A$ para todo $x \in X$, y $H(a, s) = a$ para todo $a \in A$, $s \in I$.
+\end{enumerate}
+\end{definicion}
+
+\begin{proposicion}[Efecto de las retracciones sobre $\pi_1$]
+\label{prop:retracciones}
+Sea $A \subseteq X$ un subespacio, $\iota : A \hookrightarrow X$ la inclusión y $a \in A$.
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Si $r : X \to A$ es una retracción, entonces $\iota_* : \pi_1(A, a) \to \pi_1(X, a)$ es inyectivo (monomorfismo) y $r_* : \pi_1(X, a) \to \pi_1(A, a)$ es sobreyectivo (epimorfismo).
+    \item Si además $\im(\iota_*)$ es un subgrupo normal de $\pi_1(X, a)$, entonces $\pi_1(X, a) \cong \im(\iota_*) \times \ker(r_*)$.
+    \item Si $r : X \to A$ es una retracción por deformación (fuerte o débil), entonces $\iota_* : \pi_1(A, a) \to \pi_1(X, a)$ es un isomorfismo de grupos (con inverso $r_*$ si la retracción por deformación es fuerte).
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Como $r \circ \iota = \id_A$ y $r(a) = a$, la Proposición~\ref{prop:functorialidad} da $r_* \circ \iota_* = (r \circ \iota)_* = \id_{\pi_1(A, a)}$. De una composición igual a la identidad se deduce inmediatamente que el primer factor $\iota_*$ es inyectivo y el segundo factor $r_*$ es sobreyectivo.
+    \item Pongamos $G := \pi_1(X, a)$, $H := \im(\iota_*)$ y $K := \ker(r_*)$. Por \textup{(i)}, $r_*|_H : H \to \pi_1(A, a)$ es un isomorfismo, luego $H \cap K = \{1\}$. Dado cualquier $g \in G$, el elemento $h := \iota_*(r_*(g)) \in H$ cumple $r_*(h^{-1} g) = r_*(h)^{-1} r_*(g) = r_*(g)^{-1} r_*(g) = 1$, por lo que $h^{-1} g \in K$ y $g = h(h^{-1}g) \in HK$; así $G = HK$. Tanto $K = \ker(r_*)$ como $H$ (por hipótesis) son normales en $G$. Para cualesquiera $h \in H$ y $k \in K$, el conmutador $hkh^{-1}k^{-1}$ pertenece a $H \cap K = \{1\}$, de modo que $hk = kh$. Por tanto $(h, k) \mapsto hk$ es un isomorfismo $H \times K \xrightarrow{\sim} G$.
+    \item Si $r$ es una retracción por deformación fuerte, entonces $r \circ \iota = \id_A$ e $\iota \circ r \homrel{\{a\}} \id_X$; por las Proposiciones~\ref{prop:functorialidad} y~\ref{prop:homotopia-basada}, $r_* \circ \iota_* = \id_{\pi_1(A, a)}$ e $\iota_* \circ r_* = \id_{\pi_1(X, a)}$. Si es solo débil, entonces $\iota$ y $r$ son equivalencias homotópicas mutuamente inversas, y el Teorema~\ref{thm:invariancia-homotopica} garantiza que $\iota_*$ es un isomorfismo. \qedhere
+\end{enumerate}
+\end{proof}
+
+\begin{observacion}[Obstrucción a la existencia de retracciones]
+La Proposición~\ref{prop:retracciones}\textup{(i)} es una de las aplicaciones más famosas del grupo fundamental. Por ejemplo, una vez que en el Capítulo~20 demostremos que $\pi_1(S^1) \cong \Z$, mientras que $\pi_1(D^2) = \{1\}$ (Corolario~\ref{cor:convexos}), no puede existir ningún homomorfismo inyectivo $\Z \hookrightarrow \{1\}$, y por tanto \emph{no existe ninguna retracción continua $r : D^2 \to S^1$} ---resultado del cual se deduce en pocas líneas el \emph{Teorema del punto fijo de Brouwer} en dimensión $2$.
+\end{observacion}
+
+%======================================================================
+\section{Espacios simplemente conexos, contraíbles y convexos}
+\label{sec:convexos}
+%======================================================================
+
+\subsection{Espacios simplemente conexos y contraíbles}
+
+\begin{definicion}[Espacio simplemente conexo]
+\label{def:simplemente-conexo}
+Un espacio topológico $X$ se dice \emph{simplemente conexo} si es arco-conexo y su grupo fundamental $\pi_1(X, x_0)$ es trivial para algún (y por el Corolario~\ref{cor:arcoconexo}, para todo) $x_0 \in X$.
+\end{definicion}
+
+\begin{proposicion}[Caracterización mediante unicidad de caminos salvo homotopía]
+\label{prop:caract-sc}
+Un espacio topológico $X$ es simplemente conexo si y solo si para cualesquiera dos puntos $x_0, x_1 \in X$ existe al menos un camino de $x_0$ a $x_1$, y cualesquiera dos caminos $\alpha, \beta : I \to X$ de $x_0$ a $x_1$ son homotópicos relativamente a $\{0, 1\}$.
+\end{proposicion}
+
+\begin{proof}
+$(\Rightarrow)$ Supongamos que $X$ es simplemente conexo. Por ser arco-conexo, existen caminos entre cualesquiera dos puntos. Si $\alpha, \beta$ son caminos de $x_0$ a $x_1$, entonces $\alpha \cdot \bar{\beta}$ es un lazo en $x_0$. Como $\pi_1(X, x_0)$ es trivial, $[\alpha \cdot \bar{\beta}] = [c_{x_0}]$. Multiplicando a la derecha por $[\beta]$ en $\Pi_1(X)$ (Observación~\ref{obs:grupoide}), obtenemos
+\[
+    [\alpha] = [\alpha \cdot c_{x_1}] = [\alpha \cdot \bar{\beta} \cdot \beta] = [c_{x_0} \cdot \beta] = [\beta],
+\]
+es decir, $\alpha \homrel{\{0,1\}} \beta$.
+
+$(\Leftarrow)$ La existencia de caminos entre pares de puntos implica que $X$ es arco-conexo. Fijado $x_0 \in X$, todo lazo $\gamma$ en $x_0$ es un camino de $x_0$ a $x_0$, al igual que $c_{x_0}$; por hipótesis, $\gamma \homrel{\{0,1\}} c_{x_0}$, por lo que $\pi_1(X, x_0) = \{[c_{x_0}]\}$ es trivial.
+\end{proof}
+
+\begin{definicion}[Espacio contraíble]
+\label{def:contraible}
+Un espacio topológico $X$ se dice \emph{contraíble} si es homotópicamente equivalente a un espacio de un solo punto $\{p\}$. Equivalentemente, existe $x_0 \in X$ tal que la aplicación identidad $\id_X : X \to X$ es homotópica a la aplicación constante $c_{x_0} : X \to X$, $x \mapsto x_0$.
+\end{definicion}
+
+\begin{proposicion}
+\label{prop:contraible-sc}
+Todo espacio contraíble $X$ es simplemente conexo.
+\end{proposicion}
+
+\begin{proof}
+Sea $H : X \times I \to X$ una homotopía con $H(x, 0) = x$ y $H(x, 1) = x_0$ para todo $x \in X$. Para cada $x \in X$, el camino $s \mapsto H(x, s)$ une $x$ con $x_0$, lo que prueba que $X$ es arco-conexo. Por otra parte, $X \simeq \{x_0\}$ y claramente $\pi_1(\{x_0\}, x_0) = \{1\}$ (existe un único lazo en $\{x_0\}$). Por el Teorema~\ref{thm:invariancia-homotopica}, $\pi_1(X, x_0) \cong \pi_1(\{x_0\}, x_0) = \{1\}$.
+\end{proof}
+
+\begin{observacion}
+El recíproco de la Proposición~\ref{prop:contraible-sc} es falso: la esfera $S^2$ es simplemente conexa (como se probará mediante el Teorema de Seifert--Van Kampen en el Capítulo~21), pero no es contraíble.
+\end{observacion}
+
+\subsection{Subconjuntos estrellados y convexos de \texorpdfstring{$\R^n$}{R\^{}n}}
+
+El Corolario~19.5.1 de las notas se extiende sin esfuerzo a una clase más amplia de subconjuntos de $\R^n$.
+
+\begin{definicion}[Conjunto estrellado]
+Un subconjunto $X \subseteq \R^n$ se dice \emph{estrellado} respecto a un punto $x_0 \in X$ si para todo $x \in X$ el segmento rectilíneo $\{(1 - s)x + s x_0 : s \in [0, 1]\}$ está contenido en $X$. En particular, $X$ es \emph{convexo} si y solo si es estrellado respecto a todos sus puntos.
+\end{definicion}
+
+\begin{corolario}[Trivialidad de $\pi_1$ para estrellados y convexos]
+\label{cor:convexos}
+Sea $X \subseteq \R^n$ un subconjunto estrellado respecto a $x_0 \in X$. Entonces $\{x_0\}$ es un retracto por deformación fuerte de $X$. En particular, $X$ es contraíble y simplemente conexo:
+\[
+    \pi_1(X, x) = \{1\} \qquad \text{para todo } x \in X.
+\]
+Esto aplica en particular a todo subconjunto convexo no vacío de $\R^n$, tales como $\R^n$, el disco cerrado $D^n$, la bola abierta $B_r(x_0)$ o el cubo $I^n$.
+\end{corolario}
+
+\begin{proof}
+Definimos la homotopía lineal
+\[
+    H : X \times I \longrightarrow X, \qquad H(x, s) := (1 - s) x + s x_0.
+\]
+La hipótesis de que $X$ es estrellado respecto a $x_0$ garantiza que $H(x, s) \in X$ para todo $(x, s) \in X \times I$. Al ser restricción de una función polinómica en $\R^n \times \R$, $H$ es continua. Además cumple:
+\begin{itemize}[leftmargin=2em]
+    \item $H(x, 0) = x = \id_X(x)$ y $H(x, 1) = x_0 = (\iota \circ r)(x)$ para todo $x \in X$ (donde $r : X \to \{x_0\}$ es la aplicación constante e $\iota : \{x_0\} \hookrightarrow X$ es la inclusión);
+    \item $H(x_0, s) = (1 - s)x_0 + s x_0 = x_0$ para todo $s \in I$.
+\end{itemize}
+Así $r$ es una retracción por deformación fuerte de $X$ sobre $\{x_0\}$. Por la Proposición~\ref{prop:retracciones}\textup{(iii)} y la Proposición~\ref{prop:contraible-sc}, $X$ es contraíble y simplemente conexo.
+\end{proof}
+
+\subsection{Ejemplos, contraejemplos y puente hacia el Capítulo 20}
+
+\begin{ejemplo}[Retracciones por deformación geométricas]
+\label{ej:retracciones-geom}
+\begin{enumerate}[label=\textup{(\alph*)}]
+    \item \emph{Espacio euclidiano perforado:} El subespacio $\R^n \setminus \{0\}$ se retrae fuertemente por deformación sobre la esfera $S^{n-1}$ mediante la retracción radial $r(x) = x / \|x\|$ y la homotopía
+    \[
+        H(x, s) := (1 - s) x + s \frac{x}{\|x\|} = \left(1 - s + \frac{s}{\|x\|}\right) x.
+    \]
+    Como $1 - s + \frac{s}{\|x\|} > 0$ para todo $x \neq 0$ y todo $s \in [0, 1]$, la imagen nunca pasa por el origen, $H(x, 0) = x$, $H(x, 1) = x/\|x\| \in S^{n-1}$, y $H(x, s) = x$ si $\|x\| = 1$. Luego $\pi_1(\R^n \setminus \{0\}) \cong \pi_1(S^{n-1})$. En particular, $\pi_1(\R^2 \setminus \{0\}) \cong \pi_1(S^1)$.
+    \item \emph{Cilindros:} Para cualquier espacio $X$, el subespacio $X \times \{0\}$ es un retracto por deformación fuerte de $X \times I$ vía $H((x, t), s) := (x, (1-s)t)$. En particular, $\pi_1(X \times I) \cong \pi_1(X)$ (por ejemplo, el cilindro $S^1 \times I$ tiene el mismo grupo fundamental que $S^1$).
+    \item \emph{Banda de Möbius:} La banda de Möbius $M = (I \times [-1, 1]) / {\sim}$, donde $(0, y) \sim (1, -y)$, se retrae fuertemente por deformación sobre su círculo central $C = \{[t, 0] : t \in I\} \cong S^1$ mediante la homotopía $H([t, y], s) := [t, (1 - s)y]$, que está bien definida en el cociente porque $(1-s)(-y) = -(1-s)y$. Luego $\pi_1(M) \cong \pi_1(S^1)$.
+\end{enumerate}
+\end{ejemplo}
+
+\begin{ejemplo}[Grupo fundamental trivial sin conexión: $\pi_1(\Q, 0)$]
+Consideremos $\Q \subseteq \R$ con la topología inducida (Ejercicio~74). Sea $\gamma : I \to \Q$ un lazo en $0$. Como $I$ es conexo y $\gamma$ es continua, $\gamma(I)$ es un subconjunto conexo de $\Q \subseteq \R$, luego un intervalo contenido en $\Q$. Pero todo intervalo con más de un punto contiene números irracionales; en consecuencia $\gamma(I) = \{0\}$, de modo que el único lazo en $0$ es el lazo constante $c_0$. Así
+\[
+    \pi_1(\Q, 0) = \{1\}.
+\]
+Sin embargo, $\Q$ es totalmente disconexo (sus componentes arco-conexas son puntos), por lo que $\Q$ \emph{no} es simplemente conexo ni contraíble. Esto ilustra por qué la condición de arco-conexión es indispensable en la Definición~\ref{def:simplemente-conexo}.
+\end{ejemplo}
+
+\begin{proposicion}[Criterio de nulhomotopía en $S^1$ y extensión a $D^2$]
+\label{prop:ext-disco}
+Sea $X$ un espacio topológico y $f : S^1 \to X$ una aplicación continua. Las siguientes afirmaciones son equivalentes:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item $f$ es \emph{nulhomotópica} (homotópica a una aplicación constante $S^1 \to X$).
+    \item $f$ se extiende a una aplicación continua $g : D^2 \to X$ (es decir, $g|_{S^1} = f$).
+    \item El homomorfismo inducido $f_* : \pi_1(S^1, 1) \to \pi_1(X, f(1))$ es trivial.
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+$\textup{(i)} \Rightarrow \textup{(ii)}$: Sea $F : S^1 \times I \to X$ una homotopía con $F(z, 0) = c$ (constante) y $F(z, 1) = f(z)$ para todo $z \in S^1$. Consideremos la aplicación continua y sobreyectiva
+\[
+    q : S^1 \times I \longrightarrow D^2, \qquad q(z, r) := r z.
+\]
+Como $S^1 \times I$ es compacto y $D^2$ es Hausdorff, $q$ es cerrada y por tanto una aplicación cociente que identifica únicamente $S^1 \times \{0\}$ con el origen $0 \in D^2$. Dado que $F$ es constante sobre $S^1 \times \{0\}$, la propiedad universal del cociente garantiza la existencia de una única aplicación continua $g : D^2 \to X$ tal que $g \circ q = F$, es decir, $g(rz) = F(z, r)$ y $g(0) = c$. Para $r = 1$ se tiene $g(z) = F(z, 1) = f(z)$, luego $g|_{S^1} = f$.
+
+$\textup{(ii)} \Rightarrow \textup{(iii)}$: Si $f = g \circ \iota$ con $\iota : S^1 \hookrightarrow D^2$, entonces $f_* = g_* \circ \iota_*$. Como $D^2$ es convexo, $\pi_1(D^2, 1) = \{1\}$ (Corolario~\ref{cor:convexos}), de modo que $f_*$ se factoriza por el grupo trivial y es necesariamente trivial.
+
+$\textup{(iii)} \Rightarrow \textup{(i)}$: Consideremos el lazo canónico $\sigma : I \to S^1$, $\sigma(t) := e^{2\pi i t}$, que induce la aplicación cociente $I / \{0, 1\} \xrightarrow{\sim} S^1$. Por hipótesis, $f_*([\sigma]) = [f \circ \sigma] = [c_{f(1)}]$ en $\pi_1(X, f(1))$, luego existe una homotopía $H : I \times I \to X$ relativa a $\{0, 1\}$ de $f \circ \sigma$ a $c_{f(1)}$. Como $H(0, s) = H(1, s) = f(1)$ para todo $s \in I$, la aplicación $H$ desciende al cociente $(I / \{0, 1\}) \times I \cong S^1 \times I$ (pues $I$ es localmente compacto y Hausdorff), produciendo una homotopía continua $F : S^1 \times I \to X$ de $f$ a la constante $f(1)$.
+\end{proof}
+
+La Proposición~\ref{prop:ext-disco} proporciona un puente directo hacia el Capítulo~20: identifica las clases de homotopía de lazos en $X$ con aplicaciones desde $S^1$, y muestra que determinar cuándo $\pi_1(S^1, 1)$ es no trivial equivale precisamente a determinar cuándo la identidad $\id_{S^1}$ no se extiende al disco $D^2$.
+
+\end{document}

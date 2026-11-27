@@ -1,0 +1,883 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Codificación e idioma ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,provide=*]{babel}
+
+% --- Diseño de página, encabezados y tipografía ---
+\usepackage[margin=2.4cm, headheight=14pt]{geometry}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+
+% --- Matemáticas ---
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+
+% --- Gráficos, colores y cajas ---
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{babel,arrows.meta,calc,decorations.markings}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage[colorlinks=true,linkcolor=azuloscuro,citecolor=azuloscuro,urlcolor=azuloscuro]{hyperref}
+
+% --- Paleta de colores ---
+\definecolor{azuloscuro}{RGB}{24,62,122}
+\definecolor{azulborde}{RGB}{66,115,185}
+\definecolor{fondoazul}{RGB}{242,247,255}
+\definecolor{fondogris}{RGB}{248,249,251}
+\definecolor{grisborde}{RGB}{160,170,185}
+
+% --- Encabezados y pies de página ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textsc{Geometría y Topología}}
+\fancyhead[R]{\small\textsc{Cap.\ 17: Aplicaciones del teorema de Bézout}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% --- Entornos de teoremas ---
+\theoremstyle{plain}
+\newtheorem{teorema}{Teorema}[section]
+\newtheorem{proposicion}[teorema]{Proposición}
+\newtheorem{lema}[teorema]{Lema}
+\newtheorem{corolario}[teorema]{Corolario}
+
+\theoremstyle{definition}
+\newtheorem{definicion}[teorema]{Definición}
+\newtheorem{ejemplo}[teorema]{Ejemplo}
+
+\theoremstyle{remark}
+\newtheorem{observacion}[teorema]{Observación}
+
+% --- Estilos de cajas (conservando numeración y \label de amsthm) ---
+\tcolorboxenvironment{teorema}{
+    enhanced, breakable,
+    colback=fondoazul, colframe=azulborde,
+    boxrule=0.7pt, arc=2pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{proposicion}{
+    enhanced, breakable,
+    colback=fondogris, colframe=azulborde,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=5pt, bottom=5pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{definicion}{
+    enhanced, breakable,
+    colback=white, colframe=azuloscuro,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=4pt, bottom=4pt,
+    before skip=10pt, after skip=10pt
+}
+
+% --- Macros de notación ---
+\newcommand{\K}{\mathbb{K}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\PP}{\mathbb{P}}
+\newcommand{\OO}{\mathcal{O}}
+\newcommand{\mm}{\mathfrak{m}}
+\DeclareMathOperator{\mult}{mult}
+\DeclareMathOperator{\Sing}{Sing}
+\DeclareMathOperator{\car}{char}
+
+\title{\vspace{-1cm}\textbf{Capítulo 17: Aplicaciones del teorema de Bézout}\\[4pt]
+\large Exposición detallada y ampliada}
+\author{Basado en las notas de \emph{Geometría y Topología} (A.\ Laface)\\
+y \emph{Plane Algebraic Curves} (A.\ Gathmann, cap.\ 5)}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+En estas notas desarrollamos y ampliamos las aplicaciones fundamentales del teorema de Bézout a la geometría algebraica y a la topología de las curvas planas proyectivas. Comenzamos contando la dimensión del espacio de polinomios homogéneos de grado $d$ para probar la existencia de curvas por puntos dados y deducir la cota superior $\binom{d-1}{2}$ para el número de puntos singulares de una curva irreducible de grado $d$, junto con su refinamiento por multiplicidades. A continuación, sobre el cuerpo de los números complejos, justificamos con rigor que toda curva plana suave $C \subseteq \PP^2_{\C}$ es una superficie real compacta, conexa y canónicamente orientable (una superficie de Riemann compacta). Tras repasar la clasificación topológica de superficies por género, las descomposiciones celulares y la invariancia de la característica de Euler $\chi(\Sigma_g) = 2 - 2g$, demostramos paso a paso la fórmula grado--género $g(C) = \binom{d-1}{2}$ combinando proyecciones genéricas, el teorema de Bézout y el levantamiento celular, y comentamos su relación con la fórmula de Riemann--Hurwitz.
+\end{abstract}
+
+\tableofcontents
+\bigskip
+
+%======================================================================
+\section*{Preliminares y convenciones}
+\addcontentsline{toc}{section}{Preliminares y convenciones}
+%======================================================================
+
+En la Sección~\ref{sec:puntos-singulares} trabajaremos en el plano proyectivo $\PP^2 = \PP^2_{\K}$ sobre un cuerpo $\K$ algebraicamente cerrado (aunque el lema de existencia de curvas por puntos dados vale sobre cualquier cuerpo). A partir de la Sección~\ref{sec:superficies-riemann}, fijaremos $\K = \C$ para estudiar la topología clásica (euclidiana) de las curvas planas complejas.
+
+Recordamos los resultados previos de capítulos anteriores que emplearemos de manera sistemática:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Multiplicidad y suavidad:} Dada una curva plana $C = V(f) \subseteq \PP^2$ y un punto $p \in C$, su multiplicidad $\mult_p(C)$ es el orden de anulación en $p$ de una ecuación afín local de $C$. El punto $p$ es \emph{suave} (o regular) si $\mult_p(C) = 1$, equivalente a $\nabla f(p) = (f_x(p), f_y(p), f_z(p)) \neq (0,0,0)$, y es \emph{singular} si $\mult_p(C) \ge 2$.
+    \item \textbf{Multiplicidad de intersección:} Para dos curvas $C = V(f)$ y $D = V(g)$ sin componentes comunes que pasen por $p$, su multiplicidad de intersección $\mu_p(C, D) = \mu_p(f, g)$ satisface la desigualdad fundamental
+    \[
+        \mu_p(C, D) \ge \mult_p(C)\cdot \mult_p(D),
+    \]
+    con igualdad si y solo si $C$ y $D$ no comparten ninguna recta tangente en $p$. En particular, $\mu_p(C, D) = 1$ si y solo si ambas curvas son suaves en $p$ y se cortan transversalmente (sus rectas tangentes en $p$ son distintas).
+    \item \textbf{Teorema de Bézout:} Si $C = V(f)$ y $D = V(g)$ son curvas proyectivas planas sin componentes comunes sobre un cuerpo algebraicamente cerrado $\K$, entonces
+    \[
+        \sum_{p \in C \cap D} \mu_p(C, D) = \deg(C)\cdot \deg(D).
+    \]
+    \item \textbf{Suavidad e irreducibilidad:} Toda curva proyectiva plana suave $C \subseteq \PP^2_{\K}$ sobre un cuerpo algebraicamente cerrado es irreducible (en efecto, si $C = C_1 \cup C_2$, el teorema de Bézout asegura $C_1 \cap C_2 \neq \emptyset$, y todo punto de $C_1 \cap C_2$ sería singular en $C$).
+\end{itemize}
+
+%======================================================================
+\section{Curvas por puntos dados y cota de puntos singulares}
+\label{sec:puntos-singulares}
+%======================================================================
+
+Denotamos por $\K[x,y,z]_d$ el $\K$-espacio vectorial de los polinomios homogéneos de grado $d \ge 0$ en tres variables (junto con el polinomio nulo). Toda curva proyectiva plana de grado $d$ está definida por un polinomio no nulo $f \in \K[x,y,z]_d$ determinado salvo multiplicación por escalares no nulos, es decir, por un punto del espacio proyectivo $\PP\bigl(\K[x,y,z]_d\bigr)$.
+
+\begin{lema}[Curvas por puntos dados]
+\label{lem:curvas-puntos}
+Sea $d \ge 1$ un entero. Se cumplen las siguientes afirmaciones:
+\begin{enumerate}[label=\textup{(\alph*)}, leftmargin=2em]
+    \item La dimensión del espacio vectorial $\K[x,y,z]_d$ es
+    \[
+        \dim_{\K} \K[x,y,z]_d = \binom{d+2}{2} = \frac{(d+1)(d+2)}{2}.
+    \]
+    \item Dados cualesquiera $\binom{d+2}{2} - 1$ puntos $p_1, \dots, p_N \in \PP^2$ (donde $N = \binom{d+2}{2} - 1$), existe al menos una curva plana $C \subseteq \PP^2$ de grado $d$ que pasa por todos ellos.
+\end{enumerate}
+\end{lema}
+
+\begin{proof}
+\emph{Parte (a).} Una base de $\K[x,y,z]_d$ está formada por los monomios $x^i y^j z^k$ con $i, j, k \in \Z_{\ge 0}$ tales que $i + j + k = d$. Agrupando por el exponente $k \in \{0, 1, \dots, d\}$, para cada $k$ fijo debemos elegir $i \in \{0, 1, \dots, d-k\}$ (lo que determina unívocamente $j = d - k - i$), de modo que hay $d - k + 1$ monomios con exponente $k$ en $z$. Sumando sobre todos los valores de $k$,
+\[
+    \dim_{\K} \K[x,y,z]_d = \sum_{k=0}^{d} (d - k + 1) = \sum_{m=1}^{d+1} m = \frac{(d+1)(d+2)}{2} = \binom{d+2}{2}.
+\]
+(Equivalentemente, por el argumento combinatorio de \emph{estrellas y barras}, las ternas $(i,j,k) \in \Z_{\ge 0}^3$ con $i+j+k = d$ están en biyección con las elecciones de $2$ separadores entre $d+2$ posiciones, cuyo número es $\binom{d+2}{2}$.)
+
+\emph{Parte (b).} Escribamos un polinomio genérico $f \in \K[x,y,z]_d$ como
+\[
+    f(x,y,z) = \sum_{i+j+k=d} a_{ijk}\, x^i y^j z^k,
+\]
+con $M := \binom{d+2}{2}$ coeficientes desconocidos $a_{ijk} \in \K$. Fijado un representante afín $(x_r, y_r, z_r) \in \K^3 \setminus \{0\}$ de cada punto $p_r = [x_r : y_r : z_r]$ ($1 \le r \le N$), la condición $p_r \in V(f)$ se traduce en la ecuación lineal homogénea
+\[
+    \sum_{i+j+k=d} a_{ijk}\, x_r^i y_r^j z_r^k = 0
+\]
+en las $M$ incógnitas $a_{ijk}$. (Por homogeneidad de $f$, la ecuación no depende del representante elegido para $p_r$.) Al imponer que $V(f)$ pase por los $N = M - 1$ puntos $p_1, \dots, p_N$, obtenemos un sistema lineal homogéneo de $M - 1$ ecuaciones en $M$ incógnitas. Puesto que el número de incógnitas supera estrictamente al número de ecuaciones, el espacio de soluciones tiene dimensión al menos $1$. Cualquier solución no trivial define un polinomio $f \in \K[x,y,z]_d \setminus \{0\}$ cuya curva $C = V(f)$ tiene grado $d$ y contiene a $p_1, \dots, p_N$.
+\end{proof}
+
+\begin{table}[ht]
+\centering
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+Grado $d$ & Tipo de curva & $\dim_{\K}\K[x,y,z]_d = \binom{d+2}{2}$ & Puntos $\binom{d+2}{2}-1$ & Cota sing.\ $\binom{d-1}{2}$ \\
+\midrule
+$1$ & Recta    & $3$  & $2$  & $0$ \\
+$2$ & Cónica   & $6$  & $5$  & $0$ \\
+$3$ & Cúbica   & $10$ & $9$  & $1$ \\
+$4$ & Cuártica & $15$ & $14$ & $3$ \\
+$5$ & Quíntica & $21$ & $20$ & $6$ \\
+\bottomrule
+\end{tabular}
+\caption{Dimensión del espacio de curvas planas de grado $d$, número mínimo de puntos garantizado por el Lema~\ref{lem:curvas-puntos} y cota máxima de puntos singulares para curvas irreducibles.}
+\label{tab:grados-dimension}
+\end{table}
+
+\begin{observacion}[Unicidad y puntos en posición general]
+La curva proporcionada por el Lema~\ref{lem:curvas-puntos} es \emph{única} si y solo si las $N = \binom{d+2}{2} - 1$ ecuaciones lineales son linealmente independientes, esto es, cuando los puntos están en \emph{posición general} respecto a las curvas de grado $d$.
+\begin{itemize}[leftmargin=2em]
+    \item Para $d = 1$: $2$ puntos distintos determinan siempre una única recta.
+    \item Para $d = 2$: $5$ puntos distintos en $\PP^2$ tales que ningunos $3$ sean colineales determinan una \emph{única} cónica, que además es necesariamente irreducible. En efecto, si hubiera dos cónicas distintas $Q_1, Q_2$ que pasaran por los $5$ puntos, el teorema de Bézout ($2 \cdot 2 = 4 < 5$) obligaría a que $Q_1$ y $Q_2$ compartieran una componente de grado $1$, es decir, una recta $L$. Como $Q_1 = L \cup L_1$ y $Q_2 = L \cup L_2$ con $L_1 \neq L_2$, a lo sumo $1$ de los $5$ puntos puede estar en $L_1 \cap L_2$, luego al menos $4$ puntos pertenecerían a $L$, contradiciendo que no hay $3$ colineales. De forma análoga, si $Q_1 = L \cup L'$ fuera reducible, por el principio del palomar al menos $3$ de los $5$ puntos yacerían en una misma recta, absurdo.
+    \item Para $d \ge 3$: la independencia lineal falla en configuraciones geométricas especiales (por ejemplo, $9$ puntos obtenidos como intersección de dos cúbicas determinan todo un haz $\PP^1$ de cúbicas, fenómeno que constituye el punto de partida del Capítulo~18).
+\end{itemize}
+\end{observacion}
+
+Combinando el Lema~\ref{lem:curvas-puntos} con el teorema de Bézout obtenemos una cota notable sobre el número de singularidades que puede admitir una curva irreducible.
+
+\begin{proposicion}[Cota de puntos singulares]
+\label{prop:cota-singulares}
+Sea $C \subseteq \PP^2$ una curva plana irreducible de grado $d \ge 1$ con infinitos puntos (en particular, cualquier curva irreducible sobre $\K$ algebraicamente cerrado). Entonces $C$ tiene a lo sumo $\binom{d-1}{2}$ puntos singulares.
+\end{proposicion}
+
+\begin{proof}
+Analizamos primero los grados bajos $d = 1$ y $d = 2$:
+\begin{itemize}[leftmargin=2em]
+    \item Si $d = 1$, entonces $C$ es una recta, que es suave en todos sus puntos; el número de puntos singulares es $0 = \binom{0}{2}$.
+    \item Si $d = 2$, supongamos por reducción al absurdo que $C$ posee un punto singular $p$. Como $C$ tiene infinitos puntos, escogemos otro punto $q \in C \setminus \{p\}$ y consideramos la recta $L$ que une $p$ y $q$. Como $C$ es irreducible de grado $2$, $L$ no es componente de $C$. Por el teorema de Bézout,
+    \begin{align*}
+        2 = \deg(C)\cdot \deg(L)
+        &= \sum_{r \in C \cap L} \mu_r(C, L) \\
+        &\ge \mu_p(C, L) + \mu_q(C, L)
+        \ge \mult_p(C)\mult_p(L) + 1 \ge 2 + 1 = 3,
+    \end{align*}
+    contradicción. Por tanto toda cónica irreducible es suave y tiene $0 = \binom{1}{2}$ puntos singulares.
+\end{itemize}
+
+Supongamos ahora $d \ge 3$ y, buscando una contradicción, que $C$ posee al menos $r := \binom{d-1}{2} + 1$ puntos singulares distintos $p_1, \dots, p_r \in C$. Puesto que $C$ contiene infinitos puntos, podemos elegir además $d - 3$ puntos distintos $q_1, \dots, q_{d-3} \in C \setminus \{p_1, \dots, p_r\}$. El número total de puntos elegidos es
+\[
+    \binom{d-1}{2} + 1 + (d - 3)
+    = \frac{(d-1)(d-2)}{2} + (d - 2)
+    = \frac{(d-2)(d+1)}{2}
+    = \frac{d(d-1)}{2} - 1
+    = \binom{d}{2} - 1.
+\]
+Observemos que $\binom{(d-2)+2}{2} - 1 = \binom{d}{2} - 1$. Por el Lema~\ref{lem:curvas-puntos}, existe una curva plana $D \subseteq \PP^2$ de grado $d - 2 \ge 1$ que pasa por todos los puntos $p_1, \dots, p_r$ y $q_1, \dots, q_{d-3}$.
+
+Como $C$ es irreducible y $\deg(D) = d - 2 < d = \deg(C)$, la curva $C$ no puede ser componente de $D$; en consecuencia, $C$ y $D$ no tienen componentes comunes. Por la desigualdad $\mu_p(C,D) \ge \mult_p(C)\mult_p(D)$, se tiene:
+\begin{itemize}[leftmargin=2em]
+    \item en cada punto singular $p_i$ de $C$ ($1 \le i \le r$), $\mult_{p_i}(C) \ge 2$ y $\mult_{p_i}(D) \ge 1$, luego $\mu_{p_i}(C, D) \ge 2$;
+    \item en cada punto $q_j$ ($1 \le j \le d-3$), $q_j \in C \cap D$, luego $\mu_{q_j}(C, D) \ge 1$.
+\end{itemize}
+Sumando sobre todos los puntos de intersección y aplicando el teorema de Bézout, obtenemos
+\begin{align*}
+    d(d-2) = \deg(C)\cdot \deg(D)
+    &= \sum_{p \in C \cap D} \mu_p(C, D) \\
+    &\ge \sum_{i=1}^{r} \mu_{p_i}(C, D) + \sum_{j=1}^{d-3} \mu_{q_j}(C, D) \\
+    &\ge 2\left(\binom{d-1}{2} + 1\right) + (d - 3) \\
+    &= (d-1)(d-2) + 2 + d - 3 = d^2 - 2d + 1 = d(d-2) + 1,
+\end{align*}
+lo cual es absurdo. Concluimos que $C$ tiene a lo sumo $\binom{d-1}{2}$ puntos singulares.
+\end{proof}
+
+\begin{observacion}[Refinamiento por multiplicidades]
+\label{obs:cota-multiplicidades}
+El argumento de la Proposición~\ref{prop:cota-singulares} admite un refinamiento directo que tiene en cuenta la multiplicidad $m_p := \mult_p(C)$ de cada punto singular. En efecto, imponer que una curva $D = V(g)$ tenga $\mult_p(D) \ge m_p - 1$ en un punto $p$ equivale a exigir la anulación de todas las derivadas parciales de $g$ (en una carta afín) de orden estrictamente menor que $m_p - 1$, lo que constituye exactamente $\binom{m_p}{2}$ ecuaciones lineales homogéneas sobre los coeficientes de $g$. Si se cumpliera
+\[
+    \sum_{p \in \Sing(C)} \binom{m_p}{2} \ge \binom{d-1}{2} + 1,
+\]
+reduciendo si es necesario alguno de los órdenes impuestos $s_p \le m_p - 1$ para ajustar la suma a exactamente $\binom{d-1}{2} + 1$ condiciones (y añadiendo $d-3$ puntos suaves adicionales de $C$), el Lema~\ref{lem:curvas-puntos} volvería a producir una curva $D$ de grado $d-2$ sin componentes comunes con $C$ que, en cada $p$, aportaría $\mu_p(C, D) \ge m_p s_p \ge 2\binom{s_p + 1}{2}$, conduciendo de nuevo a $\sum \mu_p(C, D) \ge d(d-2) + 1$, en contradicción con Bézout. Por tanto, toda curva plana irreducible $C$ de grado $d$ satisface la cota reforzada
+\[
+    \sum_{p \in C} \binom{\mult_p(C)}{2} \le \binom{d-1}{2}.
+\]
+(Nótese que los puntos suaves tienen $m_p = 1$, por lo que $\binom{1}{2} = 0$ y solo contribuyen los puntos singulares.)
+\end{observacion}
+
+\begin{ejemplo}[Curvas que alcanzan la igualdad]
+La cota de la Proposición~\ref{prop:cota-singulares} (y su refinamiento) es óptima en todo grado $d$:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Grado $d = 3$ ($\binom{2}{2} = 1$):} Tanto la cúbica nodal $C_1 = V(y^2 z - x^3 - x^2 z)$ (con un nodo en $[0:0:1]$) como la cúbica cuspidal $C_2 = V(y^2 z - x^3)$ (con una cúspide en $[0:0:1]$) son irreducibles y poseen exactamente $1$ punto singular de multiplicidad $2$, alcanzando la cota $1 = \binom{3-1}{2}$.
+    \item \textbf{Grado $d = 4$ ($\binom{3}{2} = 3$):} Consideremos la cuártica
+    \[
+        C = V\bigl(y^2 z^2 + x^2 z^2 + x^2 y^2 + xyz(x + y + z)\bigr) \subseteq \PP^2_{\C}.
+    \]
+    En la carta $z = 1$, la ecuación es $(x^2 + xy + y^2) + xy(x+y) + x^2 y^2 = 0$, cuya parte cuadrática $x^2 + xy + y^2$ tiene discriminante $-3 \neq 0$, de modo que $[0:0:1]$ es un punto doble ordinario (nodo). Por simetría en las variables, los tres puntos $[1:0:0]$, $[0:1:0]$ y $[0:0:1]$ son nodos de $C$. Además $C$ es irreducible, pues la transformación birracional $[x:y:z] \mapsto [yz:xz:xy]$ identifica un abierto denso de $C$ con un abierto denso de la cónica suave $Q = V(u^2 + v^2 + w^2 + uv + vw + wu)$. Así $C$ posee $3 = \binom{4-1}{2}$ puntos singulares.
+    \item \textbf{Punto triple en grado $d = 4$:} La cuártica irreducible $V(x^3 z + y^3 z - x^2 y^2)$ tiene un único punto de multiplicidad $3$ en $[0:0:1]$. Por la Observación~\ref{obs:cota-multiplicidades}, como $\binom{3}{2} = 3 = \binom{4-1}{2}$, este único punto agota la cota y la curva no puede tener ningún otro punto singular.
+\end{itemize}
+\end{ejemplo}
+
+%======================================================================
+\section{Curvas planas complejas como superficies de Riemann}
+\label{sec:superficies-riemann}
+%======================================================================
+
+A partir de esta sección fijamos $\K = \C$. El plano proyectivo complejo $\PP^2_{\C} = (\C^3 \setminus \{0\})/\C^*$ hereda la \emph{topología cociente} (llamada también topología euclidiana o analítica) de $\C^3 \setminus \{0\} \cong \R^6 \setminus \{0\}$. Estudiamos a continuación las propiedades topológicas y diferenciales de una curva plana compleja suave $C = V(f) \subseteq \PP^2_{\C}$, dotada de la topología de subespacio.
+
+\begin{proposicion}[Compacidad]
+\label{prop:compacidad}
+El plano proyectivo complejo $\PP^2_{\C}$ es un espacio topológico compacto y de Hausdorff. En consecuencia, toda curva plana compleja $C = V(f) \subseteq \PP^2_{\C}$ es compacta.
+\end{proposicion}
+
+\begin{proof}
+Consideremos la proyección canónica $\pi : \C^3 \setminus \{0\} \to \PP^2_{\C}$ y su restricción a la esfera unitaria
+\[
+    S^5 := \bigl\{(x,y,z) \in \C^3 : |x|^2 + |y|^2 + |z|^2 = 1\bigr\} \subset \C^3 \setminus \{0\}.
+\]
+Todo punto $[x:y:z] \in \PP^2_{\C}$ admite un representante de norma $1$ (basta dividir por su norma euclidiana $\sqrt{|x|^2 + |y|^2 + |z|^2}$), por lo que $\pi|_{S^5} : S^5 \to \PP^2_{\C}$ es continua y sobreyectiva. Como $S^5$ es cerrada y acotada en $\R^6$, es compacta, y su imagen continua $\PP^2_{\C}$ es compacta. (La propiedad de Hausdorff se comprueba separando rectas complejas distintas mediante conos abiertos disjuntos en $\C^3 \setminus \{0\}$, o bien observando que $\PP^2_{\C}$ está cubierto por las tres cartas afines $U_i \cong \C^2$ con transiciones continuas y diagonal cerrada.)
+
+Para la curva $C = V(f)$, su preimagen $\pi^{-1}(C) = \{v \in \C^3 \setminus \{0\} : f(v) = 0\}$ es cerrada en $\C^3 \setminus \{0\}$ porque $f : \C^3 \to \C$ es una función polinómica (luego continua) y $\{0\} \subset \C$ es cerrado. Por definición de la topología cociente, $C$ es un subconjunto cerrado del espacio compacto $\PP^2_{\C}$, y por tanto $C$ es compacto.
+\end{proof}
+
+\begin{proposicion}[Estructura de variedad compleja de dimensión $1$]
+\label{prop:variedad-compleja}
+Sea $C = V(f) \subseteq \PP^2_{\C}$ una curva plana compleja suave. Entonces $C$ admite un atlas holomorfo que la convierte en una variedad compleja de dimensión $1$ (esto es, una superficie de Riemann). En particular, subyacentemente $C$ es una variedad diferenciable real de dimensión $2$ (una superficie).
+\end{proposicion}
+
+\begin{proof}
+El plano proyectivo $\PP^2_{\C}$ está cubierto por las tres cartas afines estándar $U_0 = \{x \neq 0\}$, $U_1 = \{y \neq 0\}$ y $U_2 = \{z \neq 0\}$, cada una homeomorfa a $\C^2$. Basta construir cartas holomorfas alrededor de cada punto $p \in C$ dentro de una carta afín que lo contenga y comprobar que los cambios de carta son biholomorfos.
+
+Sea $p \in C \cap U_2$, con coordenadas afines $p = (x_0, y_0) \in \C^2$, donde $C \cap U_2$ viene dada por $g(x, y) := f(x, y, 1) = 0$. Como $C$ es suave en $p$, el gradiente complejo de $g$ no se anula en $p$:
+\[
+    \bigl(g_x(p),\, g_y(p)\bigr) \neq (0, 0).
+\]
+Distinguimos dos casos:
+\begin{enumerate}[label=\arabic*., leftmargin=2em]
+    \item Si $g_y(p) \neq 0$, el \textbf{teorema de la función implícita complejo} garantiza la existencia de abiertos $W \ni x_0$ y $V \ni y_0$ en $\C$, junto con una única función holomorfa $h : W \to V$ tal que $h(x_0) = y_0$ y
+    \[
+        (W \times V) \cap C = \bigl\{(x, h(x)) : x \in W\bigr\}.
+    \]
+    Definimos la carta local $\phi_1 : (W \times V) \cap C \to W$ mediante $\phi_1(x, y) = x$. Es un homeomorfismo con inversa continua $\phi_1^{-1}(x) = (x, h(x))$.
+    \item Si $g_x(p) \neq 0$, el mismo teorema proporciona abiertos $W' \ni x_0$, $V' \ni y_0$ y una función holomorfa $\tilde{h} : V' \to W'$ tal que $(W' \times V') \cap C = \{(\tilde{h}(y), y) : y \in V'\}$, dando la carta $\phi_2(x, y) = y$ con inversa $\phi_2^{-1}(y) = (\tilde{h}(y), y)$.
+\end{enumerate}
+Se procede análogamente en las cartas afines $U_0$ y $U_1$. Verifiquemos que los cambios de carta son biholomorfos:
+\begin{itemize}[leftmargin=2em]
+    \item \emph{Dentro de una misma carta afín $U_2$:} En el solapamiento de una carta de tipo $\phi_1$ y una de tipo $\phi_2$, se tiene
+    \[
+        (\phi_2 \circ \phi_1^{-1})(x) = \phi_2(x, h(x)) = h(x),
+    \]
+    que es holomorfa (y su inversa $\phi_1 \circ \phi_2^{-1}(y) = \tilde{h}(y)$ también es holomorfa).
+    \item \emph{Entre dos cartas afines distintas:} Por ejemplo, en $U_2 \cap U_0 = \{x \neq 0, z \neq 0\}$, las coordenadas afines de $U_0$ son $(u, v) = (y/x, 1/x)$. Si una carta en $U_2$ proyecta sobre $x$ (con $y = h(x)$) y una carta en $U_0$ proyecta sobre $v$ o sobre $u$, la transición es $x \mapsto 1/x$ o bien $x \mapsto h(x)/x$. Ambas funciones son holomorfas en su dominio de definición (donde $x \neq 0$), y lo mismo ocurre con sus inversas por simetría.
+\end{itemize}
+Así, el atlas construido dota a $C$ de una estructura de variedad compleja de dimensión $1$. Al identificar $\C \cong \R^2$, los cambios de carta holomorfos son en particular $C^{\infty}$-difeomorfismos entre abiertos de $\R^2$, por lo que $C$ es una superficie real suave.
+\end{proof}
+
+\begin{proposicion}[Orientabilidad canónica]
+\label{prop:orientabilidad}
+Toda curva plana compleja suave $C \subseteq \PP^2_{\C}$ (y, más generalmente, toda variedad compleja) es canónicamente orientable como variedad real.
+\end{proposicion}
+
+\begin{proof}
+En cada punto $p \in C$, el espacio tangente $T_p C$ es un espacio vectorial complejo de dimensión $1$. Si elegimos cualquier vector no nulo $v \in T_p C$, el par $(v, iv)$ forma una base de $T_p C$ como $\R$-espacio vectorial. Esta orientación no depende de $v$: si $w \in T_p C \setminus \{0\}$, existe un escalar $\lambda = a + ib \in \C^*$ tal que $w = \lambda v = av + b(iv)$ y $iw = -bv + a(iv)$, de modo que la matriz de cambio de base real es
+\[
+    \begin{pmatrix} a & -b \\ b & a \end{pmatrix},
+    \qquad
+    \det \begin{pmatrix} a & -b \\ b & a \end{pmatrix} = a^2 + b^2 = |\lambda|^2 > 0.
+\]
+
+Para comprobar que esta elección local varía de forma coherente y define una orientación global, basta verificar que todo cambio de carta $\varphi : U \to V$ del atlas holomorfo (con $U, V \subseteq \C$ abiertos) preserva la orientación estándar de $\R^2$. Escribamos $z = x + iy$ y $\varphi(x + iy) = u(x,y) + i\,v(x,y)$. Puesto que $\varphi$ es holomorfa, sus partes real e imaginaria satisfacen las \textbf{ecuaciones de Cauchy--Riemann}:
+\[
+    u_x = v_y, \qquad u_y = -v_x.
+\]
+Por consiguiente, el determinante jacobiano de $\varphi$ vista como aplicación diferenciable real $\R^2 \to \R^2$ es
+\[
+    \det D\varphi(x,y)
+    = \det \begin{pmatrix} u_x & u_y \\ v_x & v_y \end{pmatrix}
+    = u_x v_y - u_y v_x
+    = u_x^2 + u_y^2
+    = |\varphi'(z)|^2.
+\]
+Como $\varphi$ es un biholomorfismo, su derivada compleja $\varphi'(z)$ no se anula en ningún punto de $U$, luego $\det D\varphi(x,y) = |\varphi'(z)|^2 > 0$ en todo $U$. Esto demuestra que el atlas holomorfo es un atlas orientado y que $C$ es orientable.
+\end{proof}
+
+\begin{observacion}[Conexión e irreducibilidad]
+\label{obs:conexion}
+Además de ser compacta y orientable, toda curva plana compleja suave $C \subseteq \PP^2_{\C}$ es \textbf{conexa} en la topología euclidiana. De hecho, vale un resultado más general: una curva proyectiva compleja irreducible es siempre conexa (en tanto que toda curva suave en $\PP^2_{\C}$ es irreducible por el teorema de Bézout). No incluiremos la demostración completa de la conexión aquí (que suele probarse usando el hecho de que la proyección genérica $\pi : C \to \PP^1_{\C}$ tiene monodromía transitiva, o mediante el teorema de identidad de funciones holomorfas y el hecho de que $\C(C)$ es un cuerpo). En lo sucesivo utilizaremos que toda curva plana compleja suave $C \subseteq \PP^2_{\C}$ es una superficie real compacta, conexa y orientable.
+\end{observacion}
+
+%======================================================================
+\section{Género de una superficie compacta orientable}
+\label{sec:genero-superficie}
+%======================================================================
+
+El resultado central de la topología clásica de superficies (cuya demostración completa pertenece a la topología algebraica y diferencial) clasifica por completo las superficies compactas, conexas y orientables salvo homeomorfismo.
+
+\begin{teorema}[Clasificación de superficies compactas orientables]
+\label{teo:clasificacion-superficies}
+Toda superficie topológica $X$ compacta, conexa y orientable es homeomorfa a una esfera con $g \ge 0$ asas, denotada $\Sigma_g$:
+\begin{itemize}[leftmargin=2em]
+    \item para $g = 0$, $\Sigma_0 \cong S^2$ es la esfera bidimensional;
+    \item para $g \ge 1$, $\Sigma_g \cong \underbrace{T^2 \# T^2 \# \cdots \# T^2}_{g \text{ veces}}$ es la suma conexa de $g$ toros.
+\end{itemize}
+Además, $\Sigma_g$ y $\Sigma_{g'}$ son homeomorfas si y solo si $g = g'$. El entero no negativo $g = g(X)$ se denomina el \textbf{género} de la superficie $X$.
+\end{teorema}
+
+En la Figura~\ref{fig:superficies-genero} se representan las superficies orientables compactas de géneros $g = 0, 1, 2, 3$.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=0.92, line cap=round, line join=round]
+    % --- g = 0: Esfera ---
+    \begin{scope}[shift={(0,0)}]
+        \fill[fondoazul] (0,0) circle (0.95);
+        \draw[azuloscuro, thick] (0,0) circle (0.95);
+        \draw[azulborde, densely dashed] (-0.95,0) arc (180:0:0.95 and 0.28);
+        \draw[azulborde] (-0.95,0) arc (180:360:0.95 and 0.28);
+        \node[below, font=\small] at (0,-1.15) {$g = 0$ ($\Sigma_0 \cong S^2$)};
+    \end{scope}
+
+    % --- g = 1: Toro ---
+    \begin{scope}[shift={(3.2,0)}]
+        \fill[fondoazul] (0,0) ellipse (1.35 and 0.85);
+        \draw[azuloscuro, thick] (0,0) ellipse (1.35 and 0.85);
+        % Agujero central
+        \fill[white] (-0.52,0.03) .. controls (-0.25,-0.22) and (0.25,-0.22) .. (0.52,0.03)
+                     .. controls (0.25,0.22) and (-0.25,0.22) .. cycle;
+        \draw[azuloscuro, thick] (-0.62,0.10) .. controls (-0.28,-0.26) and (0.28,-0.26) .. (0.62,0.10);
+        \draw[azuloscuro, thick] (-0.48,-0.02) .. controls (-0.22,0.22) and (0.22,0.22) .. (0.48,-0.02);
+        \node[below, font=\small] at (0,-1.15) {$g = 1$ ($\Sigma_1 \cong T^2$)};
+    \end{scope}
+
+    % --- g = 2: Bitoro ---
+    \begin{scope}[shift={(7.4,0)}]
+        \path[fill=fondoazul, draw=azuloscuro, thick]
+            (-2.05,0) .. controls (-2.05,0.88) and (-0.85,0.92) .. (-0.35,0.68)
+            .. controls (-0.12,0.56) and (0.12,0.56) .. (0.35,0.68)
+            .. controls (0.85,0.92) and (2.05,0.88) .. (2.05,0)
+            .. controls (2.05,-0.88) and (0.85,-0.92) .. (0.35,-0.68)
+            .. controls (0.12,-0.56) and (-0.12,-0.56) .. (-0.35,-0.68)
+            .. controls (-0.85,-0.92) and (-2.05,-0.88) .. (-2.05,0);
+        % Dos agujeros
+        \foreach \cx in {-1.0, 1.0} {
+            \fill[white] (\cx-0.44,0.02) .. controls (\cx-0.2,-0.19) and (\cx+0.2,-0.19) .. (\cx+0.44,0.02)
+                         .. controls (\cx+0.2,0.18) and (\cx-0.2,0.18) .. cycle;
+            \draw[azuloscuro, thick] (\cx-0.52,0.08) .. controls (\cx-0.22,-0.22) and (\cx+0.22,-0.22) .. (\cx+0.52,0.08);
+            \draw[azuloscuro, thick] (\cx-0.40,-0.02) .. controls (\cx-0.18,0.18) and (\cx+0.18,0.18) .. (\cx+0.40,-0.02);
+        }
+        \node[below, font=\small] at (0,-1.15) {$g = 2$ ($\Sigma_2$)};
+    \end{scope}
+
+    % --- g = 3: Tritoro ---
+    \begin{scope}[shift={(12.8,0)}]
+        \path[fill=fondoazul, draw=azuloscuro, thick]
+            (-2.65,0) .. controls (-2.65,0.86) and (-1.65,0.88) .. (-1.15,0.66)
+            .. controls (-0.95,0.57) and (-0.75,0.57) .. (-0.55,0.66)
+            .. controls (-0.25,0.80) and (0.25,0.80) .. (0.55,0.66)
+            .. controls (0.75,0.57) and (0.95,0.57) .. (1.15,0.66)
+            .. controls (1.65,0.88) and (2.65,0.86) .. (2.65,0)
+            .. controls (2.65,-0.86) and (1.65,-0.88) .. (1.15,-0.66)
+            .. controls (0.95,-0.57) and (0.75,-0.57) .. (0.55,-0.66)
+            .. controls (0.25,-0.80) and (-0.25,-0.80) .. (-0.55,-0.66)
+            .. controls (-0.75,-0.57) and (-0.95,-0.57) .. (-1.15,-0.66)
+            .. controls (-1.65,-0.88) and (-2.65,-0.86) .. (-2.65,0);
+        % Tres agujeros
+        \foreach \cx in {-1.65, 0.0, 1.65} {
+            \fill[white] (\cx-0.38,0.02) .. controls (\cx-0.17,-0.17) and (\cx+0.17,-0.17) .. (\cx+0.38,0.02)
+                         .. controls (\cx+0.17,0.16) and (\cx-0.17,0.16) .. cycle;
+            \draw[azuloscuro, thick] (\cx-0.46,0.08) .. controls (\cx-0.19,-0.20) and (\cx+0.19,-0.20) .. (\cx+0.46,0.08);
+            \draw[azuloscuro, thick] (\cx-0.35,-0.02) .. controls (\cx-0.15,0.16) and (\cx+0.15,0.16) .. (\cx+0.35,-0.02);
+        }
+        \node[below, font=\small] at (0,-1.15) {$g = 3$ ($\Sigma_3$)};
+    \end{scope}
+\end{tikzpicture}
+\caption{Superficies compactas, conexas y orientables de género $g = 0, 1, 2, 3$.}
+\label{fig:superficies-genero}
+\end{figure}
+
+En virtud de las Proposiciones~\ref{prop:compacidad}, \ref{prop:variedad-compleja}, \ref{prop:orientabilidad} y la Observación~\ref{obs:conexion}, toda curva plana compleja suave $C \subseteq \PP^2_{\C}$ tiene un género topológico bien definido $g(C) \in \Z_{\ge 0}$. Nuestro objetivo principal en el resto del capítulo será calcular $g(C)$ en función del grado $d = \deg(C)$.
+
+%======================================================================
+\section{Descomposiciones celulares y característica de Euler}
+\label{sec:euler}
+%======================================================================
+
+Para determinar el género de una superficie de manera combinatoria introducimos las descomposiciones celulares y su invariante fundamental, la característica de Euler.
+
+\begin{definicion}[Descomposición celular de una superficie]
+\label{def:descomposicion-celular}
+Una \textbf{descomposición celular} de una superficie compacta $X$ es una partición de $X$ en una unión finita y disjunta de subespacios llamados \emph{celdas} de dimensiones $0$, $1$ y $2$:
+\begin{itemize}[leftmargin=2em]
+    \item $\sigma_0$ \textbf{vértices} ($0$-celdas): puntos aislados de $X$;
+    \item $\sigma_1$ \textbf{aristas} ($1$-celdas): subespacios homeomorfos al intervalo abierto $(0,1)$, cuya frontera en $X$ consiste en uno o dos vértices (extremos de la arista);
+    \item $\sigma_2$ \textbf{caras} ($2$-celdas): subespacios homeomorfos al disco abierto $D^2 = \{z \in \C : |z| < 1\}$, cuya frontera en $X$ está contenida en la unión de vértices y aristas (el $1$-esqueleto).
+\end{itemize}
+(Se entiende además que el cierre de cada $1$-celda es imagen continua de $[0,1]$ y el de cada $2$-celda es imagen continua de $\overline{D^2}$, inyectiva en el interior.)
+\end{definicion}
+
+\begin{ejemplo}[Descomposiciones celulares de la esfera $S^2$]
+\label{ej:esfera-celdas}
+La esfera $S^2$ admite múltiples descomposiciones celulares:
+\begin{enumerate}[label=\textup{(\alph*)}, leftmargin=2em]
+    \item \emph{Un vértice en el ecuador:} colocamos $1$ vértice $v$ sobre el ecuador; el resto del ecuador es $1$ arista (un lazo con ambos extremos en $v$), y el complemento del ecuador consiste en $2$ discos abiertos (hemisferios norte y sur). Así $(\sigma_0, \sigma_1, \sigma_2) = (1, 1, 2)$ y $\sigma_0 - \sigma_1 + \sigma_2 = 1 - 1 + 2 = 2$.
+    \item \emph{Polos y cuatro meridianos:} colocamos $2$ vértices (polos norte y sur) unidos por $4$ meridianos ($4$ aristas), que dividen la esfera en $4$ husos esféricos ($4$ caras). Así $(\sigma_0, \sigma_1, \sigma_2) = (2, 4, 4)$ y $\sigma_0 - \sigma_1 + \sigma_2 = 2 - 4 + 4 = 2$.
+    \item \emph{Poliedros regulares:} proyectando radialmente desde el centro un tetraedro sobre $S^2$ se obtiene $(\sigma_0, \sigma_1, \sigma_2) = (4, 6, 4)$ ($\sigma_0 - \sigma_1 + \sigma_2 = 2$); para el cubo se obtiene $(8, 12, 6)$ ($8 - 12 + 6 = 2$).
+\end{enumerate}
+\end{ejemplo}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=0.95, line cap=round, line join=round]
+    % --- Izquierda: (1, 1, 2) ---
+    \begin{scope}[shift={(0,0)}]
+        \fill[fondoazul] (0,0) circle (1.25);
+        \draw[azuloscuro, thick] (0,0) circle (1.25);
+        \draw[azulborde, thick, densely dashed] (-1.25,0) arc (180:0:1.25 and 0.36);
+        \draw[azuloscuro, very thick] (-1.25,0) arc (180:360:1.25 and 0.36);
+        \fill[azuloscuro] (0.55,-0.32) circle (2.6pt);
+        \node[below right, font=\footnotesize, azuloscuro] at (0.55,-0.32) {$v$};
+        \node[font=\footnotesize, azuloscuro] at (0,0.68) {cara $1$};
+        \node[font=\footnotesize, azuloscuro] at (0,-0.78) {cara $2$};
+        \node[below, font=\small] at (0,-1.5) {$(\sigma_0, \sigma_1, \sigma_2) = (1, 1, 2)$};
+    \end{scope}
+
+    % --- Derecha: (2, 4, 4) ---
+    \begin{scope}[shift={(5.8,0)}]
+        \fill[fondoazul] (0,0) circle (1.25);
+        \draw[azuloscuro, thick] (0,0) circle (1.25);
+        % Meridianos
+        \draw[azuloscuro, very thick] (0,1.25) .. controls (-0.65,0.6) and (-0.65,-0.6) .. (0,-1.25);
+        \draw[azuloscuro, very thick] (0,1.25) .. controls (0.65,0.6) and (0.65,-0.6) .. (0,-1.25);
+        \draw[azulborde, thick, densely dashed] (0,1.25) .. controls (-1.15,0.5) and (-1.15,-0.5) .. (0,-1.25);
+        \draw[azulborde, thick, densely dashed] (0,1.25) .. controls (1.15,0.5) and (1.15,-0.5) .. (0,-1.25);
+        % Polos
+        \fill[azuloscuro] (0,1.25) circle (2.6pt);
+        \fill[azuloscuro] (0,-1.25) circle (2.6pt);
+        \node[above, font=\footnotesize, azuloscuro] at (0,1.28) {$N$};
+        \node[below, font=\footnotesize, azuloscuro] at (0,-1.28) {$S$};
+        \node[below, font=\small] at (0,-1.65) {$(\sigma_0, \sigma_1, \sigma_2) = (2, 4, 4)$};
+    \end{scope}
+\end{tikzpicture}
+\caption{Dos descomposiciones celulares de la esfera $S^2$ (Ejemplo~\ref{ej:esfera-celdas}). En ambas se obtiene $\sigma_0 - \sigma_1 + \sigma_2 = 2$.}
+\label{fig:esfera-descomposiciones}
+\end{figure}
+
+El hecho notable es que la suma alternada $\sigma_0 - \sigma_1 + \sigma_2$ no depende de la descomposición elegida.
+
+\begin{proposicion}[Invariancia de la característica de Euler]
+\label{prop:invariancia-euler}
+Sea $X$ una superficie compacta y conexa. Dada cualquier descomposición celular de $X$ con $\sigma_0$ vértices, $\sigma_1$ aristas y $\sigma_2$ caras, el entero
+\[
+    \chi(X) := \sigma_0 - \sigma_1 + \sigma_2
+\]
+depende únicamente de $X$ (y es invariante por homeomorfismos). Este número se denomina la \textbf{característica de Euler} de $X$.
+\end{proposicion}
+
+\begin{proof}[Idea de la demostración]
+Decimos que una descomposición celular $\mathcal{D}'$ es un \emph{refinamiento} de $\mathcal{D}$ si toda celda de $\mathcal{D}$ es unión de celdas de $\mathcal{D}'$. Comprobamos en primer lugar que $\chi = \sigma_0 - \sigma_1 + \sigma_2$ permanece invariante bajo las operaciones elementales de refinamiento (véase la Figura~\ref{fig:refinamiento}):
+\begin{enumerate}[label=\arabic*., leftmargin=2em]
+    \item \emph{Añadir un vértice en el interior de una arista:} la arista original queda dividida en dos aristas, mientras las caras no cambian. Por tanto $\Delta\sigma_0 = +1$, $\Delta\sigma_1 = +1$, $\Delta\sigma_2 = 0$, y así
+    \[
+        \Delta\chi = (+1) - (+1) + 0 = 0.
+    \]
+    \item \emph{Añadir una arista que divida una cara en dos:} trazando una nueva arista dentro de una $2$-celda cuyos extremos sean dos vértices de su frontera, la cara se escinde en dos discos abiertos sin alterar el número de vértices. Luego $\Delta\sigma_0 = 0$, $\Delta\sigma_1 = +1$, $\Delta\sigma_2 = +1$, y así
+    \[
+        \Delta\chi = 0 - (+1) + (+1) = 0.
+    \]
+    \item \emph{Añadir un vértice interior unido por una arista a la frontera de una cara:} se añaden $1$ vértice y $1$ arista sin dividir la cara, de nuevo $\Delta\sigma_0 = +1$, $\Delta\sigma_1 = +1$, $\Delta\sigma_2 = 0$ y $\Delta\chi = 0$.
+\end{enumerate}
+Por inducción, cualquier refinamiento finito obtenido mediante una sucesión de estas operaciones conserva $\chi$.
+
+Dadas ahora dos descomposiciones celulares cualesquiera $\mathcal{D}_1$ y $\mathcal{D}_2$ de $X$ (que, tras una pequeña deformación topológica si fuera necesario, tienen aristas que se intersecan transversalmente en un número finito de puntos), se construye un \emph{refinamiento común} $\mathcal{D}$ superponiendo los $1$-esqueletos de $\mathcal{D}_1$ y $\mathcal{D}_2$ y tomando como vértices la unión de los vértices de ambas junto con todos los puntos de intersección de sus aristas. Como $\mathcal{D}$ refina tanto a $\mathcal{D}_1$ como a $\mathcal{D}_2$, se concluye que
+\[
+    \chi(\mathcal{D}_1) = \chi(\mathcal{D}) = \chi(\mathcal{D}_2). \qedhere
+\]
+\end{proof}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=0.95, line cap=round, line join=round]
+    % --- Movimiento 1: subdividir una arista ---
+    \begin{scope}[shift={(0,0)}]
+        \draw[azuloscuro, thick] (0,0) -- (2.1,0);
+        \fill[azuloscuro] (0,0) circle (2.4pt) (2.1,0) circle (2.4pt);
+
+        \draw[-{Stealth[length=6pt]}, azulborde, thick] (2.5,0) -- (3.3,0);
+
+        \draw[azuloscuro, thick] (3.7,0) -- (5.8,0);
+        \fill[azuloscuro] (3.7,0) circle (2.4pt) (5.8,0) circle (2.4pt);
+        \fill[red!75!black] (4.75,0) circle (2.8pt);
+        \node[above, font=\footnotesize, red!75!black] at (4.75,0.12) {nuevo vértice};
+        \node[below, font=\small] at (2.9,-0.65) {$\Delta\sigma_0 = +1,\ \Delta\sigma_1 = +1,\ \Delta\sigma_2 = 0$};
+    \end{scope}
+
+    % --- Movimiento 2: dividir una cara ---
+    \begin{scope}[shift={(7.5,0)}]
+        \fill[fondoazul] (0,-0.65) -- (1.8,-0.65) -- (2.0,0.65) -- (0.2,0.65) -- cycle;
+        \draw[azuloscuro, thick] (0,-0.65) -- (1.8,-0.65) -- (2.0,0.65) -- (0.2,0.65) -- cycle;
+        \foreach \p in {(0,-0.65),(1.8,-0.65),(2.0,0.65),(0.2,0.65)} \fill[azuloscuro] \p circle (2.2pt);
+
+        \draw[-{Stealth[length=6pt]}, azulborde, thick] (2.4,0) -- (3.2,0);
+
+        \fill[fondoazul] (3.6,-0.65) -- (5.4,-0.65) -- (5.6,0.65) -- (3.8,0.65) -- cycle;
+        \draw[azuloscuro, thick] (3.6,-0.65) -- (5.4,-0.65) -- (5.6,0.65) -- (3.8,0.65) -- cycle;
+        \draw[red!75!black, very thick] (3.6,-0.65) -- (5.6,0.65);
+        \foreach \p in {(3.6,-0.65),(5.4,-0.65),(5.6,0.65),(3.8,0.65)} \fill[azuloscuro] \p circle (2.2pt);
+        \node[above, font=\footnotesize, red!75!black] at (4.6,0.72) {nueva arista};
+        \node[below, font=\small] at (2.8,-1.05) {$\Delta\sigma_0 = 0,\ \Delta\sigma_1 = +1,\ \Delta\sigma_2 = +1$};
+    \end{scope}
+\end{tikzpicture}
+\caption{Refinamientos elementales de una descomposición celular: en ambos casos $\Delta\chi = 0$.}
+\label{fig:refinamiento}
+\end{figure}
+
+\begin{ejemplo}[Característica de Euler de $\Sigma_g$]
+\label{ej:euler-sigma-g}
+Calculamos $\chi(\Sigma_g) = 2 - 2g$ para toda superficie compacta, conexa y orientable $\Sigma_g$ mediante dos descomposiciones celulares distintas (véase la Figura~\ref{fig:euler-sigma-g}):
+
+\begin{enumerate}[label=\textbf{Método \arabic*:}, leftmargin=5.4em]
+    \item \emph{Cortes ecuatorial y meridianos ($\sigma_0 = 2g+2$, $\sigma_1 = 4g+4$, $\sigma_2 = 4$).}
+    Disponemos $\Sigma_g$ de forma simétrica respecto a un plano horizontal, con $g$ agujeros alineados $H_1, \dots, H_g$. La intersección con el plano horizontal produce el contorno exterior $E$ y los $g$ contornos interiores de los agujeros $H_1, \dots, H_g$, dividiendo $\Sigma_g$ en dos mitades (superior e inferior). A continuación trazamos $g + 1$ meridianos verticales: uno a la izquierda de $H_1$, uno entre cada par de agujeros consecutivos $H_i$ y $H_{i+1}$, y uno a la derecha de $H_g$. Contamos las celdas resultantes:
+    \begin{itemize}[leftmargin=1.5em]
+        \item \emph{Vértices:} cada uno de los $g+1$ meridianos corta al plano horizontal en $2$ puntos, dando $\sigma_0 = 2g + 2$.
+        \item \emph{Aristas:} cada meridiano queda dividido por sus $2$ vértices en $2$ aristas (arco superior e inferior), aportando $2(g+1)$ aristas; el contorno exterior $E$ tiene $2$ vértices (extremos izquierdo y derecho), aportando $2$ aristas; y cada agujero $H_i$ ($1 \le i \le g$) tiene $2$ vértices, aportando $2$ aristas. En total,
+        \[
+            \sigma_1 = 2(g+1) + 2 + 2g = 4g + 4.
+        \]
+        \item \emph{Caras:} los $g+1$ arcos superiores dividen la mitad superior en exactamente $2$ discos abiertos (franja frontal superior y franja trasera superior), y análogamente la mitad inferior se divide en $2$ discos abiertos. Luego $\sigma_2 = 4$.
+    \end{itemize}
+    (Nótese que para $g = 0$ esta construcción recupera exactamente la descomposición $(2, 4, 4)$ de la esfera $S^2$ del Ejemplo~\ref{ej:esfera-celdas}.) Por tanto,
+    \[
+        \chi(\Sigma_g) = (2g + 2) - (4g + 4) + 4 = 2 - 2g.
+    \]
+
+    \item \emph{Polígono fundamental de $4g$ lados ($\sigma_0 = 1$, $\sigma_1 = 2g$, $\sigma_2 = 1$, para $g \ge 1$).}
+    Es un hecho clásico que $\Sigma_g$ se obtiene a partir de un polígono convexo de $4g$ lados identificando sus aristas por pares según la palabra de frontera
+    \[
+        a_1 b_1 a_1^{-1} b_1^{-1}\, a_2 b_2 a_2^{-1} b_2^{-1} \cdots a_g b_g a_g^{-1} b_g^{-1}.
+    \]
+    Al efectuar las identificaciones, se verifica que todos los $4g$ vértices del polígono colapsan en un único vértice ($\sigma_0 = 1$), los $4g$ lados se emparejan en $\sigma_1 = 2g$ aristas cerradas (lazos), y el interior del polígono constituye una única $2$-celda ($\sigma_2 = 1$). De nuevo resulta
+    \[
+        \chi(\Sigma_g) = 1 - 2g + 1 = 2 - 2g.
+    \]
+\end{enumerate}
+\end{ejemplo}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=0.92, line cap=round, line join=round,
+    midarrow/.style={postaction={decorate}, decoration={markings, mark=at position 0.54 with {\arrow{Stealth[length=4.5pt]}}}},
+    midarrowrev/.style={postaction={decorate}, decoration={markings, mark=at position 0.54 with {\arrowreversed{Stealth[length=4.5pt]}}}}
+]
+    % --- Izquierda: Método 1 en Sigma_2 (6, 12, 4) ---
+    \begin{scope}[shift={(0,0)}]
+        % Contorno exterior E
+        \path[fill=fondoazul, draw=azuloscuro, very thick]
+            (-2.6,0) .. controls (-2.6,1.15) and (-1.1,1.2) .. (-0.45,0.88)
+            .. controls (-0.15,0.72) and (0.15,0.72) .. (0.45,0.88)
+            .. controls (1.1,1.2) and (2.6,1.15) .. (2.6,0)
+            .. controls (2.6,-1.15) and (1.1,-1.2) .. (0.45,-0.88)
+            .. controls (0.15,-0.72) and (-0.15,-0.72) .. (-0.45,-0.88)
+            .. controls (-1.1,-1.2) and (-2.6,-1.15) .. (-2.6,0);
+        % Dos agujeros H1 y H2
+        \foreach \cx in {-1.25, 1.25} {
+            \fill[white] (\cx,0) ellipse (0.55 and 0.25);
+            \draw[azuloscuro, very thick] (\cx,0) ellipse (0.55 and 0.25);
+        }
+        % 3 meridianos (arcos superiores sólidos, inferiores punteados)
+        % Izquierdo: de (-2.6,0) a (-1.8,0)
+        \draw[red!75!black, thick] (-2.6,0) to[bend left=45] (-1.8,0);
+        \draw[red!75!black, thick, densely dashed] (-2.6,0) to[bend right=45] (-1.8,0);
+        % Central: de (-0.7,0) a (0.7,0)
+        \draw[red!75!black, thick] (-0.7,0) to[bend left=38] (0.7,0);
+        \draw[red!75!black, thick, densely dashed] (-0.7,0) to[bend right=38] (0.7,0);
+        % Derecho: de (1.8,0) a (2.6,0)
+        \draw[red!75!black, thick] (1.8,0) to[bend left=45] (2.6,0);
+        \draw[red!75!black, thick, densely dashed] (1.8,0) to[bend right=45] (2.6,0);
+
+        % 6 vértices
+        \foreach \vx in {-2.6, -1.8, -0.7, 0.7, 1.8, 2.6} {
+            \fill[azuloscuro] (\vx,0) circle (2.6pt);
+        }
+
+        \node[below, font=\small] at (0,-1.55) {Método 1 en $\Sigma_2$: $(\sigma_0, \sigma_1, \sigma_2) = (6, 12, 4)$};
+    \end{scope}
+
+    % --- Derecha: Método 2 (octógono fundamental para g = 2) ---
+    \begin{scope}[shift={(6.8,0)}]
+        \def\R{1.45}
+        \foreach \k in {0,...,7} {
+            \coordinate (P\k) at ({90 + 22.5 - 45*\k}:\R);
+        }
+        \fill[fondoazul] (P0) -- (P1) -- (P2) -- (P3) -- (P4) -- (P5) -- (P6) -- (P7) -- cycle;
+
+        % Lados con orientaciones: a1, b1, a1^-1, b1^-1, a2, b2, a2^-1, b2^-1
+        \draw[azuloscuro, thick, midarrow]    (P0) -- (P1) node[midway, above right=-1pt, font=\footnotesize] {$a_1$};
+        \draw[azulborde,  thick, midarrow]    (P1) -- (P2) node[midway, right=1pt, font=\footnotesize] {$b_1$};
+        \draw[azuloscuro, thick, midarrowrev] (P2) -- (P3) node[midway, below right=-1pt, font=\footnotesize] {$a_1^{-1}$};
+        \draw[azulborde,  thick, midarrowrev] (P3) -- (P4) node[midway, below=1pt, font=\footnotesize] {$b_1^{-1}$};
+        \draw[red!75!black, thick, midarrow]    (P4) -- (P5) node[midway, below left=-1pt, font=\footnotesize] {$a_2$};
+        \draw[orange!80!black, thick, midarrow] (P5) -- (P6) node[midway, left=1pt, font=\footnotesize] {$b_2$};
+        \draw[red!75!black, thick, midarrowrev] (P6) -- (P7) node[midway, above left=-1pt, font=\footnotesize] {$a_2^{-1}$};
+        \draw[orange!80!black, thick, midarrowrev] (P7) -- (P0) node[midway, above=1pt, font=\footnotesize] {$b_2^{-1}$};
+
+        \foreach \k in {0,...,7} \fill[azuloscuro] (P\k) circle (2.2pt);
+
+        \node[below, font=\small] at (0,-1.85) {Método 2 en $\Sigma_2$: $(\sigma_0, \sigma_1, \sigma_2) = (1, 4, 1)$};
+    \end{scope}
+\end{tikzpicture}
+\caption{Cálculo de $\chi(\Sigma_2) = 2 - 2(2) = -2$ mediante las dos descomposiciones del Ejemplo~\ref{ej:euler-sigma-g}.}
+\label{fig:euler-sigma-g}
+\end{figure}
+
+De la fórmula $\chi(\Sigma_g) = 2 - 2g$ se despeja inmediatamente el género a partir de la característica de Euler:
+\[
+    g(\Sigma_g) = 1 - \frac{\chi(\Sigma_g)}{2}.
+\]
+
+%======================================================================
+\section{La fórmula grado--género para curvas planas suaves}
+\label{sec:grado-genero}
+%======================================================================
+
+Reunimos ahora el teorema de Bézout y la maquinaria topológica desarrollada en las secciones anteriores para demostrar la fórmula que liga el invariante algebraico más elemental de una curva plana suave (su grado) con su único invariante topológico (su género).
+
+\begin{teorema}[Fórmula grado--género]
+\label{teo:grado-genero}
+Sea $C = V(f) \subseteq \PP^2_{\C}$ una curva plana compleja suave de grado $d \ge 1$. Entonces el género topológico de $C$ viene dado por
+\[
+    g(C) = \binom{d-1}{2} = \frac{(d-1)(d-2)}{2}.
+\]
+\end{teorema}
+
+\begin{proof}
+Para $d = 1$, $C$ es una recta proyectiva, luego $C \cong \PP^1_{\C} \cong S^2$ y $g(C) = 0 = \binom{0}{2}$. Supongamos en lo que sigue $d \ge 2$ (aunque el razonamiento que sigue también cubre formalmente el caso $d = 1$ con $0$ puntos de ramificación). Dividimos la demostración en cuatro pasos.
+
+\medskip
+\noindent\textbf{Paso 1: Proyección genérica desde un punto exterior.}
+Elegimos un punto $q \in \PP^2_{\C}$ en \emph{posición general} respecto a $C$, es decir, que cumpla simultáneamente:
+\begin{enumerate}[label=\textup{(\roman*)}, leftmargin=2.2em]
+    \item $q \notin C$;
+    \item $q$ no pertenece a ninguna \emph{recta tangente de inflexión} de $C$ (rectas $L$ tales que $\mu_p(C, L) \ge 3$ en algún punto $p \in C$);
+    \item $q$ no pertenece a ninguna \emph{recta bitangente} de $C$ (rectas $L$ tangentes a $C$ en dos o más puntos distintos).
+\end{enumerate}
+Tal punto $q$ existe porque la condición (i) excluye una curva, mientras que (ii) y (iii) excluyen una colección finita de rectas en $\PP^2_{\C}$ (para $d \ge 3$, los puntos de inflexión son los puntos de intersección de $C$ con su curva Hessiana, que son finitos; las bitangentes corresponden a puntos singulares de la curva dual $C^\vee$, igualmente en número finito; para $d = 2$ no existen ni inflexiones ni bitangentes).
+
+Mediante un cambio proyectivo de coordenadas en $\PP^2_{\C}$ (que es un biholomorfismo y, por tanto, conserva tanto el grado como el género de $C$), podemos suponer que $q = [0:1:0]$. Definimos la proyección desde $q$:
+\[
+    \pi : C \longrightarrow \PP^1_{\C}, \qquad [x:y:z] \longmapsto [x:z].
+\]
+Como $q = [0:1:0] \notin C$, ningún punto de $C$ satisface $x = z = 0$, luego $\pi$ está bien definida en todo $C$ y es una aplicación holomorfa (y sobreyectiva).
+
+\medskip
+\noindent\textbf{Paso 2: Análisis local de las fibras y puntos de ramificación.}
+Fijado un punto $b = [x_0 : z_0] \in \PP^1_{\C}$, la fibra $\pi^{-1}(b)$ es la intersección de $C$ con la recta $L_b = V(z_0 x - x_0 z)$ que pasa por $q = [0:1:0]$ y $[x_0 : 0 : z_0]$. En términos algebraicos, los puntos $[x_0 : y : z_0] \in \pi^{-1}(b)$ corresponden exactamente a las raíces $y \in \C$ del polinomio univariado
+\[
+    P_b(y) := f(x_0, y, z_0).
+\]
+Puesto que $[0:1:0] \notin C$, tenemos $f(0, 1, 0) \neq 0$, lo que significa que el coeficiente de $y^d$ en $f(x,y,z)$ es no nulo. En consecuencia, $\deg P_b(y) = d$ para todo $b \in \PP^1_{\C}$.
+\begin{itemize}[leftmargin=2em]
+    \item Si $P_b(y)$ tiene $d$ raíces simples, entonces $|\pi^{-1}(b)| = d$. Además, en cada $p = [x_0 : y_0 : z_0] \in \pi^{-1}(b)$ se tiene $f_y(p) = P_b'(y_0) \neq 0$; en la carta afín $z = 1$ (o $x = 1$ si $z_0 = 0$), el teorema de la función implícita complejo implica que $\pi$ es un biholomorfismo local alrededor de $p$.
+    \item Si $P_b(y)$ tiene una raíz múltiple $y_0$, entonces $p = [x_0 : y_0 : z_0]$ satisface $f(p) = 0$ y $f_y(p) = 0$ (geométricamente, la recta $L_b$ es tangente a $C$ en $p$). Decimos que $p$ es un \textbf{punto de ramificación} de $\pi$ y que $b = \pi(p)$ es un \textbf{valor de ramificación}.
+\end{itemize}
+Las hipótesis de genericidad sobre $q$ tienen dos consecuencias inmediatas:
+\begin{enumerate}[label=\textup{(\alph*)}, leftmargin=2em]
+    \item Como $L_b$ no es tangente de inflexión, $\mu_p(C, L_b) = 2$, es decir, $y_0$ es raíz \emph{doble} (y no de multiplicidad $\ge 3$) de $P_b(y)$. Esto equivale a $f_{yy}(p) = P_b''(y_0) \neq 0$, lo que se conoce como \emph{ramificación simple}.
+    \item Como $L_b$ no es bitangente, $P_b(y)$ tiene a lo sumo una raíz múltiple. Por tanto, distintos puntos de ramificación tienen valores de ramificación distintos, y sobre cada valor de ramificación $b$ la fibra $\pi^{-1}(b)$ consta de exactamente $d - 1$ puntos (uno de ramificación y $d - 2$ puntos regulares).
+\end{enumerate}
+Localmente alrededor de un punto de ramificación $p$ (trabajando en una carta afín con $p = (0,0)$, donde $f(0,0) = f_y(0,0) = 0$, $f_x(0,0) \neq 0$ y $f_{yy}(0,0) \neq 0$), el desarrollo de Taylor de $f(x,y) = 0$ es $f_x(0,0)\,x + \tfrac{1}{2}f_{yy}(0,0)\,y^2 + \dots = 0$, luego $x = c\,y^2 + O(y^3)$ con $c \neq 0$. En coordenadas holomorfas locales adecuadas $w$ cerca de $p$ y $t$ cerca de $b$, la proyección adopta la forma $t = w^2$: un revestimiento ramificado de $2$ hojas (véase la Figura~\ref{fig:ramificacion}).
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=0.95, line cap=round, line join=round]
+    % Superficie superior C (dos hojas que se unen en p)
+    \fill[fondoazul, opacity=0.85]
+        (-2.2,2.5) .. controls (-0.8,2.2) and (-0.2,1.9) .. (0,1.65)
+        .. controls (0.2,1.9) and (0.8,2.2) .. (2.2,2.5)
+        .. controls (1.5,1.8) and (1.5,1.5) .. (2.2,0.8)
+        .. controls (0.8,1.1) and (0.2,1.4) .. (0,1.65)
+        .. controls (-0.2,1.4) and (-0.8,1.1) .. (-2.2,0.8)
+        .. controls (-1.5,1.5) and (-1.5,1.8) .. cycle;
+
+    \draw[azuloscuro, thick]
+        (-2.2,2.5) .. controls (-0.8,2.2) and (-0.2,1.9) .. (0,1.65)
+        .. controls (0.2,1.9) and (0.8,2.2) .. (2.2,2.5);
+    \draw[azuloscuro, thick]
+        (-2.2,0.8) .. controls (-0.8,1.1) and (-0.2,1.4) .. (0,1.65)
+        .. controls (0.2,1.4) and (0.8,1.1) .. (2.2,0.8);
+    \draw[azulborde, thick] (-2.2,2.5) .. controls (-1.75,1.65) .. (-2.2,0.8);
+    \draw[azulborde, thick] (2.2,2.5) .. controls (1.75,1.65) .. (2.2,0.8);
+
+    % Punto de ramificación p
+    \fill[red!75!black] (0,1.65) circle (2.8pt);
+    \node[above, font=\small, red!75!black] at (0,1.78) {$p$ (ramificación)};
+
+    % Dos preimágenes de un punto regular b'
+    \fill[azuloscuro] (1.35,2.24) circle (2.2pt);
+    \fill[azuloscuro] (1.35,1.06) circle (2.2pt);
+    \draw[azulborde, densely dashed] (1.35,2.24) -- (1.35,-0.55);
+
+    % Proyección de p a b
+    \draw[red!75!black, densely dashed] (0,1.65) -- (0,-0.55);
+
+    % Base P^1_C
+    \fill[fondogris] (0,-0.55) ellipse (2.4 and 0.42);
+    \draw[azuloscuro, thick] (0,-0.55) ellipse (2.4 and 0.42);
+    \fill[red!75!black] (0,-0.55) circle (2.6pt);
+    \node[below, font=\small, red!75!black] at (0,-0.65) {$b = \pi(p)$};
+    \fill[azuloscuro] (1.35,-0.55) circle (2.2pt);
+    \node[below, font=\small, azuloscuro] at (1.35,-0.65) {$b'$};
+
+    % Flecha de proyección pi
+    \draw[-{Stealth[length=6pt]}, azuloscuro, thick] (-2.9,1.75) -- (-2.9,-0.25)
+        node[midway, left, font=\small] {$\pi$};
+    \node[right, font=\small, azuloscuro] at (2.45,1.65) {$C$ (localmente $w \mapsto w^2$)};
+    \node[right, font=\small, azuloscuro] at (2.45,-0.55) {$\PP^1_{\C}$};
+\end{tikzpicture}
+\caption{Comportamiento local de la proyección $\pi : C \to \PP^1_{\C}$ cerca de un punto de ramificación simple $p$: dos hojas de $C$ confluyen en $p$ sobre $b = \pi(p)$, mientras que un punto regular cercano $b'$ tiene dos preimágenes distintas en esas hojas.}
+\label{fig:ramificacion}
+\end{figure}
+
+\medskip
+\noindent\textbf{Paso 3: Conteo de los puntos de ramificación mediante el teorema de Bézout.}
+Los puntos de ramificación de $\pi$ son exactamente los puntos de la intersección $C \cap V(f_y)$.
+\begin{itemize}[leftmargin=2em]
+    \item Como el coeficiente de $y^d$ en $f$ es no nulo y $d \ge 2$, el polinomio $f_y$ es homogéneo de grado $d - 1 \ge 1$ y no es idénticamente nulo.
+    \item Al ser $C = V(f)$ suave, es irreducible. Como $\deg(f_y) = d - 1 < d = \deg(f)$, la curva $C$ y la curva $V(f_y)$ no tienen componentes comunes.
+    \item Afirmamos que en todo punto de ramificación $p \in C \cap V(f_y)$ la intersección es transversal, es decir, $\mu_p(f, f_y) = 1$. En efecto, sea $p = [x_0 : y_0 : z_0]$. Como $q = [0:1:0] \notin C$, al menos una de las coordenadas $x_0, z_0$ es no nula; sin pérdida de generalidad supongamos $z_0 = 1$ (si $z_0 = 0$, entonces $x_0 \neq 0$ y el mismo argumento se aplica en la carta afín $x = 1$). Por la identidad de Euler para polinomios homogéneos,
+    \[
+        x_0 f_x(p) + y_0 f_y(p) + f_z(p) = d\, f(p) = 0.
+    \]
+    Como $f_y(p) = 0$, si además fuese $f_x(p) = 0$, se deduciría $f_z(p) = 0$, contradiciendo la suavidad de $C$ en $p$. Por tanto $f_x(p) \neq 0$. En la carta afín $z = 1$, la recta tangente a $C = V(f)$ en $p = (x_0, y_0)$ es
+    \[
+        f_x(p)(x - x_0) + \underbrace{f_y(p)}_{=0}(y - y_0) = 0 \iff x - x_0 = 0,
+    \]
+    mientras que la recta tangente a $V(f_y)$ en $p = (x_0, y_0)$ viene dada por
+    \[
+        f_{xy}(p)(x - x_0) + f_{yy}(p)(y - y_0) = 0.
+    \]
+    Puesto que $f_{yy}(p) \neq 0$ (por ser la ramificación simple), $V(f_y)$ es suave en $p$ y su recta tangente no es la recta vertical $x - x_0 = 0$. Luego las dos rectas tangentes en $p$ son distintas, lo que implica $\mu_p(f, f_y) = 1$.
+\end{itemize}
+Aplicando el \textbf{teorema de Bézout} a $C = V(f)$ y $V(f_y)$, el número total $R$ de puntos de ramificación (y, por el Paso~2, también el número de valores de ramificación distintos en $\PP^1_{\C}$) es exactamente
+\[
+    R = \sum_{p \in C \cap V(f_y)} \mu_p(f, f_y) = \deg(f)\cdot \deg(f_y) = d(d - 1).
+\]
+
+\medskip
+\noindent\textbf{Paso 4: Levantamiento de una descomposición celular y cálculo del género.}
+La recta proyectiva compleja $\PP^1_{\C}$ es homeomorfa a la esfera $S^2$ (la esfera de Riemann), luego $\chi(\PP^1_{\C}) = 2$. Sean $b_1, \dots, b_R \in \PP^1_{\C}$ los $R = d(d-1)$ valores de ramificación de $\pi$, y sea $U := \PP^1_{\C} \setminus \{b_1, \dots, b_R\}$.
+
+Elegimos una descomposición celular $\mathcal{D}$ de $\PP^1_{\C}$ con $\sigma_0$ vértices, $\sigma_1$ aristas y $\sigma_2$ caras de manera que todos los valores de ramificación $b_1, \dots, b_R$ formen parte del conjunto de vértices de $\mathcal{D}$ (siempre es posible añadiendo dichos puntos por refinamiento).
+
+Sobre el abierto $U$, la restricción $\pi : \pi^{-1}(U) \to U$ es un revestimiento no ramificado de $d$ hojas (es un homeomorfismo local propio con fibras de cardinal constante $d$). Como cada $1$-celda $e \subset U$ y cada $2$-celda $F \subset U$ es simplemente conexa (homeomorfa a $(0,1)$ o a $D^2$), todo revestimiento sobre $e$ o sobre $F$ es trivial:
+\begin{itemize}[leftmargin=2em]
+    \item $\pi^{-1}(F)$ es unión disjunta de $d$ copias homeomorfas a $F$, lo que produce $\tilde{\sigma}_2 = d\sigma_2$ caras en $C$;
+    \item $\pi^{-1}(e)$ es unión disjunta de $d$ copias homeomorfas a $e$, lo que produce $\tilde{\sigma}_1 = d\sigma_1$ aristas en $C$;
+    \item para los vértices de $\mathcal{D}$, los $\sigma_0 - R$ vértices regulares tienen $d$ preimágenes cada uno, mientras que los $R$ valores de ramificación tienen $d - 1$ preimágenes cada uno. Por tanto, el número total de vértices de la descomposición levantada $\widetilde{\mathcal{D}}$ en $C$ es
+    \[
+        \tilde{\sigma}_0 = d(\sigma_0 - R) + (d - 1)R = d\sigma_0 - R = d\sigma_0 - d(d - 1).
+    \]
+\end{itemize}
+Calculamos así la característica de Euler de $C$:
+\begin{align*}
+    \chi(C)
+    &= \tilde{\sigma}_0 - \tilde{\sigma}_1 + \tilde{\sigma}_2 \\
+    &= d\sigma_0 - d(d - 1) - d\sigma_1 + d\sigma_2 \\
+    &= d(\sigma_0 - \sigma_1 + \sigma_2) - d(d - 1) \\
+    &= d\,\chi(\PP^1_{\C}) - d(d - 1) = 2d - d(d - 1) = 3d - d^2.
+\end{align*}
+Finalmente, como $C$ es una superficie compacta, conexa y orientable de género $g(C)$, el Ejemplo~\ref{ej:euler-sigma-g} nos da $\chi(C) = 2 - 2g(C)$, de donde
+\[
+    g(C) = 1 - \frac{\chi(C)}{2} = 1 - \frac{3d - d^2}{2} = \frac{d^2 - 3d + 2}{2} = \frac{(d-1)(d-2)}{2} = \binom{d-1}{2}. \qedhere
+\]
+\end{proof}
+
+\begin{observacion}[Relación con la fórmula de Riemann--Hurwitz]
+\label{obs:riemann-hurwitz}
+El método del Paso~4 se generaliza de inmediato a cualquier aplicación holomorfa no constante $\pi : C \to Y$ de grado $d$ entre dos superficies de Riemann compactas. En cada punto $p \in C$, en coordenadas locales holomorfas adecuadas, $\pi$ adopta la forma $w \mapsto w^{e_p}$ para un entero único $e_p \ge 1$ llamado el \emph{índice de ramificación} de $\pi$ en $p$ (con $e_p = 1$ fuera de un conjunto finito de puntos). Sobre cada valor de ramificación $b \in Y$, la fibra $\pi^{-1}(b)$ satisface $\sum_{p \in \pi^{-1}(b)} e_p = d$, de modo que el número de puntos de $\pi^{-1}(b)$ es $d - \sum_{p \in \pi^{-1}(b)} (e_p - 1)$. Levantando una descomposición celular de $Y$ que incluya los valores de ramificación entre sus vértices se obtiene la célebre \textbf{fórmula de Riemann--Hurwitz}:
+\[
+    \chi(C) = d\,\chi(Y) - \sum_{p \in C} (e_p - 1),
+\]
+o equivalentemente, en términos de los géneros $g(C)$ y $g(Y)$,
+\[
+    2g(C) - 2 = d\bigl(2g(Y) - 2\bigr) + \sum_{p \in C} (e_p - 1).
+\]
+En la demostración del Teorema~\ref{teo:grado-genero} teníamos $Y = \PP^1_{\C}$ ($g(Y) = 0$) y $e_p = 2$ en los $d(d-1)$ puntos de ramificación. Más aún, la fórmula de Riemann--Hurwitz muestra que la hipótesis de genericidad sobre bitangentes e inflexiones solo sirve para simplificar el conteo: para \emph{cualquier} centro de proyección $q \notin C$, en cada punto $p \in C$ se cumple $\mu_p(f, f_y) = e_p - 1$, luego el teorema de Bézout garantiza igualmente $\sum_{p \in C} (e_p - 1) = d(d-1)$.
+\end{observacion}
+
+\begin{table}[ht]
+\centering
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}cccl@{}}
+\toprule
+Grado $d$ & $\chi(C) = 3d - d^2$ & $g(C) = \binom{d-1}{2}$ & Tipo topológico de $C$ \\
+\midrule
+$1$ & $2$   & $0$  & Esfera $S^2$ (recta proyectiva) \\
+$2$ & $2$   & $0$  & Esfera $S^2$ (cónica suave) \\
+$3$ & $0$   & $1$  & Toro $T^2$ (cúbica suave / curva elíptica) \\
+$4$ & $-4$  & $3$  & Superficie de $3$ asas $\Sigma_3$ \\
+$5$ & $-10$ & $6$  & Superficie de $6$ asas $\Sigma_6$ \\
+$6$ & $-18$ & $10$ & Superficie de $10$ asas $\Sigma_{10}$ \\
+\bottomrule
+\end{tabular}
+\caption{Relación grado--género para curvas planas complejas suaves de grados bajos.}
+\label{tab:grado-genero}
+\end{table}
+
+\begin{observacion}[Consecuencias geométricas y enlace con el Capítulo~18]
+La Tabla~\ref{tab:grado-genero} pone de manifiesto varios hechos notables:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Restricción sobre los géneros realizables en $\PP^2_{\C}$:} Los posibles géneros de una curva plana proyectiva suave son únicamente los números triangulares $0, 1, 3, 6, 10, 15, \dots$ En particular, \emph{ninguna superficie de Riemann compacta de género $g = 2$ (ni de género $4, 5, 7, 8, 9, \dots$) puede realizarse como una curva plana suave en $\PP^2_{\C}$}. Dichas superficies sí se realizan como curvas proyectivas suaves en espacios proyectivos de dimensión mayor (por ejemplo en $\PP^3_{\C}$) o como modelos planos con singularidades.
+    \item \textbf{Interpretación topológica de la cota de puntos singulares:} Si $C \subseteq \PP^2_{\C}$ es una curva irreducible de grado $d$ que posee $\delta$ nodos (puntos dobles ordinarios) y ninguna otra singularidad, el proceso de desingularización (normalización) produce una superficie de Riemann compacta $\widetilde{C}$ cuyo género es $g(\widetilde{C}) = \binom{d-1}{2} - \delta$. La condición $g(\widetilde{C}) \ge 0$ explica geométricamente la cota $\delta \le \binom{d-1}{2}$ obtenida algebraicamente en la Proposición~\ref{prop:cota-singulares}: las curvas que alcanzan la igualdad ($\delta = \binom{d-1}{2}$) son precisamente las curvas \emph{racionales} ($g(\widetilde{C}) = 0$).
+    \item \textbf{Curvas cúbicas suaves ($d = 3$, $g = 1$):} Toda cúbica plana compleja suave es topológicamente un toro $T^2 \cong \C / \Lambda$ (cociente del plano complejo por un retículo $\Lambda \subset \C$). Esta estructura de grupo aditivo del toro complejo se refleja algebraicamente en la ley de grupo geométrica (mediante rectas secantes y tangentes) que se estudia en detalle en el Capítulo~18.
+\end{itemize}
+\end{observacion}
+
+\end{document}

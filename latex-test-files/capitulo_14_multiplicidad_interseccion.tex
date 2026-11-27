@@ -1,0 +1,870 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Codificación e idioma ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,provide=*]{babel}
+
+% --- Diseño de página, encabezados y tipografía ---
+\usepackage[margin=2.4cm, headheight=14pt]{geometry}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+
+% --- Matemáticas ---
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+
+% --- Gráficos, colores y cajas ---
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{babel,arrows.meta,calc}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage[colorlinks=true,linkcolor=azuloscuro,citecolor=azuloscuro,urlcolor=azuloscuro]{hyperref}
+
+% --- Paleta de colores ---
+\definecolor{azuloscuro}{RGB}{24,62,122}
+\definecolor{azulborde}{RGB}{66,115,185}
+\definecolor{fondoazul}{RGB}{242,247,255}
+\definecolor{fondogris}{RGB}{248,249,251}
+\definecolor{grisborde}{RGB}{160,170,185}
+
+% --- Encabezados y pies de página ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textsc{Geometría y Topología}}
+\fancyhead[R]{\small\textsc{Cap.\ 14: Multiplicidad de intersección}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% --- Entornos de teoremas ---
+\theoremstyle{plain}
+\newtheorem{teorema}{Teorema}[section]
+\newtheorem{proposicion}[teorema]{Proposición}
+\newtheorem{lema}[teorema]{Lema}
+\newtheorem{corolario}[teorema]{Corolario}
+
+\theoremstyle{definition}
+\newtheorem{definicion}[teorema]{Definición}
+\newtheorem{ejemplo}[teorema]{Ejemplo}
+
+\theoremstyle{remark}
+\newtheorem{observacion}[teorema]{Observación}
+
+% --- Estilos de cajas (conservando numeración y \label de amsthm) ---
+\tcolorboxenvironment{teorema}{
+    enhanced, breakable,
+    colback=fondoazul, colframe=azulborde,
+    boxrule=0.7pt, arc=2pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{proposicion}{
+    enhanced, breakable,
+    colback=fondogris, colframe=azulborde,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=5pt, bottom=5pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{definicion}{
+    enhanced, breakable,
+    colback=white, colframe=azuloscuro,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=4pt, bottom=4pt,
+    before skip=10pt, after skip=10pt
+}
+
+% --- Macros de notación ---
+\newcommand{\K}{\mathbb{K}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\A}{\mathbb{A}}
+\newcommand{\PP}{\mathbb{P}}
+\newcommand{\OO}{\mathcal{O}}
+\newcommand{\mm}{\mathfrak{m}}
+\DeclareMathOperator{\Hess}{Hess}
+\DeclareMathOperator{\ord}{ord}
+\DeclareMathOperator{\car}{char}
+\DeclareMathOperator{\Pic}{Pic}
+\DeclareMathOperator{\GL}{GL}
+\DeclareMathOperator{\PGL}{PGL}
+\DeclareMathOperator{\mult}{mult}
+\DeclareMathOperator{\ev}{ev}
+\DeclareMathOperator{\im}{im}
+\DeclareMathOperator{\adj}{adj}
+
+\title{\vspace{-1cm}\textbf{Capítulo 14: Multiplicidad de intersección}\\[4pt]
+\large Exposición detallada y ampliada}
+\author{Basado en las notas de \emph{Geometría y Topología} (A.\ Laface)\\
+y \emph{Plane Algebraic Curves} (A.\ Gathmann, cap.\ 1 y cap.\ 4)}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+En estas notas desarrollamos de manera rigurosa y autocontenida la teoría de la multiplicidad de intersección de dos curvas algebraicas planas en un punto. Partiendo de la construcción del anillo local $\OO_p = \OO_{\A^2,p}$ y su estructura algebraica, definimos la multiplicidad de intersección $\mu_p(C,D) = \dim_{\K}(\OO_p/\langle f,g\rangle)$ y demostramos sus propiedades fundamentales: invariancia afín y proyectiva, caracterización de la intersección transversal ($\mu_p = 1$) mediante el jacobiano, criterio de finitud vía eliminación, y aditividad mediante sucesiones exactas cortas. A continuación demostramos la desigualdad fundamental $\mu_p(C,D) \ge \mult_p(C)\mult_p(D)$ con caracterización de la igualdad, enunciamos y probamos la unicidad axiomática de Fulton, analizamos el esquema de reducción algorítmica junto con sus condiciones de terminación, e ilustramos la teoría con diversos ejemplos geométricos calculados en detalle.
+\end{abstract}
+
+\tableofcontents
+\bigskip
+
+%======================================================================
+\section*{Preliminares y convenciones}
+\addcontentsline{toc}{section}{Preliminares y convenciones}
+%======================================================================
+
+Salvo indicación explícita en contrario, $\K$ denotará un cuerpo algebraicamente cerrado de característica arbitraria. Trabajaremos en el plano afín $\A^2 = \A^2_{\K}$ con coordenadas $(x,y)$ y, cuando corresponda, en el plano proyectivo $\PP^2 = \PP^2_{\K}$ con coordenadas homogéneas $[x_0 : x_1 : x_2]$.
+
+Recordamos las convenciones y resultados del Capítulo~13 que emplearemos de manera recurrente:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Curvas planas (posiblemente con multiplicidades):} Una \emph{curva afín plana} $C = V(f) \subseteq \A^2$ viene dada por un polinomio no constante $f \in \K[x,y]$ salvo escalar no nulo. En este capítulo no exigiremos que $f$ sea libre de cuadrados: si $f = f_1^{m_1} \cdots f_r^{m_r}$ es su factorización en irreducibles en el dominio de factorización única (DFU) $\K[x,y]$, los factores $f_i$ corresponden a las \emph{componentes irreducibles} $V(f_i)$ de $C$ (con multiplicidad $m_i$). Análogamente, una curva proyectiva plana $C = V(F) \subseteq \PP^2$ viene dada por un polinomio homogéneo no constante $F \in \K[x_0, x_1, x_2]$ salvo escalar no nulo.
+    \item \textbf{Multiplicidad y rectas tangentes en un punto:} Sea $p = (a,b) \in \A^2$. Escribiendo $f(x,y) = \sum_{k \ge m} f_k(x-a, y-b)$ como suma de polinomios homogéneos en $(x-a, y-b)$ con $f_m \neq 0$, la \emph{multiplicidad} de $C = V(f)$ en $p$ es $\mult_p(C) := m \in \Z_{\ge 0}$. Se tiene $p \in C \iff m \ge 1$, y $p$ es un punto \emph{suave} (o liso) de $C$ si y solo si $m = 1$, equivalente a $f(p) = 0$ y $\nabla f(p) = (f_x(p), f_y(p)) \neq (0,0)$. Como $\K$ es algebraicamente cerrado, la forma inicial $f_m(x-a, y-b)$ factoriza en factores lineales:
+    \[
+        f_m(x-a, y-b) = \prod_{i=1}^m \ell_i(x-a, y-b).
+    \]
+    Las rectas $V(\ell_i(x-a, y-b))$ son las \emph{rectas tangentes} a $C$ en $p$. Si $p$ es suave ($m = 1$), hay una única recta tangente $T_p C = V\bigl(f_x(p)(x-a) + f_y(p)(y-b)\bigr)$.
+    \item \textbf{Lema de eliminación (Lema~13.3.1):} Si $f, g \in \K[x,y]$ son polinomios coprimos, entonces el ideal $\langle f, g \rangle \subseteq \K[x,y]$ contiene polinomios no nulos en una sola variable, es decir,
+    \[
+        \langle f, g \rangle \cap \K[x] \neq \{0\} \qquad \text{y} \qquad \langle f, g \rangle \cap \K[y] \neq \{0\}.
+    \]
+    En particular, $V(f,g) \subseteq \A^2$ es un conjunto finito.
+\end{itemize}
+
+%======================================================================
+\section{Anillos locales en \texorpdfstring{$\A^2$}{A2}}
+\label{sec:anillos-locales}
+%======================================================================
+
+El objetivo de la multiplicidad de intersección es medir el orden de contacto entre dos curvas $C = V(f)$ y $D = V(g)$ en un punto concreto $p \in \A^2$, prescindiendo de lo que ocurra fuera de un entorno de $p$. Para aislar algebraicamente el comportamiento en $p$, debemos convertir en invertibles a todos los polinomios que no se anulan en $p$.
+
+\begin{definicion}[Anillo local en un punto]
+\label{def:anillo-local}
+Sea $p \in \A^2$. El \emph{anillo local de $\A^2$ en $p$} es el subconjunto del cuerpo de funciones racionales $\K(x,y)$ dado por
+\[
+    \OO_p := \OO_{\A^2, p} := \left\{ \frac{f}{g} \in \K(x,y) : f, g \in \K[x,y] \text{ con } g(p) \neq 0 \right\} \subseteq \K(x,y).
+\]
+Definimos la aplicación de \emph{evaluación en $p$} mediante
+\[
+    \ev_p : \OO_p \longrightarrow \K, \qquad \ev_p\!\left(\frac{f}{g}\right) := \frac{f(p)}{g(p)},
+\]
+y denotamos por $I_p := \ker(\ev_p) \subseteq \OO_p$ su núcleo.
+\end{definicion}
+
+Verificamos a continuación todas las propiedades estructurales de $\OO_p$ e $I_p$ (ampliando la Observación~14.1.2 de las notas).
+
+\begin{proposicion}[Estructura algebraica de $\OO_p$]
+\label{prop:estructura-Op}
+Sea $p = (a,b) \in \A^2$. Se verifican las siguientes afirmaciones:
+\begin{enumerate}[label=\emph{(\arabic*)}]
+    \item $\OO_p$ es un subanillo de $\K(x,y)$ que contiene a $\K[x,y]$.
+    \item La aplicación $\ev_p : \OO_p \to \K$ está bien definida y es un homomorfismo sobreyectivo de $\K$-álgebras.
+    \item El grupo de unidades de $\OO_p$ es $\OO_p^{\times} = \OO_p \setminus I_p = \{ f/g \in \OO_p : f(p) \neq 0 \}$.
+    \item $I_p$ es el único ideal maximal de $\OO_p$ (es decir, $(\OO_p, I_p)$ es un \emph{anillo local}), y $\OO_p / I_p \cong \K$.
+    \item El ideal maximal $I_p$ está generado por $x - a$ e $y - b$ en $\OO_p$:
+    \[
+        I_p = \langle x - a, y - b \rangle \OO_p.
+    \]
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+\emph{(1)} Claramente $\K[x,y] \subseteq \OO_p$ pues todo polinomio $f \in \K[x,y]$ se escribe como $f/1$ con $1(p) = 1 \neq 0$; en particular $0, 1 \in \OO_p$. Si $f_1/g_1, f_2/g_2 \in \OO_p$ con $g_1(p) \neq 0$ y $g_2(p) \neq 0$, entonces $(g_1 g_2)(p) = g_1(p) g_2(p) \neq 0$, luego
+\[
+    \frac{f_1}{g_1} - \frac{f_2}{g_2} = \frac{f_1 g_2 - f_2 g_1}{g_1 g_2} \in \OO_p, \qquad
+    \frac{f_1}{g_1} \cdot \frac{f_2}{g_2} = \frac{f_1 f_2}{g_1 g_2} \in \OO_p.
+\]
+Por tanto $\OO_p$ es un subanillo de $\K(x,y)$.
+
+\emph{(2)} Para comprobar que $\ev_p$ está bien definida, supongamos que $f_1/g_1 = f_2/g_2$ en $\K(x,y)$ con $g_1(p) \neq 0$ y $g_2(p) \neq 0$. Entonces $f_1 g_2 = f_2 g_1$ en $\K[x,y]$. Evaluando ambos miembros en $p$ obtenemos $f_1(p) g_2(p) = f_2(p) g_1(p)$, y dividiendo por $g_1(p) g_2(p) \neq 0$ resulta $f_1(p)/g_1(p) = f_2(p)/g_2(p)$. Un cálculo directo con las fórmulas de suma y producto en $\K(x,y)$ muestra que $\ev_p$ respeta sumas, productos y escalares de $\K$. Como $\ev_p(c/1) = c$ para todo $c \in \K$, $\ev_p$ es sobreyectiva.
+
+\emph{(3)} Si $f/g \in \OO_p \setminus I_p$, entonces $\ev_p(f/g) = f(p)/g(p) \neq 0$, luego $f(p) \neq 0$. Por consiguiente $g/f \in \OO_p$ y $(f/g)(g/f) = 1$, así que $f/g \in \OO_p^{\times}$. Recíprocamente, si $u \in \OO_p^{\times}$ con inverso $v \in \OO_p$, entonces $\ev_p(u)\ev_p(v) = \ev_p(1) = 1$, de donde $\ev_p(u) \neq 0$ y $u \notin I_p$.
+
+\emph{(4)} Por el primer teorema de isomorfismo aplicado a $\ev_p$, $\OO_p / I_p \cong \K$. Al ser $\K$ un cuerpo, $I_p$ es un ideal maximal de $\OO_p$. Sea ahora $J \subsetneq \OO_p$ cualquier ideal propio. Ningún elemento de $J$ puede ser invertible en $\OO_p$, de modo que $J \subseteq \OO_p \setminus \OO_p^{\times} = I_p$ por \emph{(3)}. Así, todo ideal propio está contenido en $I_p$, lo que prueba que $I_p$ es el único ideal maximal de $\OO_p$.
+
+\emph{(5)} Como $\ev_p(x-a) = 0$ y $\ev_p(y-b) = 0$, tenemos $\langle x-a, y-b \rangle \OO_p \subseteq I_p$. Recíprocamente, sea $f/g \in I_p$, de modo que $f(a,b) = 0$ y $g(a,b) \neq 0$. Escribimos $f(x,y)$ en potencias de $u := x - a$ y $v := y - b$:
+\[
+    f(x,y) = f(a + u, b + v) = \sum_{i,j \ge 0} c_{ij} u^i v^j.
+\]
+El término constante es $c_{00} = f(a,b) = 0$. Separando los términos con $i \ge 1$ de los términos con $i = 0$ y $j \ge 1$, obtenemos
+\[
+    f(x,y) = u \cdot p(x,y) + v \cdot q(x,y)
+\]
+para ciertos polinomios $p, q \in \K[x,y]$. Dividiendo por $g$ (que es invertible en $\OO_p$), resulta
+\[
+    \frac{f}{g} = \frac{p}{g}(x-a) + \frac{q}{g}(y-b) \in \langle x-a, y-b \rangle \OO_p. \qedhere
+\]
+\end{proof}
+
+\begin{observacion}[Localización, noetherianidad y DFU]
+\label{obs:localizacion}
+En lenguaje de álgebra conmutativa, $\OO_p$ es precisamente la \emph{localización} del anillo $\K[x,y]$ en el ideal maximal $\mm_p := \langle x-a, y-b \rangle \subset \K[x,y]$, es decir, $\OO_p = S^{-1}\K[x,y] = \K[x,y]_{\mm_p}$ con $S = \K[x,y] \setminus \mm_p$. Puesto que $\K[x,y]$ es un dominio de factorización única (DFU) noetheriano (por el teorema de la base de Hilbert y el lema de Gauss), su localización $\OO_p$ hereda ambas propiedades:
+\begin{itemize}[leftmargin=2em]
+    \item Todo ideal de $\OO_p$ es finitamente generado ($\OO_p$ es noetheriano).
+    \item $\OO_p$ es un DFU cuyos elementos irreducibles (salvo unidades de $\OO_p$) son exactamente los polinomios irreducibles de $\K[x,y]$ que se anulan en $p$, mientras que los polinomios que no se anulan en $p$ pasan a ser unidades.
+\end{itemize}
+\end{observacion}
+
+El siguiente lema técnico, de uso constante en las secciones posteriores, relaciona los cocientes por potencias del ideal maximal en $\OO_p$ con los cocientes análogos en $\K[x,y]$.
+
+\begin{lema}[Truncamiento módulo potencias de $I_p$]
+\label{lem:truncamiento}
+Sea $p = (a,b) \in \A^2$ y sea $\mm_p = \langle x-a, y-b \rangle \subset \K[x,y]$. Para todo entero $n \ge 1$, la inclusión $\K[x,y] \hookrightarrow \OO_p$ induce un isomorfismo de $\K$-álgebras
+\[
+    \K[x,y] / \mm_p^n \xrightarrow{\;\sim\;} \OO_p / I_p^n.
+\]
+En particular,
+\[
+    \dim_{\K}(\OO_p / I_p^n) = \dim_{\K}(\K[x,y] / \mm_p^n) = \binom{n+1}{2} = \frac{n(n+1)}{2}.
+\]
+\end{lema}
+
+\begin{proof}
+Sin pérdida de generalidad (trasladando coordenadas $(x-a, y-b)$) suponemos $p = o = (0,0)$, así que $\mm_o = \langle x, y \rangle \K[x,y]$ e $I_o = \langle x, y \rangle \OO_o$. Consideremos la composición $\varphi : \K[x,y] \hookrightarrow \OO_o \twoheadrightarrow \OO_o / I_o^n$.
+
+\emph{Sobreyectividad:} Sea $f/g \in \OO_o$, con $g(o) = c \neq 0$. Escribamos $g = c(1 - w)$ donde $w := 1 - c^{-1}g \in \mm_o$. En $\OO_o$ vale la identidad algebraica
+\[
+    \frac{1}{1 - w} - (1 + w + w^2 + \dots + w^{n-1}) = \frac{w^n}{1 - w} \in I_o^n.
+\]
+Por consiguiente,
+\[
+    \frac{f}{g} \equiv c^{-1} f \cdot (1 + w + \dots + w^{n-1}) \pmod{I_o^n},
+\]
+y el miembro derecho pertenece a $\K[x,y]$, lo que prueba que $\varphi$ es sobreyectiva.
+
+\emph{Cálculo del núcleo:} Claramente $\mm_o^n \subseteq \ker(\varphi)$. Recíprocamente, si $h \in \K[x,y] \cap I_o^n$, entonces $h$ es combinación $\OO_o$-lineal de los monomios de grado $n$ en $x, y$. Sacando denominador común $v \in \K[x,y]$ con $v(o) \neq 0$, resulta $v \cdot h \in \mm_o^n$ en $\K[x,y]$. Si $h \notin \mm_o^n$, sea $h_k \neq 0$ la parte homogénea no nula de menor grado de $h$, con $k < n$. Como $v(o) \neq 0$, la parte homogénea de menor grado de $v \cdot h$ es $v(o) h_k \neq 0$, de grado $k < n$, lo que contradice $v \cdot h \in \mm_o^n$. Por tanto $\ker(\varphi) = \mm_o^n$.
+
+Por el primer teorema de isomorfismo, $\K[x,y]/\mm_o^n \cong \OO_o/I_o^n$. Finalmente, una $\K$-base de $\K[x,y]/\mm_o^n$ está dada por las clases de los monomios $x^i y^j$ con $i + j < n$, cuyo número es $\sum_{d=0}^{n-1}(d+1) = \frac{n(n+1)}{2}$.
+\end{proof}
+
+%======================================================================
+\section{Definición y propiedades básicas de \texorpdfstring{$\mu_p(C,D)$}{mu\_p(C,D)}}
+\label{sec:definicion-propiedades}
+%======================================================================
+
+\begin{definicion}[Multiplicidad de intersección]
+\label{def:mult-interseccion}
+Sean $f, g \in \K[x,y]$ dos polinomios no nulos y sea $p \in \A^2$. Si $C = V(f)$ y $D = V(g)$ (para $f,g$ no constantes), la \emph{multiplicidad de intersección} de $C$ y $D$ en $p$ es
+\[
+    \mu_p(C, D) := \mu_p(f, g) := \dim_{\K}\bigl(\OO_p / \langle f, g \rangle\bigr) \in \Z_{\ge 0} \cup \{\infty\},
+\]
+donde $\langle f, g \rangle = f\OO_p + g\OO_p$ denota el ideal generado por $f$ y $g$ en $\OO_p$. (La notación $\mu_p(f,g)$ se extiende de forma natural a cualesquiera $f,g \in \OO_p$, y si $f$ o $g$ es constante no nula, $\mu_p(f,g) = 0$.)
+\end{definicion}
+
+\subsection{Propiedades elementales e invariancia afín}
+
+\begin{proposicion}[Propiedades algebraicas básicas]
+\label{prop:basicas}
+Sean $f, g \in \K[x,y]$ polinomios no nulos y $p \in \A^2$. Entonces:
+\begin{enumerate}[label=\emph{(\arabic*)}]
+    \item \textbf{Invariancia afín:} Sea $\varphi : \A^2 \to \A^2$ una afinidad invertible, $\varphi(x,y) = (ax + by + c,\, dx + ey + k)$ con $ae - bd \neq 0$, y sea $p' := \varphi(p)$. Entonces $\varphi$ induce un isomorfismo de $\K$-álgebras $\OO_p \cong \OO_{p'}$ y
+    \[
+        \mu_p(f, g) = \mu_{p'}\bigl(f \circ \varphi^{-1},\, g \circ \varphi^{-1}\bigr).
+    \]
+    \item \textbf{Simetría:} $\mu_p(f, g) = \mu_p(g, f)$.
+    \item \textbf{Invariancia por múltiplos:} $\mu_p(f, g + fh) = \mu_p(f, g)$ para todo $h \in \OO_p$ (en particular, para todo $h \in \K[x,y]$).
+    \item \textbf{Invariancia por unidades:} $\mu_p(uf, vg) = \mu_p(f, g)$ para cualesquiera $u, v \in \OO_p^{\times}$.
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+\emph{(1)} Dado cualquier elemento $r = u/v \in \OO_p$ (con $v(p) \neq 0$), definimos
+\[
+    \Phi(r) := r \circ \varphi^{-1} = \frac{u \circ \varphi^{-1}}{v \circ \varphi^{-1}}.
+\]
+Como $\varphi^{-1}$ es también una transformación afín, $u \circ \varphi^{-1}$ y $v \circ \varphi^{-1}$ son polinomios en $\K[x,y]$ y $(v \circ \varphi^{-1})(p') = v(\varphi^{-1}(\varphi(p))) = v(p) \neq 0$. Así, $\Phi : \OO_p \to \OO_{p'}$ es un homomorfismo bien definido de $\K$-álgebras cuyo inverso es $\Psi(s) := s \circ \varphi$. Por ser un isomorfismo de anillos, $\Phi$ lleva el ideal $\langle f, g \rangle \OO_p$ sobre el ideal $\langle \Phi(f), \Phi(g) \rangle \OO_{p'} = \langle f \circ \varphi^{-1}, g \circ \varphi^{-1} \rangle \OO_{p'}$, induciendo un isomorfismo de $\K$-espacios vectoriales
+\[
+    \OO_p / \langle f, g \rangle \xrightarrow{\;\sim\;} \OO_{p'} / \langle f \circ \varphi^{-1}, g \circ \varphi^{-1} \rangle,
+\]
+de donde sus dimensiones sobre $\K$ coinciden.
+
+\emph{(2)}, \emph{(3)} y \emph{(4)} se siguen inmediatamente de que los ideales generados en $\OO_p$ son idénticos:
+\[
+    \langle f, g \rangle = \langle g, f \rangle, \qquad
+    \langle f, g + fh \rangle = \langle f, g \rangle, \qquad
+    \langle uf, vg \rangle = \langle f, g \rangle
+\]
+para todo $h \in \OO_p$ y cualesquiera $u, v \in \OO_p^{\times}$.
+\end{proof}
+
+Gracias a la invariancia afín, al estudiar $\mu_p(f,g)$ podremos trasladar casi siempre el punto $p = (a,b)$ al origen $o = (0,0)$ mediante $(x,y) \mapsto (x - a, y - b)$ e incluso aplicar cambios lineales invertibles de coordenadas.
+
+\subsection{Criterio de anulación e intersección transversal (\texorpdfstring{$\mu_p = 1$}{mu\_p = 1})}
+
+\begin{lema}[Criterio de positividad y de multiplicidad uno]
+\label{lem:mu-uno}
+Sean $f, g \in \K[x,y]$ polinomios no constantes y $p \in \A^2$. Entonces:
+\begin{enumerate}[label=\emph{(\arabic*)}]
+    \item $\mu_p(f, g) \ge 1$ si y solo si $p \in V(f, g)$.
+    \item $\mu_p(f, g) = 1$ si y solo si $\langle f, g \rangle = I_p$ en $\OO_p$.
+\end{enumerate}
+\end{lema}
+
+\begin{proof}
+\emph{(1)} Si $p \notin V(f, g)$, entonces al menos uno de los dos polinomios, digamos $f$, satisface $f(p) \neq 0$. Por la Proposición~\ref{prop:estructura-Op}\emph{(3)}, $f \in \OO_p^{\times}$, luego $\langle f, g \rangle = \OO_p$ y $\mu_p(f, g) = \dim_{\K}(0) = 0$. Recíprocamente, si $p \in V(f,g)$, entonces $f, g \in I_p$, luego $\langle f, g \rangle \subseteq I_p$. La proyección canónica $\OO_p / \langle f, g \rangle \twoheadrightarrow \OO_p / I_p$ es sobreyectiva, de modo que
+\[
+    \mu_p(f, g) = \dim_{\K}\bigl(\OO_p / \langle f, g \rangle\bigr) \ge \dim_{\K}(\OO_p / I_p) = 1.
+\]
+
+\emph{(2)} La proyección $\OO_p / \langle f, g \rangle \twoheadrightarrow \OO_p / I_p$ tiene núcleo $I_p / \langle f, g \rangle$. Por tanto, $\dim_{\K}(\OO_p / \langle f, g \rangle) = 1$ si y solo si dicho núcleo es cero, esto es, si y solo si $\langle f, g \rangle = I_p$.
+\end{proof}
+
+El lema anterior posee una interpretación geométrica sumamente transparente: $\mu_p(C, D) = 1$ caracteriza con exactitud la intersección transversal.
+
+\begin{proposicion}[Caracterización geométrica de $\mu_p(C,D) = 1$]
+\label{prop:transversal}
+Sean $C = V(f)$ y $D = V(g)$ dos curvas afines y $p \in C \cap D$. Las siguientes condiciones son equivalentes:
+\begin{enumerate}[label=\emph{(\arabic*)}]
+    \item $\mu_p(C, D) = 1$.
+    \item $C$ y $D$ son ambas suaves en $p$ y tienen rectas tangentes distintas ($T_p C \neq T_p D$).
+    \item El determinante jacobiano de $f$ y $g$ en $p$ es no nulo:
+    \[
+        J_p(f, g) := \det \begin{pmatrix}
+            \dfrac{\partial f}{\partial x}(p) & \dfrac{\partial f}{\partial y}(p) \\[8pt]
+            \dfrac{\partial g}{\partial x}(p) & \dfrac{\partial g}{\partial y}(p)
+        \end{pmatrix} \neq 0.
+    \]
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+Por invariancia afín, suponemos $p = o = (0,0)$. La equivalencia \emph{(2)} $\Leftrightarrow$ \emph{(3)} es inmediata: las filas de la matriz jacobiana son los vectores gradiente $\nabla f(o)$ y $\nabla g(o)$, de modo que $J_o(f,g) \neq 0$ equivale a que ambos gradientes sean no nulos (suavidad de $C$ y $D$ en $o$) y linealmente independientes (rectas tangentes $T_o C$ y $T_o D$ distintas).
+
+Escribamos $f = f_1 + f_{\ge 2}$ y $g = g_1 + g_{\ge 2}$, donde
+\[
+    f_1 = \alpha x + \beta y = \frac{\partial f}{\partial x}(o)\,x + \frac{\partial f}{\partial y}(o)\,y, \qquad
+    g_1 = \gamma x + \delta y = \frac{\partial g}{\partial x}(o)\,x + \frac{\partial g}{\partial y}(o)\,y,
+\]
+y $f_{\ge 2}, g_{\ge 2} \in I_o^2$.
+
+\emph{(1)} $\Rightarrow$ \emph{(3)}: Supongamos $\mu_o(f, g) = 1$, luego $\langle f, g \rangle = I_o$ por el Lema~\ref{lem:mu-uno}. Consideremos el $\K$-espacio vectorial $I_o / I_o^2$. Por el Lema~\ref{lem:truncamiento} (con $n=2$ y $n=1$),
+\[
+    \dim_{\K}(I_o / I_o^2) = \dim_{\K}(\OO_o / I_o^2) - \dim_{\K}(\OO_o / I_o) = 3 - 1 = 2,
+\]
+con base $\{\bar{x}, \bar{y}\}$. Puesto que $I_o = f\OO_o + g\OO_o$, todo elemento de $I_o$ es de la forma $u f + v g$ con $u, v \in \OO_o$. Escribiendo $u = u(o) + u'$, $v = v(o) + v'$ con $u', v' \in I_o$, tenemos $uf + vg \equiv u(o) f_1 + v(o) g_1 \pmod{I_o^2}$. Esto significa que $\{\bar{f}_1, \bar{g}_1\}$ genera $I_o / I_o^2$. Como $\dim_{\K}(I_o/I_o^2) = 2$, los vectores $\bar{f}_1 = \alpha \bar{x} + \beta \bar{y}$ y $\bar{g}_1 = \gamma \bar{x} + \delta \bar{y}$ son linealmente independientes, y por tanto $J_o(f,g) = \alpha\delta - \beta\gamma \neq 0$.
+
+\emph{(3)} $\Rightarrow$ \emph{(1)}: Supongamos $J_o(f,g) = \alpha\delta - \beta\gamma \neq 0$. Aplicando el cambio lineal invertible $(x', y') = (\alpha x + \beta y,\, \gamma x + \delta y)$ (que preserva $\mu_o$ por la Proposición~\ref{prop:basicas}\emph{(1)}), podemos suponer que $f_1 = x$ y $g_1 = y$, es decir,
+\[
+    f = x + f_{\ge 2}, \qquad g = y + g_{\ge 2}, \qquad \text{con } f_{\ge 2}, g_{\ge 2} \in I_o^2.
+\]
+Como $I_o^2 = I_o \cdot \langle x, y \rangle$, existen $a_{11}, a_{12}, a_{21}, a_{22} \in I_o$ tales que
+\[
+    f_{\ge 2} = a_{11} x + a_{12} y, \qquad g_{\ge 2} = a_{21} x + a_{22} y.
+\]
+Reescribimos estas igualdades en forma matricial sobre $\OO_o$:
+\[
+    M \begin{pmatrix} x \\ y \end{pmatrix} = \begin{pmatrix} f \\ g \end{pmatrix}, \qquad
+    M := \begin{pmatrix} 1 + a_{11} & a_{12} \\ a_{21} & 1 + a_{22} \end{pmatrix} \in M_2(\OO_o).
+\]
+El determinante de $M$ es $\det(M) = (1 + a_{11})(1 + a_{22}) - a_{12} a_{21} \in 1 + I_o$, por lo que $\ev_o(\det M) = 1 \neq 0$ y, en consecuencia, $\det(M) \in \OO_o^{\times}$. Multiplicando ambos miembros por la matriz adjunta $\adj(M)$ y dividiendo por $\det(M)$ resulta
+\[
+    \begin{pmatrix} x \\ y \end{pmatrix} = \det(M)^{-1} \adj(M) \begin{pmatrix} f \\ g \end{pmatrix}.
+\]
+De aquí se deduce que $x, y \in \langle f, g \rangle \OO_o$, luego $I_o = \langle x, y \rangle \OO_o \subseteq \langle f, g \rangle \subseteq I_o$. Por el Lema~\ref{lem:mu-uno}, $\mu_o(f, g) = 1$.
+\end{proof}
+
+\subsection{Caracterización de la finitud}
+
+\begin{teorema}[Criterio de finitud de $\mu_p(f,g)$]
+\label{teo:finitud}
+Sean $f, g \in \K[x,y]$ dos polinomios no nulos y $p \in \A^2$. Entonces
+\[
+    \mu_p(f, g) < \infty \iff f \text{ y } g \text{ no comparten ningún factor irreducible que se anule en } p.
+\]
+En términos geométricos, $\mu_p(C,D) < \infty$ si y solo si las curvas $C = V(f)$ y $D = V(g)$ no tienen ninguna componente irreducible común que pase por $p$.
+\end{teorema}
+
+\begin{proof}
+Por invariancia afín, suponemos $p = o = (0,0)$.
+
+$(\Rightarrow)$ Probamos la contrarrecíproca. Supongamos que existe un polinomio irreducible $h \in \K[x,y]$ con $h(o) = 0$ tal que $h \mid f$ y $h \mid g$. Entonces $\langle f, g \rangle \subseteq \langle h \rangle$ en $\OO_o$, de modo que la proyección canónica $\OO_o / \langle f, g \rangle \twoheadrightarrow \OO_o / \langle h \rangle$ implica $\mu_o(f,g) \ge \dim_{\K}(\OO_o / \langle h \rangle)$. Probemos que $\dim_{\K}(\OO_o / \langle h \rangle) = \infty$.
+
+Como $h$ es irreducible, no puede dividir simultáneamente a $x$ y a $y$; elijamos $\ell \in \{x, y\}$ tal que $h \nmid \ell$. Afirmamos que las clases de $\{1, \ell, \ell^2, \dots\}$ son linealmente independientes sobre $\K$ en $\OO_o / \langle h \rangle$. En efecto, supongamos que una combinación lineal no trivial $r := \sum_{k=0}^n c_k \ell^k \in \K[\ell]$ pertenece a $\langle h \rangle \OO_o$. Entonces $r = (u/v) h$ con $u, v \in \K[x,y]$ y $v(o) \neq 0$, es decir, $v \cdot r = u \cdot h$ en $\K[x,y]$. Como $h$ es irreducible, $h(o) = 0$ y $v(o) \neq 0$, tenemos $h \nmid v$, luego $h \mid r$ en $\K[x,y]$. Al ser $\K$ algebraicamente cerrado, $r$ factoriza como $r = c \prod_{i=1}^d (\ell - \lambda_i)$ con $c \in \K^{\times}$ y $\lambda_i \in \K$. Por irreducibilidad de $h$, existe $i$ tal que $h \mid (\ell - \lambda_i)$. Evaluando en $o$: $0 = h(o)$ implica $0 = \ell(o) - \lambda_i = -\lambda_i$, luego $\lambda_i = 0$ y $h \mid \ell$, contradicción. Por tanto $\dim_{\K}(\OO_o / \langle h \rangle) = \infty$, y así $\mu_o(f,g) = \infty$.
+
+$(\Leftarrow)$ Supongamos que ningún factor irreducible común de $f$ y $g$ se anula en $o$. Factorizando en $\K[x,y]$, podemos escribir $f = f_0 u$ y $g = g_0 v$, donde $u(o) \neq 0$, $v(o) \neq 0$ y todos los factores irreducibles de $f_0$ y $g_0$ se anulan en $o$. Por hipótesis, $f_0$ y $g_0$ son coprimos en $\K[x,y]$, y como $u, v \in \OO_o^{\times}$, se tiene $\mu_o(f,g) = \mu_o(f_0, g_0)$.
+
+Por el lema de eliminación (Lema~13.3.1), existen polinomios no nulos $a(x) \in \langle f_0, g_0 \rangle \cap \K[x]$ y $b(y) \in \langle f_0, g_0 \rangle \cap \K[y]$. Escribimos
+\[
+    a(x) = x^r \tilde{a}(x) \quad \text{con } \tilde{a}(0) \neq 0, \qquad
+    b(y) = y^s \tilde{b}(y) \quad \text{con } \tilde{b}(0) \neq 0,
+\]
+para ciertos enteros $r, s \ge 0$. Como $\tilde{a}(x), \tilde{b}(y) \in \OO_o^{\times}$, deducimos que $x^r \in \langle f_0, g_0 \rangle \OO_o$ e $y^s \in \langle f_0, g_0 \rangle \OO_o$. Todo monomio $x^i y^j$ de grado $i + j = r + s$ satisface $i \ge r$ o $j \ge s$, por lo que $I_o^{r+s} \subseteq \langle x^r, y^s \rangle \OO_o \subseteq \langle f_0, g_0 \rangle \OO_o$. En consecuencia, existe un epimorfismo $\OO_o / I_o^{r+s} \twoheadrightarrow \OO_o / \langle f_0, g_0 \rangle$, y aplicando el Lema~\ref{lem:truncamiento} concluimos:
+\[
+    \mu_o(f, g) = \mu_o(f_0, g_0) \le \dim_{\K}\bigl(\OO_o / I_o^{r+s}\bigr) = \binom{r+s+1}{2} < \infty. \qedhere
+\]
+\end{proof}
+
+\subsection{Invariancia proyectiva y buena definición en \texorpdfstring{$\PP^2$}{P2}}
+
+Para extender la multiplicidad de intersección a curvas proyectivas $C = V(F)$ y $D = V(G)$ en $\PP^2$ (con $F, G \in \K[x_0, x_1, x_2]$ homogéneos no constantes de grados $d$ y $e$), elegimos una carta afín estándar $U_i = \{ [x_0 : x_1 : x_2] \in \PP^2 : x_i \neq 0 \} \cong \A^2$ que contenga al punto $p \in \PP^2$, deshomogeneizamos $F$ y $G$ en $U_i$ (poniendo $x_i = 1$) para obtener $\tilde{F}_i, \tilde{G}_i$, y definimos
+\[
+    \mu_p(C, D) := \mu_{p_i}(\tilde{F}_i, \tilde{G}_i),
+\]
+donde $p_i \in \A^2$ son las coordenadas afines de $p$ en $U_i$. La siguiente proposición garantiza que esta definición es intrínseca.
+
+\begin{proposicion}[Invariancia por cambio de carta afín]
+\label{prop:invariancia-proyectiva}
+La definición de $\mu_p(C, D)$ no depende de la carta afín $U_i \ni p$ elegida. Más aún, es invariante bajo cualquier transformación proyectiva $T \in \PGL_3(\K)$: $\mu_{T(p)}(T(C), T(D)) = \mu_p(C, D)$.
+\end{proposicion}
+
+\begin{proof}
+Por simetría de las coordenadas, basta comprobar la igualdad para $p \in U_0 \cap U_1$. Sea $p = [1 : a : b]$ con $a \neq 0$. En $U_0$ ($x_0 = 1$), las coordenadas son $(x,y)$ con $p_0 = (a,b)$ y $\tilde{F}_0(x,y) = F(1, x, y)$, $\tilde{G}_0(x,y) = G(1, x, y)$. En $U_1$ ($x_1 = 1$), las coordenadas son $(u,v)$ con $p_1 = (1/a, b/a)$ y $\tilde{F}_1(u,v) = F(u, 1, v)$, $\tilde{G}_1(u,v) = G(u, 1, v)$.
+
+Consideremos la aplicación de cambio de carta $(u, v) = (1/x, y/x)$, que induce
+\[
+    \psi^* : \OO_{U_1, p_1} \longrightarrow \OO_{U_0, p_0}, \qquad
+    \psi^*\!\left(\frac{r(u,v)}{s(u,v)}\right) := \frac{r(1/x, y/x)}{s(1/x, y/x)}.
+\]
+Verifiquemos que $\psi^*$ está bien definida: si $s(p_1) \neq 0$ y $k = \max(\deg r, \deg s)$, entonces $x^k r(1/x, y/x)$ y $x^k s(1/x, y/x)$ pertenecen a $\K[x,y]$, y el denominador satisface $a^k s(1/a, b/a) = a^k s(p_1) \neq 0$ (ya que $a \neq 0$). Por tanto $\psi^*$ es un homomorfismo de $\K$-álgebras, cuyo inverso es $\phi^*(h(x,y)) := h(1/u, v/u)$ (ya que $1/a \neq 0$). Así, $\psi^* : \OO_{U_1, p_1} \xrightarrow{\sim} \OO_{U_0, p_0}$ es un isomorfismo de anillos locales.
+
+Finalmente, por homogeneidad de $F$ y $G$,
+\[
+    \psi^*(\tilde{F}_1) = F\!\left(\frac{1}{x}, 1, \frac{y}{x}\right) = x^{-d} F(1, x, y) = x^{-d} \tilde{F}_0,
+    \qquad
+    \psi^*(\tilde{G}_1) = x^{-e} \tilde{G}_0.
+\]
+Como $x(p_0) = a \neq 0$, los factores $x^{-d}$ y $x^{-e}$ son unidades en $\OO_{U_0, p_0}$. Luego $\psi^*(\langle \tilde{F}_1, \tilde{G}_1 \rangle) = \langle \tilde{F}_0, \tilde{G}_0 \rangle$, lo que induce un isomorfismo de $\K$-espacios vectoriales $\OO_{U_1, p_1}/\langle \tilde{F}_1, \tilde{G}_1 \rangle \cong \OO_{U_0, p_0}/\langle \tilde{F}_0, \tilde{G}_0 \rangle$, y por tanto $\mu_{p_1}(\tilde{F}_1, \tilde{G}_1) = \mu_{p_0}(\tilde{F}_0, \tilde{G}_0)$.
+
+Para la invariancia bajo $T \in \PGL_3(\K)$, basta observar que $T$ se compone de cambios de carta y de una transformación afín entre complementos de rectas que no pasan por $p$ ni por $T(p)$, o equivalentemente, $T$ induce directamente un isomorfismo de anillos locales $\OO_{\PP^2, T(p)} \xrightarrow{\sim} \OO_{\PP^2, p}$ que transporta el ideal de $T(C), T(D)$ al de $C, D$.
+\end{proof}
+
+%======================================================================
+\section{Sucesiones exactas y aditividad}
+\label{sec:sucesiones-exactas}
+%======================================================================
+
+La herramienta algebraica fundamental para descomponer multiplicidades de intersección cuando una de las curvas es reducible consiste en las sucesiones exactas cortas de espacios vectoriales.
+
+\begin{definicion}[Sucesión exacta corta]
+\label{def:sucesion-exacta}
+Una sucesión de aplicaciones $\K$-lineales entre $\K$-espacios vectoriales
+\[
+    0 \longrightarrow U \xrightarrow{\;\phi\;} V \xrightarrow{\;\psi\;} W \longrightarrow 0
+\]
+se dice \emph{exacta} (o \emph{exacta corta}) si la imagen de cada aplicación coincide con el núcleo de la siguiente; esto equivale a que:
+\begin{enumerate}[label=\emph{(\arabic*)}]
+    \item $\phi$ es inyectiva ($\ker\phi = 0$),
+    \item $\im\phi = \ker\psi$, y
+    \item $\psi$ es sobreyectiva ($\im\psi = W$).
+\end{enumerate}
+\end{definicion}
+
+\begin{lema}[Aditividad de la dimensión]
+\label{lem:dim-exacta}
+Si $0 \to U \xrightarrow{\phi} V \xrightarrow{\psi} W \to 0$ es una sucesión exacta corta de $\K$-espacios vectoriales, entonces
+\[
+    \dim_{\K} V = \dim_{\K} U + \dim_{\K} W \qquad \text{en } \Z_{\ge 0} \cup \{\infty\}.
+\]
+\end{lema}
+
+\begin{proof}
+Por exactitud, $\phi$ induce un isomorfismo $U \cong \im\phi = \ker\psi$, y el primer teorema de isomorfismo aplicado a $\psi$ da $V / \ker\psi \cong W$. Si $\dim_{\K} U = \infty$, entonces $V$ contiene el subespacio de dimensión infinita $\ker\psi \cong U$, luego $\dim_{\K} V = \infty$. Si $\dim_{\K} W = \infty$, ningún conjunto finito de vectores puede generar $V$ (sus imágenes generarían $W$), luego $\dim_{\K} V = \infty$. Por último, si $U$ y $W$ son de dimensión finita, con bases $\{u_1,\dots,u_r\}$ y $\{w_1,\dots,w_s\}$, eligiendo preimágenes $v_j \in V$ tales que $\psi(v_j) = w_j$, el conjunto $\{\phi(u_1),\dots,\phi(u_r), v_1,\dots,v_s\}$ es una base de $V$, por lo que $\dim_{\K} V = r + s = \dim_{\K} U + \dim_{\K} W$.
+\end{proof}
+
+Demostramos ahora el resultado central de esta sección (Proposición~14.3.2 de las notas, detallando la limpieza de denominadores y la extensión al caso de componentes comunes).
+
+\begin{proposicion}[Sucesión exacta y aditividad de $\mu_p$]
+\label{prop:aditividad}
+Sea $p \in \A^2$ y sean $f, g, h \in \K[x,y]$ tres polinomios no nulos.
+\begin{enumerate}[label=\emph{(\arabic*)}]
+    \item Si $V(f)$ y $V(g)$ no tienen ninguna componente irreducible común que pase por $p$, entonces la sucesión de $\K$-espacios vectoriales
+    \[
+        0 \longrightarrow \OO_p / \langle f, h \rangle \xrightarrow{\;\cdot g\;} \OO_p / \langle f, gh \rangle \xrightarrow{\;\pi\;} \OO_p / \langle f, g \rangle \longrightarrow 0
+    \]
+    es exacta, donde $\cdot g$ envía $[r]_{\langle f, h\rangle} \mapsto [rg]_{\langle f, gh\rangle}$ y $\pi$ es la proyección canónica $[s]_{\langle f, gh\rangle} \mapsto [s]_{\langle f, g\rangle}$.
+    \item Para \emph{cualesquiera} $f, g, h \in \K[x,y]$ no nulos (con o sin componentes comunes), se cumple la fórmula de aditividad:
+    \[
+        \mu_p(f, gh) = \mu_p(f, g) + \mu_p(f, h) \qquad \text{en } \Z_{\ge 0} \cup \{\infty\}.
+    \]
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+\emph{(1)} \emph{Buena definición:} Si $r \in \langle f, h \rangle$, entonces $r = \alpha f + \beta h$ con $\alpha, \beta \in \OO_p$, luego $rg = (\alpha g) f + \beta (gh) \in \langle f, gh \rangle$; así $\cdot g$ está bien definida y es $\K$-lineal. Análogamente, como $\langle f, gh \rangle \subseteq \langle f, g \rangle$, la proyección canónica $\pi$ está bien definida y es sobreyectiva.
+
+\emph{Exactitud en el término central ($\im(\cdot g) = \ker(\pi)$):} Para todo $r \in \OO_p$, $\pi([rg]_{\langle f, gh\rangle}) = [rg]_{\langle f, g\rangle} = 0$ pues $g \in \langle f, g \rangle$; luego $\im(\cdot g) \subseteq \ker(\pi)$. Recíprocamente, si $[s]_{\langle f, gh \rangle} \in \ker(\pi)$, entonces $s \in \langle f, g \rangle$, luego existen $\alpha, \beta \in \OO_p$ tales que $s = \alpha f + \beta g$. Como $\alpha f \in \langle f, gh \rangle$, se tiene
+\[
+    [s]_{\langle f, gh \rangle} = [\beta g]_{\langle f, gh \rangle} = (\cdot g)\bigl([\beta]_{\langle f, h\rangle}\bigr) \in \im(\cdot g).
+\]
+
+\emph{Inyectividad de $\cdot g$:} Factorizamos en $\K[x,y]$ como $f = u_1 f_0$ y $g = u_2 g_0$, donde $u_1(p) \neq 0$, $u_2(p) \neq 0$ y todos los factores irreducibles de $f_0, g_0$ se anulan en $p$. Por hipótesis, $\gcd(f_0, g_0) = 1$ en el DFU $\K[x,y]$. Como $u_1, u_2 \in \OO_p^{\times}$, se tiene $\langle f, h\rangle = \langle f_0, h\rangle$, $\langle f, gh\rangle = \langle f_0, g_0 h\rangle$, y multiplicar por $g = u_2 g_0$ tiene el mismo núcleo que multiplicar por $g_0$. Podemos pues reemplazar $(f, g)$ por $(f_0, g_0)$ y suponer directamente que $\gcd(f, g) = 1$ en $\K[x,y]$.
+
+Sea $[u/v]_{\langle f, h\rangle} \in \ker(\cdot g)$, con $u, v \in \K[x,y]$ y $v(p) \neq 0$. Entonces $(u/v)g \in \langle f, gh \rangle \OO_p$, es decir, existen $u', v', u'', v'' \in \K[x,y]$ con $v'(p) \neq 0$ y $v''(p) \neq 0$ tales que
+\[
+    \frac{u}{v} \cdot g = \frac{u'}{v'} \cdot f + \frac{u''}{v''} \cdot gh.
+\]
+Multiplicando ambos miembros por $w := v v' v'' \in \K[x,y]$ (que cumple $w(p) \neq 0$), obtenemos la identidad en $\K[x,y]$:
+\[
+    (v' v'' u) \cdot g = (v v'' u') \cdot f + (v v' u'') \cdot gh.
+\]
+De aquí se sigue que $g$ divide a $(v v'' u') f$ en $\K[x,y]$. Como $\gcd(f,g) = 1$, $g$ debe dividir a $v v'' u'$, por lo que existe $q \in \K[x,y]$ tal que $v v'' u' = q g$. Sustituyendo y cancelando $g \neq 0$ en el dominio de integridad $\K[x,y]$ resulta
+\[
+    v' v'' u = q f + (v v' u'') h.
+\]
+Dividiendo ahora por $w = v v' v'' \in \OO_p^{\times}$ obtenemos
+\[
+    \frac{u}{v} = \frac{q}{w} \cdot f + \frac{u''}{v''} \cdot h \in \langle f, h \rangle \OO_p,
+\]
+esto es, $[u/v]_{\langle f, h\rangle} = 0$. Queda probada la inyectividad de $\cdot g$ y, con ello, la exactitud de la sucesión.
+
+\emph{(2)} Si $V(f)$ y $V(g)$ no tienen ninguna componente irreducible común por $p$, la igualdad $\mu_p(f, gh) = \mu_p(f, g) + \mu_p(f, h)$ es consecuencia directa de \emph{(1)} y el Lema~\ref{lem:dim-exacta}. Si, por el contrario, $f$ y $g$ comparten un factor irreducible $q$ con $q(p) = 0$, entonces $q$ también divide a $gh$, por lo que el Teorema~\ref{teo:finitud} da $\mu_p(f, g) = \infty$ y $\mu_p(f, gh) = \infty$; en este caso la igualdad se convierte en $\infty = \infty + \mu_p(f, h)$, que también se cumple.
+\end{proof}
+
+\begin{corolario}[Multiplicatividad en potencias y factores]
+\label{cor:aditividad-factores}
+Si $f = \prod_{i=1}^r f_i^{a_i}$ y $g = \prod_{j=1}^s g_j^{b_j}$ en $\K[x,y]$, entonces
+\[
+    \mu_p(f, g) = \sum_{i=1}^r \sum_{j=1}^s a_i b_j \, \mu_p(f_i, g_j).
+\]
+\end{corolario}
+
+\begin{proof}
+Se obtiene por inducción inmediata aplicando la Proposición~\ref{prop:aditividad}\emph{(2)} y la simetría de $\mu_p$.
+\end{proof}
+
+%======================================================================
+\section{Desigualdad fundamental de multiplicidades y axiomas de Fulton}
+\label{sec:desigualdad-fulton}
+%======================================================================
+
+En esta sección establecemos el vínculo preciso entre la multiplicidad de intersección $\mu_p(C,D)$ y las multiplicidades locales $\mult_p(C), \mult_p(D)$ estudiadas en el Capítulo~13. Este resultado será esencial para el teorema de Bézout y para el análisis de singularidades en los Capítulos~16 y~17.
+
+Para hacer la demostración completamente autocontenida, comenzamos con una versión elemental del lema de Nakayama para el anillo local $\OO_p$.
+
+\begin{lema}[Lema de Nakayama en $\OO_p$]
+\label{lem:nakayama}
+Sea $M$ un $\OO_p$-módulo finitamente generado tal que $I_p M = M$. Entonces $M = 0$.
+\end{lema}
+
+\begin{proof}
+Sean $m_1, \dots, m_k$ generadores de $M$ sobre $\OO_p$. Como $I_p M = M$, para cada $i \in \{1, \dots, k\}$ existen elementos $a_{ij} \in I_p$ tales que $m_i = \sum_{j=1}^k a_{ij} m_j$. En forma matricial, $(E_k - A)\mathbf{m} = \mathbf{0}$, donde $E_k$ es la matriz identidad $k \times k$, $A = (a_{ij})$ y $\mathbf{m} = (m_1, \dots, m_k)^T$. Expandiendo el determinante, se observa que $\det(E_k - A) \in 1 + I_p$, luego $\ev_p(\det(E_k - A)) = 1 \neq 0$ y por tanto $\det(E_k - A) \in \OO_p^{\times}$. Multiplicando por la matriz adjunta $\adj(E_k - A)$ obtenemos $\det(E_k - A) \mathbf{m} = \mathbf{0}$, de donde $\mathbf{m} = \mathbf{0}$ y $M = 0$.
+\end{proof}
+
+\begin{teorema}[Desigualdad fundamental de multiplicidades]
+\label{teo:desigualdad-mult}
+Sean $C = V(f)$ y $D = V(g)$ dos curvas afines, $p \in \A^2$, y sean $r := \mult_p(C)$ y $s := \mult_p(D)$. Entonces
+\[
+    \mu_p(C, D) \ge \mult_p(C) \cdot \mult_p(D) = rs.
+\]
+Más aún, se da la igualdad $\mu_p(C, D) = rs$ si y solo si $C$ y $D$ no comparten ninguna recta tangente en $p$.
+\end{teorema}
+
+\begin{proof}
+Por invariancia afín, suponemos $p = o = (0,0)$. Si $r = 0$ o $s = 0$, entonces $o \notin C \cap D$, luego $\mu_o(C, D) = 0 = rs$ y el enunciado es trivialmente cierto. Supongamos pues $r \ge 1$ y $s \ge 1$.
+
+Escribamos $f = f_r + f_{>r}$ y $g = g_s + g_{>s}$, donde $f_r \in \K[x,y]_r$ y $g_s \in \K[x,y]_s$ son las formas iniciales no nulas de $f$ y $g$, mientras que $f_{>r} \in I_o^{r+1}$ y $g_{>s} \in I_o^{s+1}$. Puesto que $\K$ es algebraicamente cerrado, $f_r$ y $g_s$ factorizan en producto de formas lineales (las rectas tangentes en $o$), de modo que $C$ y $D$ no comparten ninguna recta tangente en $o$ si y solo si $\gcd(f_r, g_s) = 1$ en $\K[x,y]$.
+
+Sea $R := \OO_o$, $I := I_o$ y $J := \langle f, g \rangle R$. Como $J \subseteq J + I^{r+s}$, la proyección canónica $R/J \twoheadrightarrow R/(J + I^{r+s})$ implica
+\begin{equation}
+\label{eq:cota-J-Irs}
+    \mu_o(f, g) = \dim_{\K}(R / J) \ge \dim_{\K}\bigl(R / (J + I^{r+s})\bigr).
+\end{equation}
+Para calcular el miembro derecho, consideremos la aplicación $\K$-lineal
+\[
+    \Phi : (R / I^s) \oplus (R / I^r) \longrightarrow R / I^{r+s}, \qquad
+    \Phi(\bar{a}, \bar{b}) := \overline{a f + b g} \pmod{I^{r+s}}.
+\]
+Como $f \in I^r$ y $g \in I^s$, si $a \in I^s$ y $b \in I^r$ entonces $af + bg \in I^{r+s}$, luego $\Phi$ está bien definida. Su imagen es exactamente $(J + I^{r+s}) / I^{r+s}$, por lo que tenemos la sucesión exacta de espacios de dimensión finita
+\[
+    0 \longrightarrow \ker(\Phi) \longrightarrow (R/I^s) \oplus (R/I^r) \xrightarrow{\;\Phi\;} R/I^{r+s} \longrightarrow R/(J + I^{r+s}) \longrightarrow 0.
+\]
+Por el Lema~\ref{lem:truncamiento}, $\dim_{\K}(R/I^n) = \frac{n(n+1)}{2}$. La suma alternada de dimensiones arroja:
+\begin{align*}
+    \dim_{\K}\bigl(R / (J + I^{r+s})\bigr)
+    &= \dim_{\K}(R/I^{r+s}) - \dim_{\K}(R/I^s) - \dim_{\K}(R/I^r) + \dim_{\K}\ker(\Phi) \\
+    &= \frac{(r+s)(r+s+1)}{2} - \frac{s(s+1)}{2} - \frac{r(r+1)}{2} + \dim_{\K}\ker(\Phi) \\
+    &= rs + \dim_{\K}\ker(\Phi).
+\end{align*}
+Combinando esta identidad con \eqref{eq:cota-J-Irs} obtenemos inmediatamente la desigualdad buscada:
+\begin{equation}
+\label{eq:desig-ker}
+    \mu_o(f, g) \ge rs + \dim_{\K}\ker(\Phi) \ge rs.
+\end{equation}
+
+Analicemos ahora el caso de igualdad:
+
+$(\Rightarrow)$ Supongamos que $\mu_o(f, g) = rs$. De \eqref{eq:desig-ker} se deduce que $\ker(\Phi) = 0$. Si $C$ y $D$ compartieran una recta tangente $V(\ell)$ en $o$ (con $\ell \in \K[x,y]_1$ lineal no nula), entonces podríamos factorizar $f_r = \ell \tilde{f}$ y $g_s = \ell \tilde{g}$, donde $\tilde{f} \in \K[x,y]_{r-1}$ y $\tilde{g} \in \K[x,y]_{s-1}$ son homogéneos no nulos. Como $\deg \tilde{g} = s - 1 < s$, se tiene $\overline{\tilde{g}} \neq 0$ en $R/I^s$ (por el Lema~\ref{lem:truncamiento}), luego $(\overline{\tilde{g}}, \overline{-\tilde{f}}) \neq (0,0)$. Sin embargo,
+\[
+    \tilde{g} f - \tilde{f} g = (\tilde{g} f_r - \tilde{f} g_s) + \tilde{g} f_{>r} - \tilde{f} g_{>s}
+    = \tilde{g} f_{>r} - \tilde{f} g_{>s} \in I^{(s-1)+(r+1)} + I^{(r-1)+(s+1)} = I^{r+s},
+\]
+así que $\Phi(\overline{\tilde{g}}, \overline{-\tilde{f}}) = 0$, contradiciendo que $\ker(\Phi) = 0$. Por tanto, $C$ y $D$ no comparten ninguna recta tangente en $o$.
+
+$(\Leftarrow)$ Recíprocamente, supongamos que $\gcd(f_r, g_s) = 1$ en $\K[x,y]$. Debemos demostrar dos hechos: (i) $\ker(\Phi) = 0$, y (ii) $I^{r+s} \subseteq J$ (de modo que \eqref{eq:cota-J-Irs} sea una igualdad).
+
+Para (i), tomemos $(\bar{a}, \bar{b}) \in \ker(\Phi)$. Por el Lema~\ref{lem:truncamiento}, podemos representar $\bar{a}$ y $\bar{b}$ por polinomios $a, b \in \K[x,y]$ de grados $< s$ y $< r$, respectivamente. Si $(a, b) \neq (0,0)$, sean $a_k$ y $b_\ell$ las partes homogéneas no nulas de menor grado de $a$ y $b$ (con $k < s$ si $a \neq 0$, y $\ell < r$ si $b \neq 0$; ponemos $k = \infty$ si $a = 0$, $\ell = \infty$ si $b = 0$). Sea $m := \min(k+r, \ell+s) < r+s$. Como $af + bg \in I^{r+s}$, la parte homogénea de grado $m$ de $af + bg$ debe ser cero:
+\begin{itemize}[leftmargin=2em]
+    \item Si $k + r < \ell + s$, resulta $a_k f_r = 0$, imposible.
+    \item Si $\ell + s < k + r$, resulta $b_\ell g_s = 0$, imposible.
+    \item Si $k + r = \ell + s$, resulta $a_k f_r + b_\ell g_s = 0$, luego $g_s \mid a_k f_r$. Como $\gcd(f_r, g_s) = 1$, se deduce $g_s \mid a_k$, lo cual es imposible pues $a_k \neq 0$ y $\deg(a_k) = k < s = \deg(g_s)$.
+\end{itemize}
+Así pues, $a = b = 0$ y $\ker(\Phi) = 0$.
+
+Para (ii), consideremos la aplicación $\K$-lineal entre espacios de polinomios homogéneos
+\[
+    \psi : \K[x,y]_{s-1} \oplus \K[x,y]_{r-1} \longrightarrow \K[x,y]_{r+s-1}, \qquad
+    \psi(A, B) := A f_r + B g_s.
+\]
+Si $\psi(A, B) = 0$, entonces $A f_r = -B g_s$; como $\gcd(f_r, g_s) = 1$ y $\deg A \le s-1 < s = \deg g_s$, resulta necesariamente $A = B = 0$. Así $\psi$ es inyectiva. Además,
+\[
+    \dim_{\K}\bigl(\K[x,y]_{s-1} \oplus \K[x,y]_{r-1}\bigr) = s + r = \dim_{\K}\bigl(\K[x,y]_{r+s-1}\bigr),
+\]
+por lo que $\psi$ es un isomorfismo. En particular, todo monomio $h \in \K[x,y]_{r+s-1}$ se escribe como
+\[
+    h = A f_r + B g_s = (A f + B g) - (A f_{>r} + B g_{>s}) \in J + I^{r+s}.
+\]
+Esto prueba que $I^{r+s-1} \subseteq J + I^{r+s}$. Considerando el $R$-módulo finitamente generado $M := (J + I^{r+s-1}) / J$, tenemos
+\[
+    I \cdot M = (J + I^{r+s}) / J = (J + I^{r+s-1}) / J = M.
+\]
+Por el Lema de Nakayama (Lema~\ref{lem:nakayama}), $M = 0$, es decir, $I^{r+s-1} \subseteq J$. En particular $I^{r+s} \subseteq J$, de donde $R/J = R/(J + I^{r+s})$ y, finalmente, $\mu_o(f, g) = rs$.
+\end{proof}
+
+\begin{observacion}
+La demostración anterior muestra incluso algo más fuerte: cuando $C$ y $D$ no comparten tangentes en $p$, el ideal $\langle f, g \rangle \OO_p$ contiene a $I_p^{r+s-1}$ (lo cual generaliza el caso transversal $r = s = 1$, donde $I_p^1 = I_p = \langle f, g \rangle$).
+\end{observacion}
+
+\subsection{Axiomas de Fulton y unicidad}
+
+Las propiedades que hemos demostrado caracterizan de manera \emph{única} a la multiplicidad de intersección, tal como formuló W.\ Fulton.
+
+\begin{teorema}[Caracterización axiomática de Fulton]
+\label{teo:fulton}
+Existe una única función que asigna a cada terna $(p, f, g)$ —con $p \in \A^2$ y $f, g \in \K[x,y]$ no nulos— un elemento $\mu_p(f, g) \in \Z_{\ge 0} \cup \{\infty\}$ verificando los siguientes siete axiomas:
+\begin{enumerate}[label=\emph{(A\arabic*)}]
+    \item $\mu_p(f, g) = \infty$ si y solo si $f$ y $g$ comparten un factor irreducible que se anula en $p$.
+    \item $\mu_p(f, g) = 0$ si y solo si $p \notin V(f, g)$; además $\mu_p(f,g)$ depende únicamente de los factores de $f$ y $g$ que se anulan en $p$.
+    \item \emph{(Invariancia afín)} $\mu_{\varphi(p)}(f \circ \varphi^{-1}, g \circ \varphi^{-1}) = \mu_p(f, g)$ para toda afinidad invertible $\varphi : \A^2 \to \A^2$.
+    \item \emph{(Simetría)} $\mu_p(f, g) = \mu_p(g, f)$.
+    \item \emph{(Desigualdad de multiplicidades)} $\mu_p(f, g) \ge \mult_p(f)\mult_p(g)$, con igualdad si y solo si $V(f)$ y $V(g)$ no comparten rectas tangentes en $p$. (En particular, $\mu_o(x, y) = 1$.)
+    \item \emph{(Aditividad)} $\mu_p(f, gh) = \mu_p(f, g) + \mu_p(f, h)$ para todo $h \in \K[x,y] \setminus \{0\}$.
+    \item \emph{(Invariancia por múltiplos)} $\mu_p(f, g + fh) = \mu_p(f, g)$ para todo $h \in \K[x,y]$.
+\end{enumerate}
+\end{teorema}
+
+\begin{proof}
+\emph{Existencia:} La definición $\mu_p(f,g) = \dim_{\K}(\OO_p/\langle f,g\rangle)$ satisface (A1)--(A7) en virtud del Teorema~\ref{teo:finitud}, el Lema~\ref{lem:mu-uno}, la Proposición~\ref{prop:basicas}, el Teorema~\ref{teo:desigualdad-mult} y la Proposición~\ref{prop:aditividad}.
+
+\emph{Unicidad:} Sea $\mu_p$ cualquier función que cumpla (A1)--(A7) (de hecho, bastan (A1)--(A4), $\mu_o(x,y) = 1$, (A6) y (A7)). Si $\mu_p(f,g) = \infty$ o $\mu_p(f,g) = 0$, su valor queda determinado por (A1) y (A2). Procedemos por inducción fuerte sobre $n := \mu_p(f,g) \in \Z_{\ge 1}$: fijado $n \ge 1$, suponemos que cualquier par con multiplicidad estrictamente menor que $n$ tiene su valor unívocamente determinado.
+
+Por (A3) podemos suponer $p = o = (0,0)$. Consideremos los polinomios en una variable $f(x,0), g(x,0) \in \K[x]$ y sus grados $r := \deg_x f(x,0)$ y $s := \deg_x g(x,0)$ (con la convención $\deg 0 = -\infty$).
+
+\emph{Caso 1:} $f(x,0) = 0$. Entonces $y \mid f$ en $\K[x,y]$, así que $f = y f_1$. Como $\mu_o(f,g) < \infty$, por (A1) se tiene $y \nmid g$, luego $g(x,0) \neq 0$. Como $g(0,0) = 0$, escribimos $g(x,0) = x^m \tilde{g}(x)$ con $m \ge 1$ y $\tilde{g}(0) \neq 0$. Aplicando (A6), (A7), (A2) y $\mu_o(y,x) = 1$:
+\[
+    \mu_o(y, g) = \mu_o\bigl(y, g(x,0)\bigr) = \mu_o(y, x^m \tilde{g}(x)) = m\,\mu_o(y, x) + \mu_o(y, \tilde{g}) = m \cdot 1 + 0 = m \ge 1.
+\]
+Por (A6) nuevamente, $\mu_o(f, g) = \mu_o(y, g) + \mu_o(f_1, g) = m + \mu_o(f_1, g)$. Como $m \ge 1$, se cumple $\mu_o(f_1, g) = n - m < n$, luego $\mu_o(f_1, g)$ está unívocamente determinado por hipótesis de inducción, y por ende también $\mu_o(f, g)$.
+
+\emph{Caso 2:} $g(x,0) = 0$. Es análogo al Caso~1 usando la simetría (A4).
+
+\emph{Caso 3:} $f(x,0) \neq 0$ y $g(x,0) \neq 0$. Como ambos se anulan en $x = 0$, sus grados cumplen $r \ge 1$ y $s \ge 1$. Usamos ahora inducción secundaria sobre $r + s$. Por simetría (A4), suponemos $r \ge s$. Sean $a, b \in \K^{\times}$ los coeficientes directores de $f(x,0)$ y $g(x,0)$, respectivamente, y definamos
+\[
+    f' := f - \frac{a}{b} x^{r-s} g.
+\]
+Por (A7), $\mu_o(f, g) = \mu_o(f', g)$. Además, los términos de grado $r$ de $f(x,0)$ y $(a/b)x^{r-s}g(x,0)$ se cancelan, por lo que $\deg_x f'(x,0) < r$. Repitiendo este paso, la suma $r + s$ decrece estrictamente en cada iteración, de modo que en un número finito de pasos se alcanza necesariamente el Caso~1 o el Caso~2, donde el valor queda unívocamente determinado.
+\end{proof}
+
+%======================================================================
+\section{Cálculo de multiplicidades, esquema de reducción y ejemplos}
+\label{sec:calculo-ejemplos}
+%======================================================================
+
+\subsection{Intersección de una curva con una recta}
+
+\begin{ejemplo}[Ejemplo~14.4.1: intersección con el eje $y = 0$]
+\label{ej:eje-x}
+Sea $o = (0,0) \in \A^2$ y sea $f \in \K[x,y]$ un polinomio no constante tal que $y \nmid f$. Escribamos $f(x,0) = x^m \tilde{g}(x)$ con $m = \ord_{x=0} f(x,0) \ge 0$ y $\tilde{g}(0) \neq 0$. Como $f(x,y) - f(x,0)$ es divisible por $y$, la Proposición~\ref{prop:basicas}\emph{(3)} y la aditividad producen:
+\begin{align*}
+    \mu_o(y, f)
+    &= \mu_o\bigl(y, f(x,0)\bigr) && \text{(Proposición~\ref{prop:basicas}\emph{(3)})} \\
+    &= \mu_o\bigl(y, x^m \tilde{g}(x)\bigr) && \text{(con $\tilde{g}(0) \neq 0$)} \\
+    &= \mu_o(y, x^m) && \text{(pues $\tilde{g} \in \OO_o^{\times}$)} \\
+    &= m\,\mu_o(y, x) && \text{(Proposición~\ref{prop:aditividad})} \\
+    &= m = \ord_{x=0} f(x,0) && \text{(pues $\langle y, x\rangle = I_o$)}.
+\end{align*}
+Si $y \mid f$, entonces $\mu_o(y, f) = \infty$ (Teorema~\ref{teo:finitud}), lo que coincide con $\ord_{x=0}(0) = \infty$.
+\end{ejemplo}
+
+\begin{corolario}[Intersección con una recta arbitraria y caracterización de $T_p C$]
+\label{cor:curva-recta}
+Sea $C = V(f) \subseteq \A^2$ una curva y $L \subseteq \A^2$ una recta que pasa por $p \in \A^2$, parametrizada como $t \mapsto p + t v$ ($v \in \K^2 \setminus \{0\}$). Entonces:
+\[
+    \mu_p(C, L) = \ord_{t=0} f(p + tv) \ge \mult_p(C),
+\]
+con desigualdad estricta $\mu_p(C, L) > \mult_p(C)$ si y solo si $L$ es una recta tangente a $C$ en $p$. En particular, si $p$ es un punto suave de $C$, la recta tangente $T_p C$ es la \emph{única} recta por $p$ que satisface $\mu_p(C, L) \ge 2$ (y $\mu_p(C, T_p C) \ge 3$ caracteriza precisamente los puntos de inflexión).
+\end{corolario}
+
+\begin{proof}
+Aplicando una afinidad invertible que envíe $p \mapsto o = (0,0)$ y $L$ sobre el eje $y = 0$ (con parámetro $x = t$), el Ejemplo~\ref{ej:eje-x} da inmediatamente $\mu_p(C, L) = \ord_{t=0} f(p + tv)$. Como $\mult_p(L) = 1$, el Teorema~\ref{teo:desigualdad-mult} garantiza $\mu_p(C,L) \ge \mult_p(C)$, con igualdad si y solo si $L$ no es tangente a $C$ en $p$.
+\end{proof}
+
+\subsection{Esquema de reducción y análisis de terminación}
+
+En la práctica manual resulta a menudo muy cómodo reducir el \emph{menor} orden de anulación en $x = 0$ de $f(x,0)$ y $g(x,0)$, como se recoge en la Sección~14.5 de las notas:
+
+\begin{tcolorbox}[
+    enhanced, breakable,
+    colback=fondogris, colframe=grisborde,
+    boxrule=0.6pt, arc=2pt,
+    left=10pt, right=10pt, top=6pt, bottom=6pt,
+    title={\small\textbf{Esquema de reducción local para $\mu_o(f, g)$} ($f, g$ coprimos que se anulan en $o = (0,0)$)},
+    coltitle=black, colbacktitle=fondoazul
+]
+\begin{enumerate}[label=\arabic*., leftmargin=1.8em, itemsep=2pt]
+    \item Si $y \mid f$, devolver $\ord_{x=0} g(x,0) + \mu_o(f/y,\, g)$ (y análogamente si $y \mid g$).
+    \item Escribir $f(x,0) = a x^m + \text{términos de grado} > m$ y $g(x,0) = b x^n + \text{términos de grado} > n$, con $a, b \neq 0$.
+    \item Si $m < n$, intercambiar $f$ y $g$ (por simetría).
+    \item Reemplazar $f$ por $f' := f - \frac{a}{b} x^{m-n} g$ y continuar con $\mu_o(f', g)$.
+\end{enumerate}
+\end{tcolorbox}
+
+\begin{observacion}[Alcance del esquema y algoritmos terminantes (Sección~14.6)]
+\label{obs:terminacion}
+Cada paso del esquema anterior preserva $\mu_o(f,g)$ y aumenta estrictamente el orden $\ord_{x=0} f'(x,0) > m$. Sin embargo, \emph{el mero aumento del orden en $x = 0$ no garantiza por sí solo la terminación}: al restar $(a/b)x^{m-n} g$, pueden introducirse términos de grado superior en $f'(x,0)$ y, si no se controla el grado, la recursión podría incrementar indefinidamente el orden sin anular nunca $f(x,0)$ por completo.
+
+Existen dos soluciones completamente rigurosas a este problema:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Algoritmo terminante de Fulton (por grados):} En lugar de cancelar el término de \emph{menor} grado de $f(x,0)$ y $g(x,0)$, se cancela el término de \emph{mayor} grado $\deg_x f(x,0)$ frente a $\deg_x g(x,0)$, exactamente como en el Caso~3 de la demostración del Teorema~\ref{teo:fulton}. Como la suma $\deg_x f(x,0) + \deg_x g(x,0)$ decrece estrictamente, la terminación está garantizada en un número finito de pasos (y cuando $f$ y $g$ no comparten componente por $o$, la finitud de $\mu_o(f,g)$ asegura que el número de divisiones por $y$ también es finito).
+    \item \textbf{Bases estándar (órdenes monomiales locales):} En álgebra computacional local (como en \textsc{Singular} o \textsc{Magma}), el cálculo general de $\dim_{\K}(\OO_o / I)$ para cualquier ideal $I \subseteq \OO_o$ se formula mediante el algoritmo de Mora para calcular una \emph{base estándar} respecto a un orden monomial local (donde $1 > x, y$), permitiendo leer directamente los monomios estándar que forman una $\K$-base del cociente $\OO_o / I$.
+\end{itemize}
+\end{observacion}
+
+\subsection{Ejemplos desarrollados paso a paso}
+
+\begin{ejemplo}[Ejemplo~14.6.1: intersección de dos cúspides en el origen]
+\label{ej:dos-cuspides}
+Calculemos $\mu_o(C, D)$ en $o = (0,0)$ para las curvas cúspide $C : y^2 - x^3 = 0$ y $D : x^2 - y^3 = 0$ por \emph{tres métodos independientes}:
+
+\emph{Método 1 (reducción paso a paso):}
+\begin{align*}
+    \mu_o(y^2 - x^3,\, x^2 - y^3)
+    &= \mu_o\bigl((y^2 - x^3) + x(x^2 - y^3),\, x^2 - y^3\bigr) && \text{(Prop.~\ref{prop:basicas}\emph{(3)})} \\
+    &= \mu_o(y^2 - x y^3,\, x^2 - y^3) \\
+    &= \mu_o\bigl(y^2(1 - xy),\, x^2 - y^3\bigr) \\
+    &= \mu_o(y^2,\, x^2 - y^3) + \mu_o(1 - xy,\, x^2 - y^3) && \text{(Prop.~\ref{prop:aditividad})} \\
+    &= 2\,\mu_o(y,\, x^2 - y^3) + 0 && \text{($1 - xy \in \OO_o^{\times}$)} \\
+    &= 2\,\mu_o(y, x^2) = 4\,\mu_o(y, x) = 4.
+\end{align*}
+
+\emph{Método 2 (base explícita del cociente $\OO_o / \langle y^2 - x^3, x^2 - y^3\rangle$):} Sea $J := \langle y^2 - x^3, x^2 - y^3 \rangle \OO_o$. Claramente $y^2 - x^3 = y^2 - x \cdot x^2$ y $x^2 - y^3 = x^2 - y \cdot y^2$ pertenecen a $\langle x^2, y^2 \rangle \OO_o$, luego $J \subseteq \langle x^2, y^2 \rangle \OO_o$. Recíprocamente, en $J$ tenemos:
+\[
+    y^2(1 - xy) = (y^2 - x^3) + x(x^2 - y^3) \in J, \qquad
+    x^2(1 - xy) = (x^2 - y^3) + y(y^2 - x^3) \in J.
+\]
+Como $1 - xy \in \OO_o^{\times}$, se deduce que $x^2 \in J$ e $y^2 \in J$, por lo que $J = \langle x^2, y^2 \rangle \OO_o$. En consecuencia,
+\[
+    \OO_o / J = \OO_o / \langle x^2, y^2 \rangle \cong \K[x,y] / \langle x^2, y^2 \rangle,
+\]
+que tiene por $\K$-base explícita $\{1, \bar{x}, \bar{y}, \overline{xy}\}$, confirmando $\mu_o(C, D) = 4$.
+
+\emph{Método 3 (desigualdad fundamental):} En el origen, $\mult_o(C) = 2$ con única recta tangente $y = 0$ (forma inicial $y^2$), y $\mult_o(D) = 2$ con única recta tangente $x = 0$ (forma inicial $x^2$). Al no compartir ninguna recta tangente, el Teorema~\ref{teo:desigualdad-mult} da directamente $\mu_o(C, D) = 2 \cdot 2 = 4$.
+\end{ejemplo}
+
+\begin{ejemplo}[Cúspide con rectas, nodo y curva con tangente común]
+\label{ej:cuspide-nodo}
+Sea $C : y^2 - x^3 = 0$ la cúspide en $o = (0,0)$, que tiene $\mult_o(C) = 2$ y única recta tangente $y = 0$.
+\begin{enumerate}[label=\emph{(\arabic*)}]
+    \item \emph{Con su recta tangente $L_1 : y = 0$:} Por el Ejemplo~\ref{ej:eje-x},
+    \[
+        \mu_o(y^2 - x^3,\, y) = \ord_{x=0}(-x^3) = 3 > \mult_o(C) \cdot \mult_o(L_1) = 2.
+    \]
+    \item \emph{Con la recta transversal $L_2 : x = 0$:} Intercambiando los roles de $x$ e $y$,
+    \[
+        \mu_o(y^2 - x^3,\, x) = \ord_{y=0}(y^2) = 2 = \mult_o(C) \cdot \mult_o(L_2).
+    \]
+    \item \emph{Con el nodo $N : y^2 - x^2 - x^3 = 0$:} Restando la primera ecuación de la segunda:
+    \[
+        \mu_o(y^2 - x^3,\, y^2 - x^2 - x^3) = \mu_o(y^2 - x^3,\, -x^2) = 2\,\mu_o(y^2 - x^3,\, x) = 2 \cdot 2 = 4.
+    \]
+    Esto concuerda con el Teorema~\ref{teo:desigualdad-mult}: la forma inicial de $N$ es $y^2 - x^2 = (y-x)(y+x)$, cuyas rectas tangentes $y = \pm x$ son distintas de $y = 0$, luego $\mu_o(C, N) = 2 \cdot 2 = 4$.
+    \item \emph{Con la curva $E : y^2 - x^4 = 0$ (tangente común):} Aquí $E$ tiene $\mult_o(E) = 2$ y comparte la recta tangente $y = 0$ con $C$. Efectivamente, la desigualdad es estricta:
+    \[
+        \mu_o(y^2 - x^3,\, y^2 - x^4) = \mu_o\bigl(y^2 - x^3,\, x^3(1 - x)\bigr) = 3\,\mu_o(y^2 - x^3,\, x) = 6 > 2 \cdot 2 = 4.
+    \]
+\end{enumerate}
+\end{ejemplo}
+
+\begin{ejemplo}[Circunferencias tangentes y parábola con recta o cúbica]
+\label{ej:circunferencias-parabola}
+\begin{enumerate}[label=\emph{(\arabic*)}]
+    \item \emph{Dos circunferencias tangentes:} Consideremos $C_1 : x^2 + y^2 - 2y = 0$ (centro $(0,1)$, radio $1$) y $C_2 : x^2 + y^2 - 4y = 0$ (centro $(0,2)$, radio $2$) en $o = (0,0)$ (suponiendo $\car(\K) \neq 2$). Ambas son suaves en $o$ con recta tangente común $y = 0$. Restando ambas ecuaciones:
+    \[
+        \mu_o(x^2 + y^2 - 2y,\, x^2 + y^2 - 4y)
+        = \mu_o(x^2 + y^2 - 2y,\, -2y)
+        = \mu_o(x^2 + y^2 - 2y,\, y)
+        = \mu_o(x^2, y) = 2.
+    \]
+    \item \emph{Parábola con su tangente y con una cúbica:} Sea $P : y - x^2 = 0$. Con el eje $y = 0$ (su recta tangente en $o$),
+    \[
+        \mu_o(y - x^2,\, y) = \mu_o(-x^2,\, y) = 2.
+    \]
+    Con la cúbica $Q : y - x^3 = 0$, ambas son suaves en $o$ y comparten la tangente $y = 0$:
+    \[
+        \mu_o(y - x^2,\, y - x^3)
+        = \mu_o\bigl(y - x^2,\, x^2(1 - x)\bigr)
+        = 2\,\mu_o(y - x^2,\, x)
+        = 2\,\mu_o(y,\, x) = 2.
+    \]
+    En cambio, en el otro punto de intersección $p = (1,1) \in P \cap Q$, el jacobiano es
+    \[
+        J_{(1,1)}(y - x^2,\, y - x^3) = \det \begin{pmatrix} -2 & 1 \\ -3 & 1 \end{pmatrix} = 1 \neq 0,
+    \]
+    luego la intersección en $(1,1)$ es transversal: $\mu_{(1,1)}(P, Q) = 1$.
+\end{enumerate}
+\end{ejemplo}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.95]
+
+% --- Panel 1: Intersección transversal (mu_o = 1) ---
+\begin{scope}[shift={(0,0)}]
+    \draw[->, gray!70] (-1.8,0) -- (1.9,0) node[right, black] {\scriptsize $x$};
+    \draw[->, gray!70] (0,-1.6) -- (0,1.8) node[above, black] {\scriptsize $y$};
+    % Curvas y = x y y = -x
+    \draw[thick, azuloscuro, domain=-1.3:1.4] plot (\x, {\x});
+    \draw[thick, red!75!black, domain=-1.3:1.4] plot (\x, {-\x});
+    \fill[black] (0,0) circle (2pt);
+    \node[azuloscuro, right] at (1.15,1.25) {\scriptsize $y = x$};
+    \node[red!75!black, right] at (1.0,-1.25) {\scriptsize $y = -x$};
+    \node[align=center] at (0,-2.2) {\small (a) Intersección transversal\\[-1pt] \small $\mu_o = 1 = 1 \cdot 1$};
+\end{scope}
+
+% --- Panel 2: Tangencia simple (mu_o = 2) ---
+\begin{scope}[shift={(5.3,0)}]
+    \draw[->, gray!70] (-1.8,0) -- (1.9,0) node[right, black] {\scriptsize $x$};
+    \draw[->, gray!70] (0,-1.6) -- (0,1.8) node[above, black] {\scriptsize $y$};
+    % Parábola y = x^2 y tangente y = 0
+    \draw[thick, azuloscuro, domain=-1.25:1.25, samples=60] plot (\x, {\x*\x});
+    \draw[very thick, red!75!black] (-1.6,0) -- (1.6,0);
+    \fill[black] (0,0) circle (2pt);
+    \node[azuloscuro, right] at (1.05,1.45) {\scriptsize $y = x^2$};
+    \node[red!75!black, below] at (1.2,-0.1) {\scriptsize $y = 0$};
+    \node[align=center] at (0,-2.2) {\small (b) Tangencia simple\\[-1pt] \small $\mu_o = 2 > 1 \cdot 1$};
+\end{scope}
+
+% --- Panel 3: Dos cúspides en el origen (mu_o = 4) ---
+\begin{scope}[shift={(10.6,0)}]
+    \draw[->, gray!70] (-1.6,0) -- (1.9,0) node[right, black] {\scriptsize $x$};
+    \draw[->, gray!70] (0,-1.6) -- (0,1.8) node[above, black] {\scriptsize $y$};
+    % Cúspide y^2 = x^3 (x = t^2, y = t^3)
+    \draw[thick, azuloscuro, domain=-1.15:1.15, samples=80] plot ({\x*\x}, {\x*\x*\x});
+    % Cúspide x^2 = y^3 (x = t^3, y = t^2)
+    \draw[thick, red!75!black, domain=-1.15:1.15, samples=80] plot ({\x*\x*\x}, {\x*\x});
+    \fill[black] (0,0) circle (2pt);
+    \node[azuloscuro, right] at (1.05,-1.1) {\scriptsize $y^2 = x^3$};
+    \node[red!75!black, left] at (-0.85,1.25) {\scriptsize $x^2 = y^3$};
+    \node[align=center] at (0,-2.2) {\small (c) Punto singular (dos cúspides)\\[-1pt] \small $\mu_o = 4 = 2 \cdot 2$};
+\end{scope}
+
+\end{tikzpicture}
+\caption{Comparación geométrica de multiplicidades de intersección en el origen $o = (0,0)$: (a) intersección transversal de dos rectas ($\mu_o = 1$); (b) tangencia simple entre una parábola y su recta tangente ($\mu_o = 2$, desigualdad estricta en el Teorema~\ref{teo:desigualdad-mult}); (c) intersección de dos cúspides con conos tangentes distintos $y^2 = 0$ y $x^2 = 0$ ($\mu_o = 4$, igualdad en el Teorema~\ref{teo:desigualdad-mult}).}
+\label{fig:multiplicidades}
+\end{figure}
+
+\end{document}

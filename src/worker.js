@@ -1,6 +1,8 @@
 /**
- * Isolated Web Worker for client-side WASM pdflatex compilation.
- * Stub implementation — completed by Agent 2 (Compiler & Worker).
+ * Isolated ES Module Web Worker for client-side WASM pdflatex compilation.
+ * Powered by precompiled BusyTeX (busytex.wasm + busytex.js) and a local
+ * self-contained TeX Live base bundle (texlive-basic.js + texlive-basic.data)
+ * served exclusively from /wasm/* (zero external compilation or TeX Live servers).
  *
  * Message Protocol:
  *   Incoming:
@@ -21,67 +23,1397 @@
  *       }
  */
 
+const PROJECT_DIR = '/project';
+const PDFLATEX_FMT = '/texlive/texmf-dist/texmf-var/web2c/pdftex/pdflatex.fmt';
+const BUSYTEX_MEM_HEADER_SIZE = 2 ** 26; // 64 MiB static data segment snapshot
+const MAX_RERUN_PASSES = 2;
+
+const TEX_ENV = Object.freeze({
+  TEXMFDIST: '/texlive/texmf-dist:/texmf/texmf-dist',
+  TEXMFVAR: '/texlive/texmf-dist/texmf-var',
+  TEXMFCNF: '/texlive/texmf-dist/web2c',
+  TEXMFLOG: '/tmp/texmf.log',
+  TEXFONTMAPS:
+    '.:/texmf/texmf-dist/texmf-var/fonts/map//:/texlive/texmf-dist/texmf-var/fonts/map//:/texlive/texmf-dist/fonts/map//',
+  FONTCONFIG_PATH: '/texlive',
+});
+
+const WASM_ASSETS = Object.freeze({
+  busytexJs: 'busytex.js',
+  busytexWasm: 'busytex.wasm',
+  texliveJs: 'texlive-basic.js',
+  texliveData: 'texlive-basic.data',
+  texliveExtraTar: 'texlive-extra.tar.gz',
+});
+
 /**
  * Phase 2 Architectural Hook: Dynamic TeX Package CDN Resolution.
- * When MEMFS encounters ENOENT for a missing `.sty`/`.cls`/TeX asset, Agent 2's
- * filesystem hook routes through this resolver. In MVP it records the missing
- * package name and returns null; Phase 2 will resolve via Cloudflare R2 + ls-R + IndexedDB.
+ *
+ * When MEMFS/pdflatex encounters ENOENT for a missing `.sty`/`.cls`/TeX asset
+ * (not satisfied by any directory in TEXMFDIST), compilation routes missing
+ * package lookups through this resolver.
+ *
+ * In MVP: records the missing package filename and returns `null`.
+ * In Phase 2: resolve via Cloudflare R2 + TeX Live `ls-R` index + IndexedDB cache,
+ * returning the file bytes (`Uint8Array`) so the worker can mount it into
+ * `/texmf/texmf-dist/tex/latex/` and retry compilation transparently.
  *
  * @param {string} filename
- * @param {{ missingPackages: Set<string> }} context
+ * @param {{ missingPackages: Set<string>, missingLookupPaths?: Set<string> }} context
  * @returns {Promise<Uint8Array | null>}
  */
-async function resolveMissingPackageHook(filename, context) {
-  if (filename) {
+export async function resolveMissingPackageHook(filename, context) {
+  if (filename && context?.missingPackages) {
     context.missingPackages.add(filename);
   }
   return null;
 }
 
-self.addEventListener('message', async (event) => {
-  const msg = event.data;
-  if (!msg || typeof msg !== 'object') return;
+/**
+ * Resolve the base URL for `/wasm/*` assets so it works in Vite dev (`/src/worker.js`),
+ * Vite production build (`/assets/worker-*.js`), and sub-path deployments.
+ *
+ * @param {string} [wasmBaseUrl]
+ * @returns {string}
+ */
+function normalizeWasmBaseUrl(wasmBaseUrl) {
+  const raw = typeof wasmBaseUrl === 'string' && wasmBaseUrl.trim() ? wasmBaseUrl.trim() : './wasm/';
+  if (/^https?:\/\//i.test(raw)) {
+    return raw.endsWith('/') ? raw : `${raw}/`;
+  }
 
-  if (msg.type === 'INIT') {
+  const workerLoc = typeof self !== 'undefined' && self.location ? self.location.href : 'http://localhost/';
+  if (raw.startsWith('/')) {
+    const resolved = new URL(raw, workerLoc).href;
+    return resolved.endsWith('/') ? resolved : `${resolved}/`;
+  }
+
+  // Worker script typically lives under `/src/` (dev) or `/assets/` (build);
+  // relative `./wasm/` passed directly should resolve against app root (`../`).
+  const workerUrl = new URL(workerLoc);
+  const baseAnchor = /\/(src|assets)\/[^/]+$/.test(workerUrl.pathname)
+    ? new URL('../', workerUrl).href
+    : workerUrl.href;
+  const resolved = new URL(raw, baseAnchor).href;
+  return resolved.endsWith('/') ? resolved : `${resolved}/`;
+}
+
+/**
+ * Determine whether `url` is cross-origin relative to the worker's current origin.
+ *
+ * @param {string} url
+ * @returns {boolean}
+ */
+function isCrossOriginUrl(url) {
+  try {
+    if (typeof self === 'undefined' || !self.location?.origin || self.location.origin === 'null') {
+      return false;
+    }
+    return new URL(url, self.location.href).origin !== self.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Check whether the core WASM/data assets are already present in CacheStorage
+ * (populated by `public/sw.js`). Uses `{ ignoreVary: true }` so cross-origin
+ * CDN responses with `Vary: Origin` still match reliably.
+ *
+ * @param {string[]} urls
+ * @returns {Promise<boolean>}
+ */
+async function areAssetsInCacheStorage(urls) {
+  if (typeof self === 'undefined' || !('caches' in self)) {
+    return false;
+  }
+  try {
+    const matches = await Promise.all(urls.map((u) => self.caches.match(u, { ignoreVary: true })));
+    return matches.every(Boolean);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fetch a required WASM asset and tag network/HTTP errors distinctly.
+ * Explicitly requests CORS mode for cross-origin hosts (e.g. Cloudflare R2).
+ *
+ * @param {string} url
+ * @returns {Promise<Response>}
+ */
+async function fetchAsset(url) {
+  let response;
+  try {
+    const fetchOpts = isCrossOriginUrl(url)
+      ? { mode: 'cors', credentials: 'omit' }
+      : undefined;
+    response = fetchOpts ? await fetch(url, fetchOpts) : await fetch(url);
+  } catch (err) {
+    const netErr = new Error(`Network error fetching ${url}: ${err?.message || err}`);
+    netErr.errorType = 'NETWORK';
+    throw netErr;
+  }
+  if (response.type === 'opaque') {
+    const corsErr = new Error(
+      `Opaque CORS response fetching ${url}. Ensure CORS headers are enabled on the WASM host.`
+    );
+    corsErr.errorType = 'NETWORK';
+    throw corsErr;
+  }
+  if (!response.ok) {
+    const httpErr = new Error(`Failed to fetch ${url} (HTTP ${response.status})`);
+    httpErr.errorType = 'NETWORK';
+    throw httpErr;
+  }
+  return response;
+}
+
+/**
+ * Cached compiled engine state inside the worker.
+ */
+let configuredWasmBaseUrl = './wasm/';
+let loadedFromCache = false;
+/** @type {Promise<EngineState> | null} */
+let initPromise = null;
+/** @type {EngineState | null} */
+let engineState = null;
+/** @type {Promise<void>} */
+let compileQueue = Promise.resolve();
+
+/**
+ * @typedef {object} TarFileEntry
+ * @property {string} path
+ * @property {Uint8Array} data
+ *
+ * @typedef {object} EngineState
+ * @property {any} Module
+ * @property {Uint8Array} memHeader
+ * @property {WebAssembly.Module} wasmModule
+ * @property {Function} busytexFactory
+ * @property {string} texliveJsSource
+ * @property {ArrayBuffer} texliveDataBuffer
+ * @property {TarFileEntry[]} texliveExtraEntries
+ * @property {boolean} cached
+ */
+
+/**
+ * Decompress a gzip-compressed ArrayBuffer if gzip magic bytes (0x1f 0x8b) are present.
+ * Transparently passes through already-decompressed tar bytes (e.g. if an HTTP server
+ * served the asset with `Content-Encoding: gzip`).
+ *
+ * @param {ArrayBuffer} buffer
+ * @returns {Promise<Uint8Array>}
+ */
+async function decompressGzipIfNeeded(buffer) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    if (typeof DecompressionStream !== 'function') {
+      const err = new Error('Browser does not support DecompressionStream("gzip") for TeX Live extra packages.');
+      err.errorType = 'SYSTEM_WASM';
+      throw err;
+    }
+    const stream = new Response(bytes).body.pipeThrough(new DecompressionStream('gzip'));
+    const decompressed = await new Response(stream).arrayBuffer();
+    return new Uint8Array(decompressed);
+  }
+  return bytes;
+}
+
+/**
+ * Parse a POSIX ustar tar archive into relative path + Uint8Array byte views.
+ *
+ * @param {Uint8Array} tarBytes
+ * @returns {TarFileEntry[]}
+ */
+function parseUstarTar(tarBytes) {
+  /** @type {TarFileEntry[]} */
+  const entries = [];
+  const decoder = new TextDecoder('utf-8');
+
+  const readString = (start, length) => {
+    let end = start;
+    const limit = start + length;
+    while (end < limit && tarBytes[end] !== 0) {
+      end++;
+    }
+    return decoder.decode(tarBytes.subarray(start, end));
+  };
+
+  let offset = 0;
+  const total = tarBytes.byteLength;
+
+  while (offset + 512 <= total) {
+    // End-of-archive marker is two consecutive 512-byte zero blocks
+    let allZero = true;
+    for (let i = 0; i < 512; i++) {
+      if (tarBytes[offset + i] !== 0) {
+        allZero = false;
+        break;
+      }
+    }
+    if (allZero) break;
+
+    const name = readString(offset, 100);
+    const sizeOctal = readString(offset + 124, 12).trim();
+    const typeFlag = tarBytes[offset + 156];
+    const prefix = readString(offset + 345, 155);
+    const size = sizeOctal ? Number.parseInt(sizeOctal, 8) : 0;
+
+    if (!Number.isFinite(size) || size < 0) {
+      break;
+    }
+
+    const dataStart = offset + 512;
+    const dataEnd = dataStart + size;
+    if (dataEnd > total) {
+      break;
+    }
+
+    const isRegularFile = typeFlag === 0 || typeFlag === 0x30; // '\0' or '0'
+    if (isRegularFile && name) {
+      const rawPath = prefix ? `${prefix}/${name}` : name;
+      const safeRel = sanitizeProjectPath(rawPath);
+      if (safeRel) {
+        entries.push({
+          path: safeRel,
+          data: tarBytes.subarray(dataStart, dataEnd),
+        });
+      }
+    }
+
+    const paddedSize = Math.ceil(size / 512) * 512;
+    offset = dataStart + paddedSize;
+  }
+
+  return entries;
+}
+
+/**
+ * Unpack the local TeX Live extra overlay pack into `/texmf/texmf-dist`.
+ *
+ * @param {any} FS
+ * @param {TarFileEntry[]} entries
+ */
+function mountTexliveExtraOverlay(FS, entries) {
+  if (!Array.isArray(entries) || entries.length === 0) return;
+
+  const baseRoot = '/texmf/texmf-dist';
+  const createdDirs = new Set(['/', '/texmf', baseRoot]);
+  mkdirRecursive(FS, baseRoot);
+
+  const ensureDir = (dirPath) => {
+    if (createdDirs.has(dirPath)) return;
+    const parts = dirPath.split('/').filter(Boolean);
+    let current = '';
+    for (const part of parts) {
+      current += `/${part}`;
+      if (!createdDirs.has(current)) {
+        if (!FS.analyzePath(current).exists) {
+          FS.mkdir(current);
+        }
+        createdDirs.add(current);
+      }
+    }
+  };
+
+  for (const entry of entries) {
+    const fullPath = `${baseRoot}/${entry.path}`;
+    const lastSlash = fullPath.lastIndexOf('/');
+    if (lastSlash > 0) {
+      ensureDir(fullPath.slice(0, lastSlash));
+    }
+    FS.writeFile(fullPath, entry.data);
+  }
+}
+
+function postStatus(stage, extra = {}) {
+  if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
     self.postMessage({
       type: 'STATUS',
-      stage: 'ready',
-      cached: false,
-      message: 'Compiler worker stub ready (WASM engine pending Agent 2)',
+      stage,
+      ...extra,
     });
+  }
+}
+
+/**
+ * Instantiate a fresh BusyTeX Emscripten module from pre-fetched/compiled assets.
+ *
+ * @param {{ busytexFactory: Function, wasmModule: WebAssembly.Module, texliveJsSource: string, texliveDataBuffer: ArrayBuffer, texliveExtraEntries?: TarFileEntry[] }} bundle
+ * @returns {Promise<{ Module: any, memHeader: Uint8Array }>}
+ */
+async function instantiateBusytexModule(bundle) {
+  const { busytexFactory, wasmModule, texliveJsSource, texliveDataBuffer, texliveExtraEntries = [] } = bundle;
+
+  // Bind texlive-basic.js to a local package host instead of global BusytexPipeline,
+  // and deliver the already-fetched ArrayBuffer via a lightweight XHR shim so all
+  // caching goes cleanly through Service Worker CacheStorage (avoiding Emscripten's
+  // chunked IndexedDB race on >64MB .data files).
+  const resolvedBaseUrl = normalizeWasmBaseUrl(configuredWasmBaseUrl);
+  const locateAssetUrl = (file) => new URL(file || WASM_ASSETS.texliveData, resolvedBaseUrl).href;
+
+  const packageHost = {
+    preRun: [],
+    calledRun: false,
+    locateFile: (file) => locateAssetUrl(file || WASM_ASSETS.texliveData),
+  };
+
+  class PreloadedDataXHR {
+    open(_method, url) {
+      this.url = url;
+      this.responseURL = url;
+    }
+    send() {
+      this.status = 200;
+      this.statusText = 'OK';
+      this.response = texliveDataBuffer;
+      Promise.resolve().then(() => {
+        if (typeof this.onload === 'function') {
+          this.onload({});
+        }
+      });
+    }
+  }
+
+  const fakeLocation = { pathname: '/wasm/' };
+  const silentConsole = {
+    ...console,
+    error: () => {},
+  };
+
+  const runDataPackageLoader = new Function(
+    'BusytexPipeline',
+    'XMLHttpRequest',
+    'self',
+    'window',
+    'location',
+    'process',
+    'console',
+    texliveJsSource
+  );
+  runDataPackageLoader(
+    packageHost,
+    PreloadedDataXHR,
+    { indexedDB: undefined, location: fakeLocation },
+    undefined,
+    fakeLocation,
+    undefined,
+    silentConsole
+  );
+
+  const Module = {
+    thisProgram: '/bin/busytex',
+    noInitialRun: true,
+    outputStdout: '',
+    outputStderr: '',
+    locateFile(path) {
+      return locateAssetUrl(path);
+    },
+    preRun: [
+      () => {
+        Object.assign(Module.ENV, TEX_ENV);
+        if (!Module.FS.analyzePath(PROJECT_DIR).exists) {
+          Module.FS.mkdir(PROJECT_DIR);
+        }
+        if (!Module.FS.analyzePath('/texmf').exists) {
+          Module.FS.mkdir('/texmf');
+          Module.FS.mkdir('/texmf/texmf-dist');
+          Module.FS.mkdir('/texmf/texmf-dist/tex');
+          Module.FS.mkdir('/texmf/texmf-dist/tex/latex');
+        }
+        globalThis.LZ4 = Module.LZ4;
+      },
+      () => {
+        Object.setPrototypeOf(packageHost, Module);
+        for (const fn of packageHost.preRun) {
+          fn();
+        }
+      },
+    ],
+    instantiateWasm(imports, successCallback) {
+      WebAssembly.instantiate(wasmModule, imports)
+        .then((instance) => successCallback(instance))
+        .catch((err) => {
+          throw new Error(`BusyTeX WebAssembly instantiation failed: ${err?.message || err}`);
+        });
+      return {};
+    },
+    print(text) {
+      const line = arguments.length > 1 ? Array.prototype.slice.call(arguments).join(' ') : String(text ?? '');
+      Module.outputStdout += `${line}\n`;
+    },
+    printErr(text) {
+      const line = arguments.length > 1 ? Array.prototype.slice.call(arguments).join(' ') : String(text ?? '');
+      Module.outputStderr += `${line}\n`;
+    },
+  };
+
+  const initializedModule = await busytexFactory(Module);
+  mountTexliveExtraOverlay(initializedModule.FS, texliveExtraEntries);
+  installLatinModernFontMapFallbacks(initializedModule.FS);
+  const memHeader = Uint8Array.from(initializedModule.HEAPU8.slice(0, BUSYTEX_MEM_HEADER_SIZE));
+  return { Module: initializedModule, memHeader };
+}
+
+/**
+ * Augment `pdftex.map` in writable `/texmf` so EC (`T1`) and TC (`TS1`, e.g. `\textbullet`
+ * used by `\begin{itemize}`) TFMs resolve directly to bundled Latin Modern Type1 `.pfb` fonts
+ * instead of invoking `mktexpk` (which cannot fork in WASM).
+ *
+ * @param {any} FS
+ */
+function installLatinModernFontMapFallbacks(FS) {
+  const baseMapPath = '/texlive/texmf-dist/texmf-var/fonts/map/pdftex/updmap/pdftex.map';
+  const ecTfmDir = '/texlive/texmf-dist/fonts/tfm/jknappen/ec';
+  if (!FS.analyzePath(baseMapPath).exists || !FS.analyzePath(ecTfmDir).exists) {
     return;
   }
 
-  if (msg.type === 'COMPILE') {
-    const start = performance.now();
-    const missingPackages = new Set();
-    // Reference Phase 2 hook to keep contract explicit
-    void resolveMissingPackageHook;
+  const baseMap = FS.readFile(baseMapPath, { encoding: 'utf8' });
+  const lmEntries = new Map();
+  const existingFonts = new Set();
 
+  for (const rawLine of baseMap.split('\n')) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('%')) continue;
+    const spaceIdx = line.indexOf(' ');
+    if (spaceIdx === -1) continue;
+    const fontName = line.slice(0, spaceIdx);
+    const rest = line.slice(spaceIdx + 1);
+    existingFonts.add(fontName);
+    if (fontName.startsWith('ec-lm') || fontName.startsWith('ts1-lm')) {
+      lmEntries.set(fontName, rest);
+    }
+  }
+
+  const familyMap = {
+    rm: 'r',
+    bx: 'bx',
+    ti: 'ri',
+    bi: 'bxi',
+    sl: 'ro',
+    bl: 'bxo',
+    cc: 'csc',
+    xc: 'csc',
+    sc: 'csco',
+    ss: 'ss',
+    sx: 'ssbx',
+    si: 'sso',
+    so: 'ssbo',
+    tt: 'tt',
+    it: 'tti',
+    st: 'tto',
+    tc: 'tcsc',
+    rb: 'b',
+    dh: 'dunh',
+  };
+
+  const pickClosestSize = (prefix, lmFam, targetPt) => {
+    const candidates = [5, 6, 7, 8, 9, 10, 12, 17];
+    let bestRest = null;
+    let bestDist = Infinity;
+    for (const pt of candidates) {
+      const rest = lmEntries.get(`${prefix}-lm${lmFam}${pt}`);
+      if (rest) {
+        const dist = Math.abs(pt - targetPt);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestRest = rest;
+        }
+      }
+    }
+    return bestRest || lmEntries.get(`${prefix}-lmr10`) || null;
+  };
+
+  const extraLines = [];
+  for (const file of FS.readdir(ecTfmDir)) {
+    if (!file.endsWith('.tfm')) continue;
+    const tfmName = file.slice(0, -4);
+    if (existingFonts.has(tfmName)) continue;
+
+    const match = tfmName.match(/^(ec|tc)([a-z]{2})(\d{4})$/);
+    if (!match) continue;
+    const [, enc, fam, sizeDigits] = match;
+    const prefix = enc === 'tc' ? 'ts1' : 'ec';
+    const lmFam = familyMap[fam] || 'r';
+    const pt = Number.parseInt(sizeDigits, 10) / 100;
+    const rest = pickClosestSize(prefix, lmFam, pt);
+    if (rest) {
+      extraLines.push(`${tfmName} ${rest}`);
+    }
+  }
+
+  if (extraLines.length === 0) return;
+
+  const outDir = '/texmf/texmf-dist/texmf-var/fonts/map/pdftex/updmap';
+  mkdirRecursive(FS, outDir);
+  FS.writeFile(`${outDir}/pdftex.map`, `${baseMap.trimEnd()}\n${extraLines.join('\n')}\n`);
+  appendLsREntry(FS, 'texmf-var/fonts/map/pdftex/updmap', 'pdftex.map');
+}
+
+/**
+ * Append a newly created file under `/texmf/texmf-dist/` to `/texmf/texmf-dist/ls-R`
+ * if an `ls-R` index is present, so kpathsea resolves it without a full tree rescan.
+ *
+ * @param {any} FS
+ * @param {string} relDir
+ * @param {string} filename
+ */
+function appendLsREntry(FS, relDir, filename) {
+  const lsrPath = '/texmf/texmf-dist/ls-R';
+  if (!FS.analyzePath(lsrPath).exists) return;
+  try {
+    const existing = FS.readFile(lsrPath, { encoding: 'utf8' });
+    const cleanDir = relDir.replace(/^\/+|\/+$/g, '');
+    const sectionHeader = cleanDir ? `./${cleanDir}:` : './:';
+    const addition = `\n${sectionHeader}\n${filename}\n`;
+    FS.writeFile(lsrPath, `${existing.trimEnd()}\n${addition}`);
+  } catch {
+    // Ignore ls-R update errors
+  }
+}
+
+/**
+ * Load WASM assets from `/wasm/*` and initialize BusyTeX once per worker lifecycle.
+ *
+ * @param {string} [wasmBaseUrl]
+ * @returns {Promise<EngineState>}
+ */
+async function ensureEngineInitialized(wasmBaseUrl) {
+  if (engineState) {
+    return engineState;
+  }
+  if (initPromise) {
+    return initPromise;
+  }
+
+  const baseUrl = normalizeWasmBaseUrl(wasmBaseUrl || configuredWasmBaseUrl);
+  configuredWasmBaseUrl = baseUrl;
+
+  const assetUrls = {
+    busytexJs: new URL(WASM_ASSETS.busytexJs, baseUrl).href,
+    busytexWasm: new URL(WASM_ASSETS.busytexWasm, baseUrl).href,
+    texliveJs: new URL(WASM_ASSETS.texliveJs, baseUrl).href,
+    texliveData: new URL(WASM_ASSETS.texliveData, baseUrl).href,
+    texliveExtraTar: new URL(WASM_ASSETS.texliveExtraTar, baseUrl).href,
+  };
+
+  initPromise = (async () => {
+    const cachedBeforeFetch = await areAssetsInCacheStorage(Object.values(assetUrls));
+    loadedFromCache = cachedBeforeFetch;
+
+    postStatus('loading', {
+      cached: cachedBeforeFetch,
+      message: cachedBeforeFetch
+        ? 'Loading WASM pdflatex from cache...'
+        : 'Downloading WASM pdflatex & TeX Live bundle...',
+    });
+
+    const [busytexJsResp, wasmResp, texliveJsResp, texliveDataResp, texliveExtraResp] = await Promise.all([
+      fetchAsset(assetUrls.busytexJs),
+      fetchAsset(assetUrls.busytexWasm),
+      fetchAsset(assetUrls.texliveJs),
+      fetchAsset(assetUrls.texliveData),
+      fetchAsset(assetUrls.texliveExtraTar),
+    ]);
+
+    const wasmCompilePromise = (async () => {
+      if (typeof WebAssembly.compileStreaming === 'function') {
+        try {
+          return await WebAssembly.compileStreaming(wasmResp.clone());
+        } catch {
+          // Fallback if server omits application/wasm MIME type
+        }
+      }
+      const bytes = await wasmResp.arrayBuffer();
+      return WebAssembly.compile(bytes);
+    })();
+
+    const texliveExtraEntriesPromise = texliveExtraResp
+      .arrayBuffer()
+      .then((buf) => decompressGzipIfNeeded(buf))
+      .then((tarBytes) => parseUstarTar(tarBytes));
+
+    const [busytexJsSource, wasmModule, texliveJsSource, texliveDataBuffer, texliveExtraEntries] = await Promise.all([
+      busytexJsResp.text(),
+      wasmCompilePromise,
+      texliveJsResp.text(),
+      texliveDataResp.arrayBuffer(),
+      texliveExtraEntriesPromise,
+    ]);
+
+    let busytexFactory;
+    try {
+      // Force Emscripten worker environment even in ES module workers where
+      // `importScripts` may be absent and ensure Node's `process` is shadowed.
+      const importScriptsShim = typeof importScripts === 'function' ? importScripts : () => {};
+      busytexFactory = new Function(
+        'module',
+        'exports',
+        'define',
+        'process',
+        'importScripts',
+        `${busytexJsSource}\nreturn busytex;`
+      )(undefined, undefined, undefined, undefined, importScriptsShim);
+    } catch (err) {
+      const sysErr = new Error(`Failed to evaluate busytex.js loader: ${err?.message || err}`);
+      sysErr.errorType = 'SYSTEM_WASM';
+      throw sysErr;
+    }
+
+    const { Module, memHeader } = await instantiateBusytexModule({
+      busytexFactory,
+      wasmModule,
+      texliveJsSource,
+      texliveDataBuffer,
+      texliveExtraEntries,
+    });
+
+    const state = {
+      Module,
+      memHeader,
+      wasmModule,
+      busytexFactory,
+      texliveJsSource,
+      texliveDataBuffer,
+      texliveExtraEntries,
+      cached: cachedBeforeFetch,
+    };
+    engineState = state;
+
+    postStatus('ready', {
+      cached: cachedBeforeFetch,
+      message: cachedBeforeFetch ? 'WASM pdflatex ready (cached)' : 'WASM pdflatex ready',
+    });
+
+    return state;
+  })().catch((err) => {
+    initPromise = null;
+    engineState = null;
+    postStatus('error', {
+      cached: false,
+      message: err?.message || 'Failed to initialize WASM LaTeX compiler',
+    });
+    throw err;
+  });
+
+  return initPromise;
+}
+
+/**
+ * Sanitize a relative project file path to stay strictly inside `/project`.
+ *
+ * @param {string} rawPath
+ * @returns {string | null}
+ */
+function sanitizeProjectPath(rawPath) {
+  if (typeof rawPath !== 'string') return null;
+  const normalized = rawPath
+    .replace(/\\/g, '/')
+    .replace(/^\/+/, '')
+    .replace(/^\.\//, '')
+    .trim();
+  if (!normalized) return null;
+  const parts = normalized.split('/').filter((segment) => segment && segment !== '.');
+  if (parts.length === 0 || parts.some((segment) => segment === '..')) {
+    return null;
+  }
+  return parts.join('/');
+}
+
+/**
+ * Ensure directory hierarchy exists in Emscripten MEMFS.
+ *
+ * @param {any} FS
+ * @param {string} dirPath
+ */
+function mkdirRecursive(FS, dirPath) {
+  const parts = dirPath.split('/').filter(Boolean);
+  let current = '';
+  for (const part of parts) {
+    current += `/${part}`;
+    if (!FS.analyzePath(current).exists) {
+      FS.mkdir(current);
+    }
+  }
+}
+
+/**
+ * Reset `/project` to a completely empty MEMFS mount and write all snapshot files.
+ *
+ * @param {any} FS
+ * @param {Record<string, { type: 'text' | 'binary', content: string | Uint8Array }>} files
+ */
+function resetProjectAndWriteFiles(FS, files) {
+  FS.chdir('/');
+  try {
+    const info = FS.analyzePath(PROJECT_DIR);
+    if (info.exists && info.object?.mount?.mountpoint === PROJECT_DIR) {
+      FS.unmount(PROJECT_DIR);
+    }
+  } catch {
+    // Ignore if not yet mounted
+  }
+  if (!FS.analyzePath(PROJECT_DIR).exists) {
+    FS.mkdir(PROJECT_DIR);
+  }
+  FS.mount(FS.filesystems.MEMFS, {}, PROJECT_DIR);
+
+  const entries = Object.entries(files || {}).sort(([a], [b]) => a.localeCompare(b));
+  for (const [rawName, entry] of entries) {
+    const safeRel = sanitizeProjectPath(rawName);
+    if (!safeRel || !entry || typeof entry !== 'object') continue;
+
+    const fullPath = `${PROJECT_DIR}/${safeRel}`;
+    const lastSlash = fullPath.lastIndexOf('/');
+    const parentDir = fullPath.slice(0, lastSlash);
+    if (parentDir && parentDir !== PROJECT_DIR) {
+      mkdirRecursive(FS, parentDir);
+    }
+
+    if (entry.type === 'binary') {
+      let bytes;
+      if (entry.content instanceof Uint8Array) {
+        bytes = entry.content;
+      } else if (entry.content instanceof ArrayBuffer) {
+        bytes = new Uint8Array(entry.content);
+      } else if (ArrayBuffer.isView(entry.content)) {
+        bytes = new Uint8Array(entry.content.buffer, entry.content.byteOffset, entry.content.byteLength);
+      } else if (typeof entry.content === 'string') {
+        bytes = new TextEncoder().encode(entry.content);
+      } else {
+        continue;
+      }
+      FS.writeFile(fullPath, bytes);
+    } else {
+      const text = typeof entry.content === 'string' ? entry.content : String(entry.content ?? '');
+      FS.writeFile(fullPath, text);
+    }
+  }
+}
+
+/**
+ * Execute a single BusyTeX `pdflatex` pass with FD cleanup and heap reset.
+ *
+ * @param {EngineState} state
+ * @param {string[]} args
+ * @returns {{ exitCode: number, stdout: string, stderr: string, enoentTexAssets: Set<string> }}
+ */
+function runSinglePdflatexPass(state, args) {
+  const { Module, memHeader } = state;
+  const { FS } = Module;
+
+  Module.outputStdout = '';
+  Module.outputStderr = '';
+
+  // Phase 2 ENOENT observer: track TeX package basenames that hit ENOENT and were
+  // never successfully resolved anywhere in TEXMFDIST during this pass.
+  const enoentCandidates = new Set();
+  const resolvedBasenames = new Set();
+  const origLookupPath = FS.lookupPath;
+  FS.lookupPath = function patchedLookupPath(path, opts) {
+    try {
+      const result = origLookupPath.call(this, path, opts);
+      if (typeof path === 'string') {
+        const base = path.slice(path.lastIndexOf('/') + 1);
+        if (/\.(sty|cls|def|clo|fd)$/i.test(base)) {
+          resolvedBasenames.add(base);
+        }
+      }
+      return result;
+    } catch (err) {
+      if (err && (err.errno === 44 || err.code === 'ENOENT') && typeof path === 'string') {
+        const base = path.slice(path.lastIndexOf('/') + 1);
+        if (/\.(sty|cls)$/i.test(base)) {
+          enoentCandidates.add(base);
+        }
+      }
+      throw err;
+    }
+  };
+
+  const openBefore = new Set(FS.streams.filter(Boolean).map((stream) => stream.fd));
+  let exitCode = 1;
+  try {
+    // Pass a fresh copy because Emscripten's callMain mutates args via unshift(thisProgram)
+    exitCode = Module.callMain([...args]);
+    if (typeof Module._flush_streams === 'function') {
+      Module._flush_streams();
+    }
+  } finally {
+    FS.lookupPath = origLookupPath;
+    for (const stream of FS.streams) {
+      if (stream && !openBefore.has(stream.fd)) {
+        try {
+          FS.close(stream);
+        } catch {
+          // Stream may already be closed
+        }
+      }
+    }
+    // Restore static C data segment so subsequent compiles start with clean TeX globals
+    Module.HEAPU8.fill(0);
+    Module.HEAPU8.set(memHeader);
+  }
+
+  const enoentTexAssets = new Set();
+  for (const candidate of enoentCandidates) {
+    if (!resolvedBasenames.has(candidate)) {
+      enoentTexAssets.add(candidate);
+    }
+  }
+
+  return {
+    exitCode,
+    stdout: Module.outputStdout,
+    stderr: Module.outputStderr,
+    enoentTexAssets,
+  };
+}
+
+/**
+ * Parse a `pdflatex` `.log` file into structured diagnostics and missing package names.
+ *
+ * @param {string} logText
+ * @param {string} [defaultFile='main.tex']
+ * @returns {{
+ *   diagnostics: Array<{ severity: 'error' | 'warning' | 'info', file: string, line: number | null, message: string, raw?: string }>,
+ *   missingPackages: string[],
+ *   hasErrors: boolean,
+ *   needsRerun: boolean
+ * }}
+ */
+export function parseLatexLog(logText, defaultFile = 'main.tex') {
+  const diagnostics = [];
+  const missingPackages = new Set();
+  let needsRerun = false;
+
+  if (!logText || typeof logText !== 'string') {
+    return { diagnostics, missingPackages: [], hasErrors: false, needsRerun: false };
+  }
+
+  const lines = logText.replace(/\r\n/g, '\n').split('\n');
+  const fileStack = [defaultFile];
+
+  const getCurrentProjectFile = () => {
+    for (let idx = fileStack.length - 1; idx >= 0; idx--) {
+      const f = fileStack[idx];
+      if (f && !f.startsWith('/texlive/') && !f.startsWith('/texmf/')) {
+        return f;
+      }
+    }
+    return defaultFile;
+  };
+
+  const updateFileStack = (line) => {
+    // Track TeX parenthesized file opens like `(./main.tex` or `(./sections/ch1.tex`
+    let pos = 0;
+    while (pos < line.length) {
+      const ch = line[pos];
+      if (ch === '(') {
+        const rest = line.slice(pos + 1);
+        const match = rest.match(/^(\.?\/?[^\s()<>"]+\.(?:tex|sty|cls|bib|bbl|aux|toc|lof|lot|def|clo|cfg))\b/i);
+        if (match) {
+          const cleaned = match[1].replace(/^\.\//, '');
+          fileStack.push(cleaned);
+          pos += 1 + match[1].length;
+          continue;
+        }
+      } else if (ch === ')' && fileStack.length > 1) {
+        fileStack.pop();
+      }
+      pos++;
+    }
+  };
+
+  const extractMissingFile = (text) => {
+    const patterns = [
+      /File [`']([^'`\s]+)[`'] not found/i,
+      /I can't find file [`']([^'`\s]+)[`']/i,
+    ];
+    for (const pattern of patterns) {
+      const m = text.match(pattern);
+      if (m && m[1]) {
+        missingPackages.add(m[1]);
+      }
+    }
+  };
+
+  let primaryErrorsCount = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    if (/Rerun to get (?:cross-references|outlines|citations) right|Label\(s\) may have changed/i.test(line)) {
+      needsRerun = true;
+    }
+
+    // 1. TeX / LaTeX / pdfTeX error blocks starting with `! ` or `!pdfTeX`
+    if (line.startsWith('! ') || /^!pdfTeX\b/i.test(line)) {
+      const messageFirst = line.startsWith('! ') ? line.slice(2).trim() : line.slice(1).trim();
+      const rawLines = [line];
+      let lineNumber = null;
+
+      const inlineLineMatch = messageFirst.match(/on input line (\d+)/i);
+      if (inlineLineMatch) {
+        lineNumber = Number.parseInt(inlineLineMatch[1], 10);
+      }
+
+      // Scan ahead up to 12 lines for `l.<number>` or continuation details
+      let detailSuffix = '';
+      let j = i + 1;
+      const maxLookahead = Math.min(lines.length, i + 14);
+      while (j < maxLookahead) {
+        const nextLine = lines[j];
+        if (nextLine.startsWith('! ')) break;
+        if (nextLine.trim() === '' && rawLines.length > 2 && lineNumber !== null) break;
+
+        rawLines.push(nextLine);
+
+        const lMatch = nextLine.match(/^l\.(\d+)\s*(.*)$/);
+        if (lMatch) {
+          lineNumber = Number.parseInt(lMatch[1], 10);
+          const snippet = lMatch[2].trim();
+          if (snippet) {
+            detailSuffix = ` (near \`${snippet}\`)`;
+          }
+          j++;
+          // Include immediate context line if present
+          if (j < maxLookahead && lines[j] && /^\s+\S/.test(lines[j])) {
+            rawLines.push(lines[j]);
+            j++;
+          }
+          break;
+        }
+
+        const inputLineMatch = nextLine.match(/on input line (\d+)/i);
+        if (inputLineMatch && lineNumber === null) {
+          lineNumber = Number.parseInt(inputLineMatch[1], 10);
+        }
+
+        j++;
+      }
+
+      const rawBlock = rawLines.join('\n').trim();
+      extractMissingFile(rawBlock);
+
+      const isSecondaryFatal =
+        primaryErrorsCount > 0 &&
+        (/^(Emergency stop\.?|==>\s*Fatal error occurred)/i.test(messageFirst));
+
+      if (!isSecondaryFatal) {
+        primaryErrorsCount++;
+        diagnostics.push({
+          severity: 'error',
+          file: getCurrentProjectFile(),
+          line: lineNumber,
+          message: `${messageFirst}${detailSuffix}`,
+          raw: rawBlock,
+        });
+      }
+
+      i = Math.max(i, j - 1);
+      continue;
+    }
+
+    // 2. File-line-error style (`./main.tex:12: Undefined control sequence.`)
+    const fleMatch = line.match(/^(?:\.\/)?([^:\s]+\.tex):(\d+):\s*(.+)$/);
+    if (fleMatch) {
+      const file = fleMatch[1];
+      const lineNum = Number.parseInt(fleMatch[2], 10);
+      const msg = fleMatch[3].trim();
+      extractMissingFile(msg);
+      primaryErrorsCount++;
+      diagnostics.push({
+        severity: 'error',
+        file,
+        line: lineNum,
+        message: msg,
+        raw: line,
+      });
+      continue;
+    }
+
+    // 3. LaTeX / Package / Class / pdfTeX warnings
+    const warnMatch = line.match(
+      /^(LaTeX(?:\s+Font)?\s+Warning|Package\s+[^\s]+\s+Warning|Class\s+[^\s]+\s+Warning|pdfTeX\s+warning[^:]*):\s*(.*)$/
+    );
+    if (warnMatch) {
+      const rawLines = [line];
+      let combined = line.trim();
+      let j = i + 1;
+      while (j < lines.length && j < i + 6) {
+        const cont = lines[j];
+        if (!cont) break;
+        const prevEndedIncomplete = /\bon input line$/i.test(combined) || lines[j - 1].length >= 78;
+        const isContinuation =
+          cont.startsWith('(') ||
+          /^\s+/.test(cont) ||
+          (prevEndedIncomplete && !/^(!|LaTeX|Package|Class|pdfTeX|Overfull|Underfull|\[)/.test(cont));
+        if (!isContinuation) break;
+        if (/^\(\.?\/?[^\s()]+\.tex/.test(cont)) break;
+        rawLines.push(cont);
+        combined += ` ${cont.trim().replace(/^\([^)]+\)\s*/, '')}`;
+        j++;
+        if (/\bon input line \d+\.?$/i.test(combined)) break;
+      }
+
+      const lineMatch = combined.match(/on input line (\d+)/i);
+      const lineNum = lineMatch ? Number.parseInt(lineMatch[1], 10) : null;
+
+      diagnostics.push({
+        severity: 'warning',
+        file: getCurrentProjectFile(),
+        line: lineNum,
+        message: combined.replace(/\s+/g, ' ').trim(),
+        raw: rawLines.join('\n'),
+      });
+      i = Math.max(i, j - 1);
+      continue;
+    }
+
+    // 4. Overfull / Underfull hbox/vbox warnings
+    const boxMatch = line.match(/^((?:Overfull|Underfull)\s+\\[hv]box\s+\([^)]+\).*?)(?:at lines? (\d+)(?:--\d+)?)?$/);
+    if (boxMatch) {
+      const lineNum = boxMatch[2] ? Number.parseInt(boxMatch[2], 10) : null;
+      diagnostics.push({
+        severity: 'warning',
+        file: getCurrentProjectFile(),
+        line: lineNum,
+        message: line.trim(),
+        raw: line,
+      });
+      continue;
+    }
+
+    updateFileStack(line);
+  }
+
+  const hasErrors = diagnostics.some((d) => d.severity === 'error');
+  return {
+    diagnostics,
+    missingPackages: Array.from(missingPackages),
+    hasErrors,
+    needsRerun,
+  };
+}
+
+/**
+ * Compile a project file snapshot using BusyTeX `pdflatex` inside MEMFS.
+ *
+ * @param {Record<string, { type: 'text' | 'binary', content: string | Uint8Array }>} files
+ * @param {string} [mainFile='main.tex']
+ * @returns {Promise<{
+ *   ok: boolean,
+ *   pdfBytes: Uint8Array | null,
+ *   log: string,
+ *   diagnostics: Array<{ severity: 'error' | 'warning' | 'info', file: string, line: number | null, message: string, raw?: string }>,
+ *   durationMs: number,
+ *   missingPackages: string[],
+ *   errorType: null | 'USER_SYNTAX' | 'SYSTEM_WASM' | 'NETWORK'
+ * }>}
+ */
+async function executeCompile(files, mainFile = 'main.tex') {
+  const start = performance.now();
+  const missingPackagesSet = new Set();
+
+  let state;
+  try {
+    state = await ensureEngineInitialized(configuredWasmBaseUrl);
+  } catch (err) {
     const durationMs = Math.round(performance.now() - start);
-    const payload = {
-      type: 'RESULT',
-      requestId: msg.requestId,
+    const errorType = err?.errorType === 'NETWORK' ? 'NETWORK' : 'SYSTEM_WASM';
+    const message = err?.message || 'Failed to initialize WASM compiler';
+    return {
       ok: false,
       pdfBytes: null,
-      log: 'Compiler worker stub: pdflatex.wasm integration pending.',
+      log: message,
       diagnostics: [
         {
-          severity: 'info',
-          file: msg.mainFile || 'main.tex',
+          severity: 'error',
+          file: mainFile || 'main.tex',
           line: null,
-          message: 'Compiler worker stub active; WASM engine not yet integrated.',
+          message,
+          raw: message,
         },
       ],
       durationMs,
-      missingPackages: Array.from(missingPackages),
-      errorType: 'SYSTEM_WASM',
+      missingPackages: [],
+      errorType,
+    };
+  }
+
+  const safeMainRel = sanitizeProjectPath(mainFile) || 'main.tex';
+  const lastSlash = safeMainRel.lastIndexOf('/');
+  const mainSubdir = lastSlash >= 0 ? safeMainRel.slice(0, lastSlash) : '';
+  const mainBasename = lastSlash >= 0 ? safeMainRel.slice(lastSlash + 1) : safeMainRel;
+  const stem = mainBasename.replace(/\.tex$/i, '');
+  const workDir = mainSubdir ? `${PROJECT_DIR}/${mainSubdir}` : PROJECT_DIR;
+  const pdfPath = `${workDir}/${stem}.pdf`;
+  const logPath = `${workDir}/${stem}.log`;
+
+  postStatus('compiling', {
+    cached: state.cached,
+    message: `Compiling ${safeMainRel}...`,
+  });
+
+  try {
+    const { FS } = state.Module;
+    resetProjectAndWriteFiles(FS, files);
+
+    if (!FS.analyzePath(`${PROJECT_DIR}/${safeMainRel}`).exists) {
+      const durationMs = Math.round(performance.now() - start);
+      const msg = `Main TeX file "${safeMainRel}" not found in project snapshot.`;
+      postStatus('ready', { cached: state.cached, message: 'Ready' });
+      return {
+        ok: false,
+        pdfBytes: null,
+        log: msg,
+        diagnostics: [{ severity: 'error', file: safeMainRel, line: null, message: msg, raw: msg }],
+        durationMs,
+        missingPackages: [],
+        errorType: 'USER_SYNTAX',
+      };
+    }
+
+    FS.chdir(workDir);
+
+    const pdflatexArgs = [
+      'pdflatex',
+      '--no-shell-escape',
+      '-interaction=nonstopmode',
+      '--output-format=pdf',
+      '--fmt',
+      PDFLATEX_FMT,
+      mainBasename,
+    ];
+
+    let passResult = runSinglePdflatexPass(state, pdflatexArgs);
+
+    const readTextIfExists = (p) => {
+      try {
+        return FS.analyzePath(p).exists ? FS.readFile(p, { encoding: 'utf8' }) : '';
+      } catch {
+        return '';
+      }
     };
 
-    if (payload.pdfBytes instanceof Uint8Array && payload.pdfBytes.byteLength > 0) {
-      self.postMessage(payload, [payload.pdfBytes.buffer]);
-    } else {
-      self.postMessage(payload);
+    let logText = readTextIfExists(logPath) || passResult.stdout || passResult.stderr || '';
+    let parsed = parseLatexLog(logText, safeMainRel);
+
+    // Phase 2 ENOENT resolver hook: invoke for missing packages detected via log or FS ENOENT
+    const missingCandidates = new Set(parsed.missingPackages);
+    if (passResult.exitCode !== 0 || parsed.hasErrors) {
+      for (const enoentFile of passResult.enoentTexAssets) {
+        // Only surface ENOENT files that actually appeared in the log or caused an error
+        if (logText.includes(enoentFile)) {
+          missingCandidates.add(enoentFile);
+        }
+      }
     }
+
+    let resolvedAnyDynamicPackage = false;
+    for (const pkgFile of missingCandidates) {
+      const fetchedBytes = await resolveMissingPackageHook(pkgFile, {
+        missingPackages: missingPackagesSet,
+        missingLookupPaths: passResult.enoentTexAssets,
+      });
+      if (fetchedBytes instanceof Uint8Array && fetchedBytes.byteLength > 0) {
+        FS.writeFile(`/texmf/texmf-dist/tex/latex/${pkgFile}`, fetchedBytes);
+        appendLsREntry(FS, 'tex/latex', pkgFile);
+        resolvedAnyDynamicPackage = true;
+      }
+    }
+
+    // If Phase 2 hook supplied missing packages, re-run pdflatex automatically
+    if (resolvedAnyDynamicPackage) {
+      FS.chdir(workDir);
+      passResult = runSinglePdflatexPass(state, pdflatexArgs);
+      logText = readTextIfExists(logPath) || passResult.stdout || passResult.stderr || '';
+      parsed = parseLatexLog(logText, safeMainRel);
+    }
+
+    // Automatic second pass when cross-references / TOC need stabilization
+    if (passResult.exitCode === 0 && !parsed.hasErrors && parsed.needsRerun && MAX_RERUN_PASSES > 1) {
+      FS.chdir(workDir);
+      passResult = runSinglePdflatexPass(state, pdflatexArgs);
+      logText = readTextIfExists(logPath) || passResult.stdout || passResult.stderr || '';
+      parsed = parseLatexLog(logText, safeMainRel);
+    }
+
+    for (const pkg of parsed.missingPackages) {
+      missingPackagesSet.add(pkg);
+    }
+
+    // Read generated PDF only when compilation succeeded cleanly
+    let pdfBytes = null;
+    if (passResult.exitCode === 0 && !parsed.hasErrors && FS.analyzePath(pdfPath).exists) {
+      const rawPdf = FS.readFile(pdfPath);
+      if (rawPdf && rawPdf.byteLength > 5) {
+        // Verify %PDF- magic header and copy into an independent tightly-sized ArrayBuffer
+        // so transferring [pdfBytes.buffer] never detaches Emscripten memory.
+        const isPdf =
+          rawPdf[0] === 0x25 && // %
+          rawPdf[1] === 0x50 && // P
+          rawPdf[2] === 0x44 && // D
+          rawPdf[3] === 0x46 && // F
+          rawPdf[4] === 0x2d;   // -
+        if (isPdf) {
+          pdfBytes = new Uint8Array(rawPdf.byteLength);
+          pdfBytes.set(rawPdf);
+        }
+      }
+    }
+
+    const ok = passResult.exitCode === 0 && !parsed.hasErrors && pdfBytes !== null;
+    const durationMs = Math.round(performance.now() - start);
+
+    const diagnostics = [...parsed.diagnostics];
+    if (!ok && diagnostics.filter((d) => d.severity === 'error').length === 0) {
+      const fallbackMessage =
+        passResult.stderr.trim() ||
+        'LaTeX compilation failed without producing a valid PDF. Inspect main.log for details.';
+      diagnostics.push({
+        severity: 'error',
+        file: safeMainRel,
+        line: null,
+        message: fallbackMessage,
+        raw: fallbackMessage,
+      });
+    }
+
+    const errorType = ok ? null : 'USER_SYNTAX';
+
+    postStatus('ready', {
+      cached: state.cached,
+      message: state.cached ? 'WASM pdflatex ready (cached)' : 'WASM pdflatex ready',
+    });
+
+    return {
+      ok,
+      pdfBytes,
+      log: logText,
+      diagnostics,
+      durationMs,
+      missingPackages: Array.from(missingPackagesSet),
+      errorType,
+    };
+  } catch (err) {
+    // WASM runtime trap or unexpected Emscripten failure — reset engine so next compile recovers
+    const cachedSnapshot = state?.cached ?? loadedFromCache;
+    const prevBundle = state
+      ? {
+          busytexFactory: state.busytexFactory,
+          wasmModule: state.wasmModule,
+          texliveJsSource: state.texliveJsSource,
+          texliveDataBuffer: state.texliveDataBuffer,
+          texliveExtraEntries: state.texliveExtraEntries,
+        }
+      : null;
+
+    engineState = null;
+    initPromise = null;
+
+    // Attempt instant in-memory re-instantiation in background for next compile if assets are retained
+    if (prevBundle) {
+      initPromise = instantiateBusytexModule(prevBundle)
+        .then(({ Module, memHeader }) => {
+          engineState = { ...prevBundle, Module, memHeader, cached: cachedSnapshot };
+          return engineState;
+        })
+        .catch(() => {
+          initPromise = null;
+          return null;
+        });
+    }
+
+    const durationMs = Math.round(performance.now() - start);
+    const errorType = err?.errorType === 'NETWORK' ? 'NETWORK' : 'SYSTEM_WASM';
+    const message = err?.message || 'Unexpected WASM runtime error during compilation';
+
+    postStatus('error', {
+      cached: cachedSnapshot,
+      message,
+    });
+
+    return {
+      ok: false,
+      pdfBytes: null,
+      log: `${message}\n${err?.stack || ''}`.trim(),
+      diagnostics: [
+        {
+          severity: 'error',
+          file: safeMainRel,
+          line: null,
+          message,
+          raw: message,
+        },
+      ],
+      durationMs,
+      missingPackages: Array.from(missingPackagesSet),
+      errorType,
+    };
   }
-});
+}
+
+// Wire Web Worker message handler only when running in a WorkerGlobalScope
+if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') {
+  self.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'INIT') {
+      if (typeof msg.wasmBaseUrl === 'string' && msg.wasmBaseUrl.trim()) {
+        configuredWasmBaseUrl = msg.wasmBaseUrl;
+      }
+      ensureEngineInitialized(configuredWasmBaseUrl).catch(() => {
+        // Error STATUS already posted by ensureEngineInitialized
+      });
+      return;
+    }
+
+    if (msg.type === 'COMPILE') {
+      const requestId = msg.requestId;
+      const mainFile = msg.mainFile || 'main.tex';
+      const files = msg.files || {};
+
+      // Serialize compiles sequentially so MEMFS `/project` is never concurrently mutated
+      compileQueue = compileQueue
+        .then(async () => {
+          const result = await executeCompile(files, mainFile);
+          const payload = {
+            type: 'RESULT',
+            requestId,
+            ok: result.ok,
+            pdfBytes: result.pdfBytes,
+            log: result.log,
+            diagnostics: result.diagnostics,
+            durationMs: result.durationMs,
+            missingPackages: result.missingPackages,
+            errorType: result.errorType,
+          };
+
+          if (payload.pdfBytes instanceof Uint8Array && payload.pdfBytes.byteLength > 0) {
+            self.postMessage(payload, [payload.pdfBytes.buffer]);
+          } else {
+            self.postMessage(payload);
+          }
+        })
+        .catch((err) => {
+          const message = err?.message || 'Unhandled worker compile failure';
+          self.postMessage({
+            type: 'RESULT',
+            requestId,
+            ok: false,
+            pdfBytes: null,
+            log: message,
+            diagnostics: [{ severity: 'error', file: mainFile, line: null, message, raw: message }],
+            durationMs: 0,
+            missingPackages: [],
+            errorType: 'SYSTEM_WASM',
+          });
+        });
+    }
+  });
+}

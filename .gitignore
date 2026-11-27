@@ -21,3 +21,10 @@ Thumbs.db
 .env
 .env.local
 .env.*.local
+
+# Large local WASM / TeX Live binaries (served from Cloudflare R2 in production)
+public/wasm/*.wasm
+public/wasm/*.data
+public/wasm/*.js
+public/wasm/*.tar.gz
+!public/wasm/.gitkeep

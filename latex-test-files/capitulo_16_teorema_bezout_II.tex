@@ -1,0 +1,682 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Codificación e idioma ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,provide=*]{babel}
+
+% --- Diseño de página, encabezados y tipografía ---
+\usepackage[margin=2.4cm, headheight=14pt]{geometry}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+
+% --- Matemáticas ---
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+
+% --- Gráficos, colores y cajas ---
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{babel,arrows.meta,calc}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage[colorlinks=true,linkcolor=azuloscuro,citecolor=azuloscuro,urlcolor=azuloscuro]{hyperref}
+
+% --- Paleta de colores ---
+\definecolor{azuloscuro}{RGB}{24,62,122}
+\definecolor{azulborde}{RGB}{66,115,185}
+\definecolor{fondoazul}{RGB}{242,247,255}
+\definecolor{fondogris}{RGB}{248,249,251}
+\definecolor{grisborde}{RGB}{160,170,185}
+
+% --- Encabezados y pies de página ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textsc{Geometría y Topología}}
+\fancyhead[R]{\small\textsc{Cap.\ 16: Teorema de Bézout II}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% --- Entornos de teoremas ---
+\theoremstyle{plain}
+\newtheorem{teorema}{Teorema}[section]
+\newtheorem{proposicion}[teorema]{Proposición}
+\newtheorem{lema}[teorema]{Lema}
+\newtheorem{corolario}[teorema]{Corolario}
+
+\theoremstyle{definition}
+\newtheorem{definicion}[teorema]{Definición}
+\newtheorem{ejemplo}[teorema]{Ejemplo}
+
+\theoremstyle{remark}
+\newtheorem{observacion}[teorema]{Observación}
+
+% --- Estilos de cajas (conservando numeración y \label de amsthm) ---
+\tcolorboxenvironment{teorema}{
+    enhanced, breakable,
+    colback=fondoazul, colframe=azulborde,
+    boxrule=0.7pt, arc=2pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{proposicion}{
+    enhanced, breakable,
+    colback=fondogris, colframe=azulborde,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=5pt, bottom=5pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{definicion}{
+    enhanced, breakable,
+    colback=white, colframe=azuloscuro,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=4pt, bottom=4pt,
+    before skip=10pt, after skip=10pt
+}
+
+% --- Macros de notación ---
+\newcommand{\K}{\mathbb{K}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\A}{\mathbb{A}}
+\newcommand{\PP}{\mathbb{P}}
+\newcommand{\OO}{\mathcal{O}}
+\newcommand{\mm}{\mathfrak{m}}
+\DeclareMathOperator{\im}{im}
+\DeclareMathOperator{\mult}{mult}
+\DeclareMathOperator{\PGL}{PGL}
+\DeclareMathOperator{\GL}{GL}
+\DeclareMathOperator{\car}{char}
+
+\title{\vspace{-1cm}\textbf{Capítulo 16: Teorema de Bézout II}\\[4pt]
+\large Exposición detallada y ampliada}
+\author{Basado en las notas de \emph{Geometría y Topología} (A.\ Laface)\\
+y \emph{Plane Algebraic Curves} (A.\ Gathmann, cap.\ 4)}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+En estas notas completamos la demostración del teorema de Bézout para curvas algebraicas planas en $\PP^2_{\K}$ y exploramos sus consecuencias geométricas fundamentales. Comenzamos estableciendo los lemas algebraicos de estimación dimensional para el anillo cociente $\K[x,y]/\langle f,g \rangle$, poniendo especial cuidado en el papel de las partes homogéneas de grado máximo y en las identidades combinatorias subyacentes. A continuación combinamos estas cotas con la teoría local de multiplicidades de intersección del capítulo anterior para demostrar el teorema de Bézout (en su versión de desigualdad sobre cuerpos infinitos y de igualdad exacta sobre cuerpos algebraicamente cerrados). Posteriormente clasificamos las cinco configuraciones posibles de intersección de dos cónicas en $\PP^2_{\C}$ mediante ejemplos explícitos y figuras geométricas, incluyendo el fenómeno de los puntos circulares al infinito. Finalmente demostramos que toda curva proyectiva plana suave sobre un cuerpo algebraicamente cerrado es irreducible, acotamos la multiplicidad de los puntos de una curva irreducible y estudiamos la parametrización racional de las curvas de grado $d$ con un punto de multiplicidad $d-1$.
+\end{abstract}
+
+\tableofcontents
+\bigskip
+
+%======================================================================
+\section*{Preliminares y convenciones}
+\addcontentsline{toc}{section}{Preliminares y convenciones}
+%======================================================================
+
+A lo largo del capítulo trabajaremos sobre un cuerpo $\K$ que supondremos al menos infinito (y algebraicamente cerrado cuando se indique explícitamente). Adoptamos las siguientes convenciones de notación y recordamos los resultados del Capítulo~15 (\emph{Teorema de Bézout~I}) que se emplearán de forma directa:
+
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Espacios de polinomios:} Para polinomios en dos variables $x, y$, denotamos por $\K[x,y]_d$ el $\K$-espacio vectorial de polinomios de grado total \emph{a lo sumo} $d$, con la convención $\K[x,y]_d = \{0\}$ si $d < 0$ y $\deg(0) = -\infty$. Dado $f \in \K[x,y]$ no nulo de grado $m$, escribimos $f = f_0 + f_1 + \dots + f_m$ su descomposición en componentes homogéneas, donde $f_m \neq 0$ es la \emph{parte homogénea de grado máximo} de $f$.
+    \item \textbf{Curvas proyectivas:} Una curva proyectiva plana $C = V(f) \subset \PP^2_{\K}$ está definida por un polinomio homogéneo no constante $f \in \K[x_0,x_1,x_2]$ (posiblemente con factores repetidos). Decimos que dos polinomios $f, g$ \emph{no tienen componentes comunes} (o son \emph{coprimos}) si $\gcd(f,g) = 1$ en el dominio de factorización única (DFU) correspondiente.
+    \item \textbf{Finitud de la intersección:} Si $f, g \in \K[x_0,x_1,x_2]$ son homogéneos no constantes y coprimos, entonces el conjunto $V(f,g) = V(f) \cap V(g) \subset \PP^2_{\K}$ es finito (y análogamente $V(\tilde{f},\tilde{g}) \subset \A^2_{\K}$ es finito si $\tilde{f}, \tilde{g} \in \K[x,y]$ son coprimos).
+    \item \textbf{Multiplicidad de intersección:} Para $p \in \A^2_{\K}$ y $f, g \in \K[x,y]$, la multiplicidad de intersección en $p$ es $\mu_p(f,g) := \dim_{\K}\bigl(\OO_p / \langle f, g \rangle\bigr)$, donde $\OO_p \subset \K(x,y)$ es el anillo local de funciones racionales regulares en $p$. En $\PP^2_{\K}$, $\mu_p(f,g)$ se define deshomogeneizando en cualquier carta afín que contenga a $p$, y es invariante bajo transformaciones proyectivas de $\PGL(3,\K)$. Además:
+    \begin{enumerate}[label=(\roman*)]
+        \item $\mu_p(f,g) \ge \mult_p(f)\,\mult_p(g)$, con igualdad si y solo si $V(f)$ y $V(g)$ no comparten rectas tangentes en $p$;
+        \item $\mu_p(f,g) = \mu_p(f, g + hf)$ para todo $h \in \OO_p$;
+        \item $\mu_p(f, g_1 g_2) = \mu_p(f, g_1) + \mu_p(f, g_2)$.
+    \end{enumerate}
+    \item \textbf{Relación local-global (Lema~15.5):} Si $f, g \in \K[x,y]$ son coprimos, entonces
+    \[
+        \sum_{p \in V(f,g)} \mu_p(f,g) \;\le\; \dim_{\K}\bigl(\K[x,y]/\langle f,g \rangle\bigr),
+    \]
+    cumpliéndose la igualdad cuando $\K$ es algebraicamente cerrado (ya que en tal caso los ideales maximales de $\K[x,y]/\langle f,g \rangle$ corresponden exactamente a los puntos de $V(f,g)$ por el teorema de los ceros de Hilbert, y el teorema chino del resto proporciona el isomorfismo $\K[x,y]/\langle f,g \rangle \cong \prod_{p \in V(f,g)} \OO_p/\langle f,g \rangle$).
+\end{itemize}
+
+%======================================================================
+\section{Lemas algebraicos de estimación dimensional}
+\label{sec:lemas-algebraicos}
+%======================================================================
+
+El objetivo de esta sección es acotar —y, bajo una hipótesis de transversalidad en el infinito, calcular exactamente— la dimensión del $\K$-espacio vectorial $\K[x,y]/\langle f,g \rangle$ en términos de los grados de $f$ y $g$. Comenzamos recordando la dimensión del espacio de polinomios de grado acotado.
+
+\begin{lema}[{Dimensión de $\K[x,y]_d$}]
+\label{lem:dim-polinomios}
+Para todo entero $d \ge 0$, la dimensión del $\K$-espacio vectorial $\K[x,y]_d$ de polinomios en $x, y$ de grado a lo sumo $d$ es
+\[
+    \dim_{\K} \K[x,y]_d = \binom{d+2}{2} = \frac{(d+2)(d+1)}{2}.
+\]
+\end{lema}
+
+\begin{proof}
+Los monomios $x^i y^j$ con $i, j \ge 0$ e $i + j \le d$ constituyen una base de $\K[x,y]_d$. Agrupándolos según su grado total $k = i + j \in \{0, 1, \dots, d\}$, para cada $k$ fijo existen exactamente $k + 1$ monomios de grado $k$ (a saber, $x^k, x^{k-1}y, \dots, y^k$). Por consiguiente,
+\[
+    \dim_{\K} \K[x,y]_d = \sum_{k=0}^{d} (k+1) = \frac{(d+1)(d+2)}{2} = \binom{d+2}{2}. \qedhere
+\]
+\end{proof}
+
+\begin{lema}[Representación de grado controlado; Lema~16.1.1]
+\label{lem:grado-controlado}
+Sean $f, g \in \K[x,y]$ dos polinomios de grados $m, n \ge 1$, respectivamente, tales que sus partes homogéneas de grado máximo $f_m$ y $g_n$ sean coprimas en $\K[x,y]$. Entonces todo polinomio $h \in \langle f, g \rangle$ de grado $d = \deg(h)$ admite una representación
+\[
+    h = af + bg \qquad \text{con } a, b \in \K[x,y], \quad \deg(a) \le d - m \quad \text{y} \quad \deg(b) \le d - n.
+\]
+\end{lema}
+
+\begin{proof}
+Si $h = 0$, basta tomar $a = b = 0$ (recordando que $\deg(0) = -\infty$). Supongamos entonces que $h \neq 0$, de modo que $d = \deg(h) \ge 0$. Como $h \in \langle f, g \rangle$, el conjunto de pares $(a,b) \in \K[x,y]^2$ tales que $h = af + bg$ es no vacío. Elegimos una tal representación en la que $\deg(a)$ sea mínimo (posiblemente $\deg(a) = -\infty$ si $a = 0$).
+
+Afirmamos que $\deg(af) \le d$ y $\deg(bg) \le d$. Supongamos por reducción al absurdo que
+\[
+    M := \max\bigl(\deg(af),\, \deg(bg)\bigr) > d.
+\]
+Si fuese $\deg(af) \neq \deg(bg)$, entonces en la suma $h = af + bg$ el término de mayor grado no podría cancelarse y tendríamos $\deg(h) = M > d$, contradicción. Por tanto debe ocurrir que
+\[
+    \deg(af) = \deg(bg) = M > d \ge 0.
+\]
+En particular, tanto $a$ como $b$ son no nulos. Puesto que $\K[x,y]$ es un dominio de integridad, tenemos $\deg(af) = \deg(a) + m$ y $\deg(bg) = \deg(b) + n$, de modo que
+\[
+    \deg(a) + m = \deg(b) + n = M > d.
+\]
+Denotemos por $a^*$ y $b^*$ las partes homogéneas de grado máximo de $a$ y $b$, de grados respectivos $r := \deg(a)$ y $s := \deg(b)$. La componente homogénea de grado $M = r + m = s + n$ de $af + bg$ es precisamente $a^* f_m + b^* g_n$. Como $af + bg = h$ tiene grado $d < M$, dicha componente homogénea debe anularse:
+\[
+    a^* f_m + b^* g_n = 0.
+\]
+Así, $g_n \mid a^* f_m$ en el DFU $\K[x,y]$. Como por hipótesis $f_m$ y $g_n$ son coprimos, el lema de Euclides implica que $g_n \mid a^*$, es decir, existe $c \in \K[x,y]$ tal que
+\[
+    a^* = c\, g_n.
+\]
+Dado que $a^*$ y $g_n$ son polinomios homogéneos no nulos de grados $r$ y $n$, el cociente $c$ es también un polinomio homogéneo no nulo de grado $\deg(c) = r - n \ge 0$. Sustituyendo $a^* = c g_n$ en $a^* f_m + b^* g_n = 0$ obtenemos $(c f_m + b^*) g_n = 0$; al ser $\K[x,y]$ un dominio y $g_n \neq 0$, resulta
+\[
+    b^* = -c\, f_m.
+\]
+Consideremos ahora la nueva representación de $h$:
+\[
+    h = (a - cg)f + (b + cf)g.
+\]
+Analicemos el grado de $a - cg$. Puesto que $c$ es homogéneo de grado $r - n$ y $g_n$ es la parte homogénea de grado máximo de $g$ (de grado $n$), el producto $cg$ tiene grado $(r - n) + n = r = \deg(a)$ y su parte homogénea de grado máximo es exactamente $c g_n = a^*$. En consecuencia, las componentes homogéneas de grado $r$ de $a$ y de $cg$ coinciden y se cancelan al restar, lo que implica
+\[
+    \deg(a - cg) < r = \deg(a).
+\]
+Esto contradice la elección minimal de $\deg(a)$.
+
+Queda así demostrado que $\deg(af) \le d$ y $\deg(bg) \le d$. De aquí se deduce inmediatamente que $\deg(a) \le d - m$ y $\deg(b) \le d - n$ (en efecto, si $a \neq 0$, $\deg(a) + m = \deg(af) \le d$; y si $a = 0$, $-\infty \le d - m$ se cumple trivialmente).
+\end{proof}
+
+\begin{lema}[Cota dimensional del cociente; Lema~16.1.2]
+\label{lem:cota-dimensional}
+Sean $f, g \in \K[x,y]$ dos polinomios coprimos de grados $m, n \ge 1$, respectivamente. Entonces
+\[
+    \dim_{\K}\bigl(\K[x,y]/\langle f,g \rangle\bigr) \;\le\; mn.
+\]
+Además, si las partes homogéneas de grado máximo $f_m$ y $g_n$ son coprimas, se cumple la igualdad:
+\[
+    \dim_{\K}\bigl(\K[x,y]/\langle f,g \rangle\bigr) \;=\; mn.
+\]
+\end{lema}
+
+\begin{proof}
+Fijemos un entero $d \ge m + n$ y consideremos la sucesión de aplicaciones $\K$-lineales
+\[
+    \K[x,y]_{d-m} \times \K[x,y]_{d-n} \xrightarrow{\;\alpha\;} \K[x,y]_d \xrightarrow{\;\pi_d\;} \K[x,y]/\langle f,g \rangle,
+\]
+donde $\alpha(a,b) := af + bg$ y $\pi_d$ es la restricción a $\K[x,y]_d$ de la proyección canónica $\pi : \K[x,y] \to \K[x,y]/\langle f,g \rangle$. Nótese que $\alpha$ está bien definida: si $\deg(a) \le d - m$ y $\deg(b) \le d - n$, entonces $\deg(af) \le d$ y $\deg(bg) \le d$, luego $af + bg \in \K[x,y]_d$.
+
+\medskip
+\noindent\textbf{Paso 1: Cálculo de $\ker(\alpha)$.}
+Afirmamos que
+\[
+    \ker(\alpha) = \K[x,y]_{d-m-n} \cdot (g, -f) := \bigl\{\, (cg, -cf) : c \in \K[x,y]_{d-m-n} \,\bigr\}.
+\]
+La inclusión $\supseteq$ es directa: si $c \in \K[x,y]_{d-m-n}$, entonces $\deg(cg) \le d - m$, $\deg(-cf) \le d - n$ y $\alpha(cg, -cf) = cgf - cfg = 0$. Para la inclusión $\subseteq$, sea $(a,b) \in \ker(\alpha)$, de modo que $af = -bg$. Como $\K[x,y]$ es un DFU y $f, g$ son coprimos, de $g \mid af$ se sigue que $g \mid a$, esto es, $a = cg$ para algún $c \in \K[x,y]$. Sustituyendo en $af = -bg$ obtenemos $cgf = -bg$, y al ser $g \neq 0$ en el dominio $\K[x,y]$, concluimos que $b = -cf$. Además, si $c \neq 0$, entonces $\deg(c) + n = \deg(cg) = \deg(a) \le d - m$, de donde $\deg(c) \le d - m - n$ (y si $c = 0$, también $c \in \K[x,y]_{d-m-n}$).
+
+La aplicación lineal $\K[x,y]_{d-m-n} \to \ker(\alpha)$ dada por $c \mapsto (cg, -cf)$ es sobreyectiva e inyectiva (pues $cg = 0$ implica $c = 0$). Al ser $d - m - n \ge 0$, el Lema~\ref{lem:dim-polinomios} proporciona
+\[
+    \dim_{\K} \ker(\alpha) = \dim_{\K} \K[x,y]_{d-m-n} = \binom{d - m - n + 2}{2}.
+\]
+
+\medskip
+\noindent\textbf{Paso 2: Cota para $\dim_{\K}\im(\pi_d)$.}
+Como todo elemento de $\im(\alpha)$ pertenece a $\langle f, g \rangle$, se tiene la inclusión $\im(\alpha) \subseteq \ker(\pi_d)$. Aplicando el teorema de la dimensión a $\pi_d$ y a $\alpha$, y usando el Lema~\ref{lem:dim-polinomios}, deducimos:
+\begin{align}
+    \dim_{\K} \im(\pi_d) &= \dim_{\K} \K[x,y]_d - \dim_{\K} \ker(\pi_d) \notag \\
+    &\le \dim_{\K} \K[x,y]_d - \dim_{\K} \im(\alpha) \label{eq:desigualdad-alpha} \\
+    &= \dim_{\K} \K[x,y]_d - \Bigl(\dim_{\K} \K[x,y]_{d-m} + \dim_{\K} \K[x,y]_{d-n} - \dim_{\K} \ker(\alpha)\Bigr) \notag \\
+    &= \binom{d+2}{2} - \binom{d-m+2}{2} - \binom{d-n+2}{2} + \binom{d-m-n+2}{2}. \notag
+\end{align}
+
+\medskip
+\noindent\textbf{Paso 3: Verificación explícita de la identidad combinatoria.}
+Definamos el polinomio $P(t) := \binom{t+2}{2} = \frac{1}{2}(t^2 + 3t + 2)$. Para cualesquiera $t, m$, calculamos la diferencia primera:
+\[
+    P(t) - P(t-m) = \frac{1}{2}\Bigl[\bigl(t^2 - (t-m)^2\bigr) + 3\bigl(t - (t-m)\bigr)\Bigr] = \frac{1}{2}(2mt - m^2 + 3m) = mt + \frac{3m - m^2}{2}.
+\]
+Evaluando esta expresión en $t = d$ y en $t = d - n$ y restando, los términos independientes de $t$ se cancelan:
+\begin{align*}
+    \binom{d+2}{2} - \binom{d-m+2}{2} &- \binom{d-n+2}{2} + \binom{d-m-n+2}{2} \\
+    &= \bigl(P(d) - P(d-m)\bigr) - \bigl(P(d-n) - P(d-n-m)\bigr) \\
+    &= \Bigl(md + \frac{3m - m^2}{2}\Bigr) - \Bigl(m(d-n) + \frac{3m - m^2}{2}\Bigr) = mn.
+\end{align*}
+En consecuencia,
+\[
+    \dim_{\K} \im(\pi_d) \le mn \qquad \text{para todo } d \ge m + n.
+\]
+
+\medskip
+\noindent\textbf{Paso 4: Paso al cociente completo $\K[x,y]/\langle f,g \rangle$.}
+Supongamos por absurdo que $\dim_{\K}\bigl(\K[x,y]/\langle f,g \rangle\bigr) > mn$. Entonces existen $mn + 1$ clases linealmente independientes $\bar{h}_1, \dots, \bar{h}_{mn+1} \in \K[x,y]/\langle f,g \rangle$, representadas por polinomios $h_1, \dots, h_{mn+1} \in \K[x,y]$. Tomando
+\[
+    d := \max\bigl(m + n,\, \deg(h_1),\, \dots,\, \deg(h_{mn+1})\bigr),
+\]
+se tiene $h_1, \dots, h_{mn+1} \in \K[x,y]_d$, luego $\bar{h}_1, \dots, \bar{h}_{mn+1} \in \im(\pi_d)$. Esto forzaría $\dim_{\K}\im(\pi_d) \ge mn + 1$, en contradicción con la cota recién demostrada. Concluimos que
+\[
+    \dim_{\K}\bigl(\K[x,y]/\langle f,g \rangle\bigr) \le mn.
+\]
+
+\medskip
+\noindent\textbf{Paso 5: Caso de igualdad.}
+Supongamos ahora que $f_m$ y $g_n$ son coprimos. Fijado cualquier $d \ge m + n$, todo $h \in \ker(\pi_d) = \K[x,y]_d \cap \langle f, g \rangle$ tiene grado $d' := \deg(h) \le d$; por el Lema~\ref{lem:grado-controlado}, existen $a, b \in \K[x,y]$ tales que $h = af + bg$ con $\deg(a) \le d' - m \le d - m$ y $\deg(b) \le d' - n \le d - n$, es decir, $h = \alpha(a,b) \in \im(\alpha)$. Por lo tanto $\ker(\pi_d) = \im(\alpha)$, la desigualdad~\eqref{eq:desigualdad-alpha} se convierte en una igualdad y obtenemos $\dim_{\K}\im(\pi_d) = mn$. Puesto que $\im(\pi_d)$ es un subespacio de $\K[x,y]/\langle f,g \rangle$, resulta
+\[
+    mn = \dim_{\K}\im(\pi_d) \le \dim_{\K}\bigl(\K[x,y]/\langle f,g \rangle\bigr) \le mn,
+\]
+de donde $\dim_{\K}\bigl(\K[x,y]/\langle f,g \rangle\bigr) = mn$ (y en particular $\pi_d$ es sobreyectiva para todo $d \ge m + n$).
+\end{proof}
+
+\begin{ejemplo}[Desigualdad estricta en el plano afín $\A^2_{\K}$]
+\label{ej:desigualdad-estricta}
+Cuando las partes homogéneas de grado máximo $f_m$ y $g_n$ comparten un factor no constante, la desigualdad del Lema~\ref{lem:cota-dimensional} puede ser estricta. Geométricamente, esto refleja el hecho de que parte de la intersección de las clausuras proyectivas se «escapa» hacia la recta del infinito:
+\begin{enumerate}[label=(\alph*)]
+    \item \emph{Dos rectas paralelas:} Sean $f(x,y) = y - x$ ($m=1$) y $g(x,y) = y - x - 1$ ($n=1$). Son coprimos pues $f - g = 1$, luego $\langle f, g \rangle = \K[x,y]$ y $\dim_{\K}(\K[x,y]/\langle f,g \rangle) = 0 < 1 \cdot 1 = 1$. Aquí $f_1 = g_1 = y - x$ coinciden (las rectas se cortan en $[1:1:0]$ en el infinito).
+    \item \emph{Dos parábolas trasladadas sin puntos comunes:} Sean $f(x,y) = y - x^2$ ($m=2$) y $g(x,y) = y - x^2 - 1$ ($n=2$). Nuevamente $f - g = 1$, así que $\dim_{\K}(\K[x,y]/\langle f,g \rangle) = 0 < 2 \cdot 2 = 4$, y sus partes máximas $f_2 = g_2 = -x^2$ tienen factor común $x^2$.
+    \item \emph{Intersección no vacía con pérdida parcial en el infinito:} Sean $f(x,y) = y - x^2$ ($m=2$) y $g(x,y) = y - 2x^2 + 1$ ($n=2$). Son coprimos (con $f_2 = -x^2$ y $g_2 = -2x^2$), y como $f - g = x^2 - 1$, tenemos
+    \[
+        \langle f, g \rangle = \langle y - x^2,\, x^2 - 1 \rangle = \langle y - 1,\, x^2 - 1 \rangle,
+    \]
+    de modo que $\K[x,y]/\langle f,g \rangle \cong \K[x]/\langle x^2 - 1 \rangle$ tiene dimensión $2 < 4$. Las otras $2$ unidades de multiplicidad se concentran en el punto al infinito $[0:1:0]$, donde ambas parábolas son tangentes a la recta del infinito.
+\end{enumerate}
+\end{ejemplo}
+
+%======================================================================
+\section{El Teorema de Bézout}
+\label{sec:bezout}
+%======================================================================
+
+Para trasladar el Lema~\ref{lem:cota-dimensional} del plano afín $\A^2_{\K}$ al plano proyectivo $\PP^2_{\K}$, necesitamos elegir una recta «al infinito» que evite todos los puntos de intersección de $V(f)$ y $V(g)$ y que no sea componente de ninguna de las dos curvas, y comprobar luego que la deshomogeneización preserva los grados y la coprimalidad. Formalizamos ambos pasos en sendos lemas auxiliares.
+
+\begin{lema}[Existencia de una recta en posición general]
+\label{lem:recta-general}
+Sea $\K$ un cuerpo infinito y sean $f, g \in \K[x_0,x_1,x_2]$ dos polinomios homogéneos no constantes y coprimos. Entonces existe una recta proyectiva $L \subset \PP^2_{\K}$ tal que $L \cap V(f,g) = \emptyset$ y $L$ no es componente de $V(f)$ ni de $V(g)$.
+\end{lema}
+
+\begin{proof}
+Al ser $f$ y $g$ coprimos, el conjunto $V(f,g) \subset \PP^2_{\K}$ es finito. Asimismo, $f$ y $g$ poseen a lo sumo $\deg(f) + \deg(g)$ factores lineales distintos, por lo que $V(f) \cup V(g)$ contiene solo un número finito de rectas.
+
+Identifiquemos las rectas de $\PP^2_{\K}$ con los puntos del plano proyectivo dual $(\PP^2_{\K})^*$, asociando a la recta $a_0 x_0 + a_1 x_1 + a_2 x_2 = 0$ el punto $[a_0 : a_1 : a_2] \in (\PP^2_{\K})^*$. Restrinjámonos a las rectas con $a_2 = 1$, parametrizadas por $(a_0, a_1) \in \K^2$:
+\begin{itemize}[leftmargin=2em]
+    \item Para cada punto $p = [p_0 : p_1 : p_2] \in V(f,g)$, la condición $p \in L$ equivale a la ecuación lineal $p_0 a_0 + p_1 a_1 + p_2 = 0$, que define a lo sumo una recta afín $H_p \subset \K^2$ (si $p_0 = p_1 = 0$, entonces $p_2 \neq 0$ y ningún par $(a_0,a_1)$ satisface la ecuación, luego $H_p = \emptyset$).
+    \item Las rectas que son componentes de $V(f)$ o de $V(g)$ y tienen $a_2 \neq 0$ forman un subconjunto finito $S \subset \K^2$.
+\end{itemize}
+Debemos hallar un par $(a_0, a_1) \in \K^2$ fuera de la unión finita $\bigl(\bigcup_{p \in V(f,g)} H_p\bigr) \cup S$. Como $\K$ es infinito, podemos escoger $a_0 \in \K$ de modo que la recta vertical $\{a_0\} \times \K$ no coincida con ninguna de las (finitas) rectas verticales de la colección $\{H_p\}$ ni contenga ningún punto de $S$. Cada recta no vertical $H_p$ corta a $\{a_0\} \times \K$ en exactamente un punto; por tanto solo se excluyen finitos valores de $a_1 \in \K$. Al ser $\K$ infinito, existe $a_1 \in \K$ tal que $(a_0, a_1) \notin \bigl(\bigcup_{p \in V(f,g)} H_p\bigr) \cup S$. La recta $L = V(a_0 x_0 + a_1 x_1 + x_2)$ cumple lo pedido.
+\end{proof}
+
+\begin{lema}[Deshomogeneización y coprimalidad]
+\label{lem:deshomogeneizacion}
+Sean $f, g \in \K[x_0,x_1,x_2]$ dos polinomios homogéneos coprimos de grados $m, n \ge 1$ tales que $x_2 \nmid f$ y $x_2 \nmid g$. Definamos sus deshomogeneizaciones $\tilde{f}(x,y) := f(x,y,1)$ y $\tilde{g}(x,y) := g(x,y,1)$ en $\K[x,y]$. Entonces:
+\begin{enumerate}[label=(\roman*)]
+    \item $\deg(\tilde{f}) = m$, $\deg(\tilde{g}) = n$, y sus partes homogéneas de grado máximo son $\tilde{f}_m(x,y) = f(x,y,0)$ y $\tilde{g}_n(x,y) = g(x,y,0)$.
+    \item $\tilde{f}$ y $\tilde{g}$ son coprimos en $\K[x,y]$.
+    \item Si además $\K$ es algebraicamente cerrado y $V(f,g) \cap V(x_2) = \emptyset$, entonces $\tilde{f}_m(x,y)$ y $\tilde{g}_n(x,y)$ son coprimos en $\K[x,y]$.
+\end{enumerate}
+\end{lema}
+
+\begin{proof}
+\emph{(i)} Agrupando según potencias de $x_2$, podemos escribir
+\[
+    f(x_0,x_1,x_2) = \sum_{k=0}^{m} f_{m-k}(x_0,x_1)\, x_2^k,
+\]
+donde cada $f_{m-k}$ es homogéneo de grado $m - k$ en $(x_0,x_1)$. Como $x_2 \nmid f$, se tiene $f_m(x_0,x_1) = f(x_0,x_1,0) \neq 0$. Evaluando en $x_2 = 1$ obtenemos $\tilde{f}(x,y) = \sum_{k=0}^{m} f_{m-k}(x,y)$, cuya componente homogénea de grado $m$ es $f_m(x,y) \neq 0$. Por consiguiente $\deg(\tilde{f}) = m$ y $\tilde{f}_m(x,y) = f(x,y,0)$. El mismo argumento vale para $g$.
+
+\emph{(ii)} Supongamos por absurdo que $\tilde{f}$ y $\tilde{g}$ comparten un factor no constante $\tilde{h} \in \K[x,y]$ de grado $r \ge 1$, digamos $\tilde{f} = \tilde{h}\tilde{a}$ y $\tilde{g} = \tilde{h}\tilde{b}$. Por \emph{(i)}, $\deg(\tilde{a}) = m - r$ y $\deg(\tilde{b}) = n - r$. Homogeneizando respecto a $x_2$, definimos
+\begin{gather*}
+    h(x_0,x_1,x_2) := x_2^r \tilde{h}\!\left(\frac{x_0}{x_2}, \frac{x_1}{x_2}\right), \\
+    a(x_0,x_1,x_2) := x_2^{m-r} \tilde{a}\!\left(\frac{x_0}{x_2}, \frac{x_1}{x_2}\right), \qquad
+    b(x_0,x_1,x_2) := x_2^{n-r} \tilde{b}\!\left(\frac{x_0}{x_2}, \frac{x_1}{x_2}\right).
+\end{gather*}
+Entonces $h, a, b \in \K[x_0,x_1,x_2]$ son homogéneos, $\deg(h) = r \ge 1$, y
+\[
+    f(x_0,x_1,x_2) = x_2^m \tilde{f}\!\left(\frac{x_0}{x_2}, \frac{x_1}{x_2}\right) = h(x_0,x_1,x_2)\, a(x_0,x_1,x_2),
+\]
+y análogamente $g = h b$. Así $h$ es un factor común no constante de $f$ y $g$, contradicción.
+
+\emph{(iii)} Supongamos ahora que $\K$ es algebraicamente cerrado y que $\tilde{f}_m(x,y) = f(x,y,0)$ y $\tilde{g}_n(x,y) = g(x,y,0)$ admiten un factor común no constante $q(x,y) \in \K[x,y]$. Como todo divisor de un polinomio homogéneo es homogéneo, $q(x,y)$ es homogéneo de grado $\ge 1$. Sobre un cuerpo algebraicamente cerrado $\K$, todo polinomio homogéneo no constante en dos variables factoriza en producto de formas lineales; en particular, existe $(a,b) \in \K^2 \setminus \{(0,0)\}$ tal que $q(a,b) = 0$. Entonces el punto $p := [a : b : 0] \in \PP^2_{\K}$ satisface $f(a,b,0) = 0$ y $g(a,b,0) = 0$, es decir, $p \in V(f,g) \cap V(x_2)$, en contradicción con la hipótesis $V(f,g) \cap V(x_2) = \emptyset$.
+\end{proof}
+
+\begin{observacion}[Sutileza sobre el cuerpo base $\K$]
+\label{obs:sutileza-cuerpo}
+Si $\K$ es infinito pero \emph{no} algebraicamente cerrado, la condición $V(f,g) \cap V(x_2) = \emptyset$ \emph{no} garantiza que $\tilde{f}_m$ y $\tilde{g}_n$ sean coprimos en $\K[x,y]$. Por ejemplo, sobre $\K = \R$, los polinomios $f(x_0,x_1,x_2) = x_0^2 + x_1^2$ y $g(x_0,x_1,x_2) = x_0^2 + x_1^2 + x_2^2$ son coprimos y satisfacen $V_{\R}(f,g) = \emptyset$, pero $f(x,y,0) = g(x,y,0) = x^2 + y^2$ coinciden. Sin embargo, esto no obstruye la demostración del teorema de Bézout: para la \emph{desigualdad} sobre cualquier cuerpo infinito $\K$ basta la primera parte del Lema~\ref{lem:cota-dimensional} (que solo exige que $\tilde{f}$ y $\tilde{g}$ sean coprimos, lo cual garantiza el Lema~\ref{lem:deshomogeneizacion}(ii)); la coprimalidad de $\tilde{f}_m$ y $\tilde{g}_n$ únicamente se emplea para obtener la \emph{igualdad} cuando $\K$ es algebraicamente cerrado, caso cubierto por el Lema~\ref{lem:deshomogeneizacion}(iii).
+\end{observacion}
+
+\begin{teorema}[Teorema de Bézout; Teorema~16.2.1]
+\label{thm:bezout}
+Sea $\K$ un cuerpo infinito y sean $f, g \in \K[x_0,x_1,x_2]$ dos polinomios homogéneos no constantes sin componentes comunes. Entonces
+\[
+    \sum_{p \in V(f,g)} \mu_p(f,g) \;\le\; \deg(f)\cdot \deg(g).
+\]
+Además, si $\K$ es algebraicamente cerrado, se cumple la igualdad:
+\[
+    \sum_{p \in V(f,g)} \mu_p(f,g) \;=\; \deg(f)\cdot \deg(g).
+\]
+\end{teorema}
+
+\begin{proof}
+Por el Lema~\ref{lem:recta-general}, existe una recta $L \subset \PP^2_{\K}$ que no contiene ningún punto de $V(f,g)$ y que no es componente ni de $V(f)$ ni de $V(g)$. Aplicando una transformación proyectiva de $\PGL(3,\K)$ que envíe $L$ a la recta $V(x_2)$ —lo cual preserva los grados, la coprimalidad y las multiplicidades de intersección—, podemos suponer sin pérdida de generalidad que $L = V(x_2)$. Así, $x_2 \nmid f$, $x_2 \nmid g$ y $V(f,g) \cap V(x_2) = \emptyset$, por lo que todos los puntos de $V(f,g)$ yacen en el abierto afín $U_2 = \{x_2 \neq 0\} \cong \A^2_{\K}$.
+
+Definimos las deshomogeneizaciones $\tilde{f}(x,y) := f(x,y,1)$ y $\tilde{g}(x,y) := g(x,y,1)$ en $\K[x,y]$. Bajo la identificación $U_2 \cong \A^2_{\K}$ se tiene $V(f,g) = V(\tilde{f},\tilde{g})$ y $\mu_p(f,g) = \mu_p(\tilde{f},\tilde{g})$ para cada $p \in V(f,g)$. Además, por el Lema~\ref{lem:deshomogeneizacion}(i)–(ii), $\deg(\tilde{f}) = \deg(f)$, $\deg(\tilde{g}) = \deg(g)$ y $\tilde{f}, \tilde{g}$ son coprimos en $\K[x,y]$. Combinando el Lema~15.5 con la primera parte del Lema~\ref{lem:cota-dimensional}, obtenemos
+\begin{align*}
+    \sum_{p \in V(f,g)} \mu_p(f,g) &= \sum_{p \in V(\tilde{f},\tilde{g})} \mu_p(\tilde{f},\tilde{g}) \\
+    &\le \dim_{\K}\bigl(\K[x,y]/\langle \tilde{f},\tilde{g} \rangle\bigr) && \text{(por Lema~15.5)} \\
+    &\le \deg(\tilde{f})\cdot \deg(\tilde{g}) && \text{(por Lema~\ref{lem:cota-dimensional})} \\
+    &= \deg(f)\cdot \deg(g).
+\end{align*}
+Finalmente, si $\K$ es algebraicamente cerrado, la primera desigualdad es una igualdad por el Lema~15.5, y por el Lema~\ref{lem:deshomogeneizacion}(iii) las partes homogéneas de grado máximo $\tilde{f}_m$ y $\tilde{g}_n$ son coprimas, de modo que la segunda desigualdad es también una igualdad por el Lema~\ref{lem:cota-dimensional}.
+\end{proof}
+
+Del teorema de Bézout se desprenden de inmediato dos consecuencias fundamentales de uso constante en geometría algebraica plana.
+
+\begin{corolario}[Intersección no vacía en $\PP^2_{\K}$]
+\label{cor:interseccion-no-vacia}
+Si $\K$ es algebraicamente cerrado, dos curvas proyectivas planas cualesquiera $C = V(f)$ y $D = V(g)$ en $\PP^2_{\K}$ tienen intersección no vacía: $C \cap D \neq \emptyset$.
+\end{corolario}
+
+\begin{proof}
+Si $f$ y $g$ comparten un factor homogéneo no constante $h$, entonces $\emptyset \neq V(h) \subseteq C \cap D$ (puesto que $\K$ es algebraicamente cerrado, todo polinomio homogéneo no constante en tres variables se anula en algún punto de $\PP^2_{\K}$). Si $f$ y $g$ son coprimos, el Teorema~\ref{thm:bezout} asegura que $\sum_{p \in C \cap D} \mu_p(f,g) = \deg(f)\deg(g) \ge 1$, por lo que $C \cap D$ no puede ser vacío.
+\end{proof}
+
+\begin{corolario}[Criterio de componente común]
+\label{cor:componente-comun}
+Sea $\K$ un cuerpo infinito y sean $C = V(f)$ y $D = V(g)$ dos curvas proyectivas planas de grados $m$ y $n$. Si $|C \cap D| > mn$ (o más generalmente, si $\sum_{p \in C \cap D} \mu_p(f,g) > mn$), entonces $f$ y $g$ comparten un factor no constante, es decir, $C$ y $D$ tienen al menos una componente irreducible en común.
+\end{corolario}
+
+\begin{proof}
+Si $f$ y $g$ fuesen coprimos, como $\mu_p(f,g) \ge 1$ para todo $p \in C \cap D$, el Teorema~\ref{thm:bezout} daría $|C \cap D| \le \sum_{p \in C \cap D} \mu_p(f,g) \le mn$, en contradicción con la hipótesis.
+\end{proof}
+
+%======================================================================
+\section{Ejemplos de intersección y clasificación de dos cónicas}
+\label{sec:ejemplos-conicas}
+%======================================================================
+
+Consideremos dos cónicas $C = V(f)$ y $D = V(g)$ en $\PP^2_{\C}$ sin componentes comunes ($\deg f = \deg g = 2$). Por el Teorema~\ref{thm:bezout},
+\[
+    \sum_{p \in V(f,g)} \mu_p(f,g) = 2 \cdot 2 = 4.
+\]
+En consecuencia, la lista decreciente de multiplicidades de intersección en los distintos puntos de $C \cap D$ forma una \emph{partición entera de $4$}. Como existen exactamente cinco particiones de $4$:
+\[
+    (1,1,1,1), \qquad (2,1,1), \qquad (2,2), \qquad (3,1), \qquad (4),
+\]
+hay exactamente cinco tipos geométricos posibles de intersección entre dos cónicas sin componentes comunes. A continuación mostramos que las cinco configuraciones se realizan efectivamente mediante cónicas suaves (elipses, circunferencias y parábolas), con ecuaciones explícitas y cálculo completo de multiplicidades.
+
+\begin{ejemplo}[Las cinco configuraciones de intersección de dos cónicas; Ejemplo~16.3.1]
+\label{ej:cinco-conicas}
+En todos los casos siguientes trabajamos en la carta afín $x_2 = 1$ con coordenadas $(x,y) = (x_0/x_2, x_1/x_2)$ y comprobamos explícitamente que no hay puntos de intersección en la recta del infinito $x_2 = 0$.
+
+\begin{enumerate}[label=\textbf{\arabic*.}, leftmargin=1.8em]
+    \item \textbf{Partición $(1,1,1,1)$ — Cuatro puntos transversales.}
+    Sean
+    \[
+        f(x,y) = x^2 + y^2 - 2, \qquad g(x,y) = x^2 + 4y^2 - 5,
+    \]
+    cuyas homogeneizaciones son $x_0^2 + x_1^2 - 2x_2^2$ y $x_0^2 + 4x_1^2 - 5x_2^2$. En $x_2 = 0$, el sistema $x_0^2 + x_1^2 = 0$, $x_0^2 + 4x_1^2 = 0$ implica $x_0 = x_1 = 0$, luego no hay intersecciones al infinito. En el plano afín, restando las ecuaciones obtenemos $3y^2 = 3 \implies y = \pm 1$, y sustituyendo, $x^2 = 1 \implies x = \pm 1$. Hay cuatro puntos de intersección:
+    \[
+        p_1 = (1,1), \quad p_2 = (-1,1), \quad p_3 = (-1,-1), \quad p_4 = (1,-1).
+    \]
+    En cada $p_i = (\varepsilon_1, \varepsilon_2)$, los gradientes son $\nabla f(p_i) = (2\varepsilon_1, 2\varepsilon_2)$ y $\nabla g(p_i) = (2\varepsilon_1, 8\varepsilon_2)$, cuyo determinante jacobiano vale $12\varepsilon_1\varepsilon_2 = \pm 12 \neq 0$. Por tanto las tangentes son distintas y $\mu_{p_i}(f,g) = 1$ para $i = 1,2,3,4$.
+
+    \item \textbf{Partición $(2,1,1)$ — Una tangencia simple y dos puntos transversales.}
+    Sean la circunferencia unidad y una parábola:
+    \[
+        f(x,y) = x^2 + y^2 - 1, \qquad g(x,y) = y - x^2 + 1.
+    \]
+    En $x_2 = 0$ tenemos $x_0^2 + x_1^2 = 0$ y $-x_0^2 = 0$, luego no hay puntos al infinito. En $\A^2_{\C}$, sustituyendo $x^2 = y + 1$ en $f = 0$ obtenemos $y^2 + y = y(y+1) = 0$, lo que da tres puntos:
+    \[
+        p_1 = (0,-1), \qquad p_2 = (1,0), \qquad p_3 = (-1,0).
+    \]
+    En $p_2$ y $p_3$, los gradientes $\nabla f(\pm 1,0) = (\pm 2, 0)$ y $\nabla g(\pm 1,0) = (\mp 2, 1)$ son linealmente independientes, de modo que $\mu_{p_2}(f,g) = \mu_{p_3}(f,g) = 1$. En $p_1 = (0,-1)$, haciendo el cambio $Y = y + 1$ tenemos $f = x^2 - 2Y + Y^2$ y $g = Y - x^2$. En el anillo local $\OO_{p_1}$:
+    \[
+        \langle f, g \rangle = \langle x^2 - 2x^2 + x^4,\, Y - x^2 \rangle = \langle -x^2(1 - x^2),\, Y - x^2 \rangle = \langle x^2,\, Y \rangle,
+    \]
+    ya que $1 - x^2$ no se anula en $(0,0)$ y es por tanto una unidad en $\OO_{p_1}$. En consecuencia, $\mu_{p_1}(f,g) = \dim_{\C}\bigl(\OO_{p_1}/\langle x^2, Y \rangle\bigr) = 2$.
+
+    \item \textbf{Partición $(2,2)$ — Bitangencia (dos puntos de tangencia simple).}
+    Sean la circunferencia unidad y la elipse de semiejes $2$ y $1$:
+    \[
+        f(x,y) = x^2 + y^2 - 1, \qquad g(x,y) = x^2 + 4y^2 - 4.
+    \]
+    Al igual que en el caso~1, no hay intersecciones en $x_2 = 0$. En el plano afín, $g - f = 3(y^2 - 1) = 0 \implies y = \pm 1$, y luego $x = 0$, obteniéndose dos puntos:
+    \[
+        p_1 = (0,1), \qquad p_2 = (0,-1).
+    \]
+    En $p_1 = (0,1)$, poniendo $Y = y - 1$ resulta $f = x^2 + 2Y + Y^2$ y $g - f = 3Y(2 + Y)$. Como $2 + Y$ es una unidad en $\OO_{p_1}$, tenemos $\langle f, g \rangle = \langle x^2 + 2Y + Y^2, Y \rangle = \langle x^2, Y \rangle$, luego $\mu_{p_1}(f,g) = 2$. Por simetría ($y \mapsto -y$), también $\mu_{p_2}(f,g) = 2$.
+
+    \item \textbf{Partición $(3,1)$ — Osculación y un punto transversal.}
+    Sean la parábola y la elipse dadas por
+    \[
+        f(x,y) = y - x^2, \qquad g(x,y) = x^2 - xy + y^2 - y.
+    \]
+    En $x_2 = 0$, $-x_0^2 = 0$ y $x_0^2 - x_0 x_1 + x_1^2 = 0$ fuerzan $x_0 = x_1 = 0$, sin puntos al infinito. En el plano afín, al sustituir $y = x^2$ en $g = 0$ obtenemos
+    \[
+        x^2 - x^3 + x^4 - x^2 = x^3(x - 1) = 0,
+    \]
+    que da exactamente dos puntos: $p_1 = (0,0)$ y $p_2 = (1,1)$. En $\OO_{p_1}$, como $x - 1$ es unidad,
+    \[
+        \langle f, g \rangle = \langle y - x^2,\, x^3(x-1) \rangle = \langle y - x^2,\, x^3 \rangle,
+    \]
+    por lo que $\mu_{p_1}(f,g) = \dim_{\C}\bigl(\OO_{p_1}/\langle y - x^2, x^3 \rangle\bigr) = 3$ (contacto de orden~3 u \emph{osculación}). En $\OO_{p_2}$, como $x^3$ es unidad, $\langle f, g \rangle = \langle y - x^2,\, x - 1 \rangle = \langle y - 1,\, x - 1 \rangle$, luego $\mu_{p_2}(f,g) = 1$.
+
+    \item \textbf{Partición $(4)$ — Hiperosculación (un único punto de multiplicidad $4$).}
+    Sean la parábola y su circunferencia osculatriz en el origen (de centro $(0,\tfrac{1}{2})$ y radio $\tfrac{1}{2}$):
+    \[
+        f(x,y) = y - x^2, \qquad g(x,y) = x^2 + y^2 - y.
+    \]
+    En $x_2 = 0$, $-x_0^2 = 0$ y $x_0^2 + x_1^2 = 0$ no admiten solución no trivial. En $\A^2_{\C}$, sustituyendo $y = x^2$ en $g = 0$ resulta $x^2 + x^4 - x^2 = x^4 = 0$, cuyo único punto de intersección es $p = (0,0)$. En $\OO_p$,
+    \[
+        \langle f, g \rangle = \langle y - x^2,\, x^4 \rangle,
+    \]
+    y por consiguiente $\mu_p(f,g) = \dim_{\C}\bigl(\OO_p/\langle y - x^2, x^4 \rangle\bigr) = 4$.
+\end{enumerate}
+\end{ejemplo}
+
+\begin{figure}[ht]
+\centering
+% --- Fila superior: (1,1,1,1) y (2,1,1) ---
+\begin{tikzpicture}[scale=0.72]
+    \draw[->,gray!60] (-2.6,0) -- (2.6,0);
+    \draw[->,gray!60] (0,-1.8) -- (0,1.8);
+    \draw[azuloscuro, thick] (0,0) circle ({sqrt(2)});
+    \draw[red!75!black, thick] (0,0) ellipse ({sqrt(5)} and {sqrt(5)/2});
+    \foreach \x/\y in {1/1, -1/1, -1/-1, 1/-1} {
+        \fill[black] (\x,\y) circle (2.2pt);
+    }
+    \node[below, font=\small] at (0,-1.95) {\textbf{1.} $(1,1,1,1)$};
+\end{tikzpicture}
+\hspace{1.2cm}
+\begin{tikzpicture}[scale=0.72]
+    \draw[->,gray!60] (-2.0,0) -- (2.0,0);
+    \draw[->,gray!60] (0,-1.6) -- (0,2.0);
+    \draw[azuloscuro, thick] (0,0) circle (1);
+    \draw[red!75!black, thick, domain=-1.65:1.65, samples=80] plot (\x, {\x*\x - 1});
+    \fill[black] (0,-1) circle (2.4pt) node[below right, font=\scriptsize] {$\mu=2$};
+    \fill[black] (1,0) circle (2.2pt) node[above right, font=\scriptsize] {$\mu=1$};
+    \fill[black] (-1,0) circle (2.2pt) node[above left, font=\scriptsize] {$\mu=1$};
+    \node[below, font=\small] at (0,-1.75) {\textbf{2.} $(2,1,1)$};
+\end{tikzpicture}
+
+\vspace{0.55cm}
+
+% --- Fila inferior: (2,2), (3,1) y (4) ---
+\begin{tikzpicture}[scale=0.68]
+    \draw[->,gray!60] (-2.4,0) -- (2.4,0);
+    \draw[->,gray!60] (0,-1.6) -- (0,1.6);
+    \draw[azuloscuro, thick] (0,0) circle (1);
+    \draw[red!75!black, thick] (0,0) ellipse (2 and 1);
+    \fill[black] (0,1) circle (2.4pt) node[above right, font=\scriptsize] {$\mu=2$};
+    \fill[black] (0,-1) circle (2.4pt) node[below right, font=\scriptsize] {$\mu=2$};
+    \node[below, font=\small] at (0,-1.75) {\textbf{3.} $(2,2)$};
+\end{tikzpicture}
+\hspace{0.55cm}
+\begin{tikzpicture}[scale=0.95]
+    \draw[->,gray!60] (-1.25,0) -- (1.65,0);
+    \draw[->,gray!60] (0,-0.4) -- (0,1.85);
+    \draw[azuloscuro, thick, domain=-1.2:1.3, samples=80] plot (\x, {\x*\x});
+    \draw[red!75!black, thick, domain=0:360, samples=120]
+        plot ({(1/3)*(1 + sin(\x)) + (1/sqrt(3))*cos(\x)}, {(2/3)*(1 + sin(\x))});
+    \fill[black] (0,0) circle (1.9pt) node[below right, font=\scriptsize] {$\mu=3$};
+    \fill[black] (1,1) circle (1.9pt) node[right, font=\scriptsize] {$\mu=1$};
+    \node[below, font=\small] at (0.2,-0.55) {\textbf{4.} $(3,1)$};
+\end{tikzpicture}
+\hspace{0.55cm}
+\begin{tikzpicture}[scale=0.95]
+    \draw[->,gray!60] (-1.35,0) -- (1.35,0);
+    \draw[->,gray!60] (0,-0.4) -- (0,1.85);
+    \draw[azuloscuro, thick, domain=-1.25:1.25, samples=80] plot (\x, {\x*\x});
+    \draw[red!75!black, thick] (0,0.5) circle (0.5);
+    \fill[black] (0,0) circle (1.9pt) node[below right, font=\scriptsize] {$\mu=4$};
+    \node[below, font=\small] at (0,-0.55) {\textbf{5.} $(4)$};
+\end{tikzpicture}
+\caption{Las cinco configuraciones posibles de intersección de dos cónicas sin componentes comunes en $\PP^2_{\C}$, correspondientes a las cinco particiones de $4$.}
+\label{fig:cinco-conicas}
+\end{figure}
+
+El ejemplo anterior muestra las cinco particiones realizadas por puntos reales en el plano afín. Sin embargo, para que el teorema de Bézout dé la igualdad exacta es indispensable trabajar tanto sobre un cuerpo algebraicamente cerrado ($\C$) como en el plano \emph{proyectivo} ($\PP^2_{\C}$), tal como ilustra el fenómeno clásico de las circunferencias concéntricas.
+
+\begin{ejemplo}[Circunferencias concéntricas y puntos circulares al infinito]
+\label{ej:puntos-circulares}
+Consideremos en $\R^2$ dos circunferencias concéntricas de radios distintos $0 < r_1 < r_2$:
+\[
+    C : x^2 + y^2 - r_1^2 = 0, \qquad D : x^2 + y^2 - r_2^2 = 0.
+\]
+En el plano real afín $\R^2$ (e incluso en $\C^2$) su intersección es vacía. Al homogeneizar en $\PP^2_{\C}$, obtenemos
+\[
+    f(x_0,x_1,x_2) = x_0^2 + x_1^2 - r_1^2 x_2^2, \qquad g(x_0,x_1,x_2) = x_0^2 + x_1^2 - r_2^2 x_2^2.
+\]
+Restando ambas ecuaciones resulta $f - g = (r_2^2 - r_1^2) x_2^2 = 0$. Como $r_1 \neq r_2$, todo punto de $V(f,g)$ satisface $x_2 = 0$ y $x_0^2 + x_1^2 = 0$, lo que produce exactamente dos puntos en la recta del infinito, llamados los \emph{puntos circulares al infinito}:
+\[
+    I = [1 : i : 0], \qquad J = [1 : -i : 0].
+\]
+Para calcular $\mu_I(f,g)$, pasamos a la carta afín $x_0 = 1$ con coordenadas $(u, v) = (x_1/x_0, x_2/x_0)$, donde $I = (i, 0)$, $\tilde{f}(u,v) = 1 + u^2 - r_1^2 v^2$ y $\tilde{g}(u,v) = 1 + u^2 - r_2^2 v^2$. Como $\tilde{f} - \tilde{g} = (r_2^2 - r_1^2)v^2$ y $u + i$ no se anula en $(i, 0)$ (por lo que es unidad en $\OO_I$), deducimos
+\[
+    \langle \tilde{f}, \tilde{g} \rangle = \langle 1 + u^2 - r_1^2 v^2,\, v^2 \rangle = \langle (u - i)(u + i),\, v^2 \rangle = \langle u - i,\, v^2 \rangle \subset \OO_I.
+\]
+Por consiguiente $\mu_I(f,g) = \dim_{\C}\bigl(\OO_I/\langle u - i, v^2 \rangle\bigr) = 2$, y análogamente (o por conjugación compleja) $\mu_J(f,g) = 2$. Así, dos circunferencias concéntricas son \emph{bitangentes} en los puntos circulares al infinito, verificando la partición $(2,2)$:
+\[
+    \mu_I(f,g) + \mu_J(f,g) = 2 + 2 = 4.
+\]
+De hecho, \emph{toda} circunferencia real $(x - a)^2 + (y - b)^2 = r^2$ tiene homogeneización $(x_0 - ax_2)^2 + (x_1 - bx_2)^2 - r^2 x_2^2 = 0$, cuya intersección con $x_2 = 0$ es $x_0^2 + x_1^2 = 0$, por lo que pasa por $I$ y $J$. Si dos circunferencias en $\R^2$ son disjuntas pero \emph{no} concéntricas, se cortan transversalmente en $I$ y $J$ ($\mu_I = \mu_J = 1$) y además en dos puntos afines complejos conjugados en $\C^2 \setminus \R^2$, completando igualmente la suma $4$.
+\end{ejemplo}
+
+%======================================================================
+\section{Suavidad e irreducibilidad}
+\label{sec:suavidad-irreducibilidad}
+%======================================================================
+
+Recordemos que un punto $p \in C = V(f) \subset \PP^2_{\K}$ es \emph{suave} (o \emph{liso}) si $\mult_p(f) = 1$, condición equivalente a que el gradiente $\nabla f(p) = \bigl(\frac{\partial f}{\partial x_0}(p), \frac{\partial f}{\partial x_1}(p), \frac{\partial f}{\partial x_2}(p)\bigr)$ sea no nulo; en caso contrario ($\mult_p(f) \ge 2$) decimos que $p$ es \emph{singular}. La curva $C$ es \emph{suave} si todos sus puntos son suaves.
+
+\begin{proposicion}[Suavidad implica irreducibilidad; Proposición~16.4.1]
+\label{prop:suave-irreducible}
+Toda curva proyectiva plana suave $C = V(f) \subset \PP^2_{\K}$ definida sobre un cuerpo algebraicamente cerrado $\K$ es irreducible (es decir, $f$ es un polinomio irreducible en $\K[x_0,x_1,x_2]$).
+\end{proposicion}
+
+\begin{proof}
+Procedemos por contrarrecíproco. Supongamos que $f \in \K[x_0,x_1,x_2]$ es reducible, esto es, $f = f_1 f_2$ con $f_1, f_2$ homogéneos no constantes. Distinguimos dos casos:
+
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Caso 1 ($f$ posee una componente múltiple):} Supongamos que $f_1$ y $f_2$ comparten un factor irreducible $h$, de modo que podemos escribir $f = h^k q$ con $k \ge 2$ y $h \nmid q$. Al ser $\K$ algebraicamente cerrado y $\deg(h) \ge 1$, existe al menos un punto $p \in V(h) \subseteq C$. Para todo tal $p$ se tiene
+    \[
+        \mult_p(f) = k\,\mult_p(h) + \mult_p(q) \ge k \ge 2
+    \]
+    (o, equivalentemente, por la regla del producto, $\frac{\partial f}{\partial x_i} = k h^{k-1} \frac{\partial h}{\partial x_i} q + h^k \frac{\partial q}{\partial x_i}$ se anula en todo punto de $V(h)$ pues $k - 1 \ge 1$). Así, todo punto de $V(h)$ es singular en $C$.
+
+    \item \textbf{Caso 2 ($f_1$ y $f_2$ son coprimos):} Por el Corolario~\ref{cor:interseccion-no-vacia} (consecuencia del Teorema de Bézout), existe al menos un punto $p \in V(f_1) \cap V(f_2)$. Como $p \in V(f_1)$ y $p \in V(f_2)$, se tiene $\mult_p(f_1) \ge 1$ y $\mult_p(f_2) \ge 1$, luego
+    \[
+        \mult_p(f) = \mult_p(f_1) + \mult_p(f_2) \ge 2
+    \]
+    (equivalentemente, $\nabla f(p) = f_2(p)\nabla f_1(p) + f_1(p)\nabla f_2(p) = (0,0,0)$). Por tanto $p$ es un punto singular de $C$.
+\end{itemize}
+En ambos casos $C$ no es suave, lo que demuestra la proposición.
+\end{proof}
+
+\begin{observacion}
+Las hipótesis de la Proposición~\ref{prop:suave-irreducible} son esenciales y su recíproco es falso en grado $\ge 3$:
+\begin{itemize}[leftmargin=2em]
+    \item \emph{Necesidad de que $\K$ sea algebraicamente cerrado:} Sobre $\K = \R$, la cuártica reducible $C = V\bigl((x_0^2 + x_1^2 - x_2^2)(x_0^2 + x_1^2 - 4x_2^2)\bigr) \subset \PP^2_{\R}$ es la unión de dos circunferencias concéntricas disjuntas; carece de puntos singulares \emph{reales} (sus dos singularidades son los puntos circulares complejos $I, J \notin \PP^2_{\R}$ del Ejemplo~\ref{ej:puntos-circulares}).
+    \item \emph{Necesidad del plano proyectivo:} En $\A^2_{\C}$, la unión de dos rectas paralelas $V\bigl((y - x)(y - x - 1)\bigr)$ es suave en todos sus puntos afines pero reducible (su punto singular está en el infinito).
+    \item \emph{Falsedad del recíproco para $d \ge 3$:} La cúbica nodal $V(x_1^2 x_2 - x_0^3 - x_0^2 x_2)$ y la cúbica cuspidal $V(x_1^2 x_2 - x_0^3)$ son irreducibles, pero ambas tienen un punto singular en $[0:0:1]$.
+\end{itemize}
+\end{observacion}
+
+En grados bajos ($d = 1, 2$), en cambio, el recíproco sí se cumple, como un caso particular de una cota general sobre la multiplicidad de los puntos de una curva irreducible.
+
+\begin{ejemplo}[Rectas y cónicas irreducibles; Ejemplo~16.4.2]
+\label{ej:rectas-conicas-suaves}
+Sea $\K$ un cuerpo algebraicamente cerrado.
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{Toda recta es suave:} Si $L = V(a_0 x_0 + a_1 x_1 + a_2 x_2)$ con $(a_0,a_1,a_2) \neq (0,0,0)$, su gradiente es constante e igual a $(a_0,a_1,a_2) \neq (0,0,0)$, de modo que ningún punto es singular.
+    \item \textbf{Toda cónica irreducible es suave:} Supongamos por absurdo que una cónica irreducible $C = V(f)$ posee un punto singular $p \in C$, esto es, $\mult_p(C) \ge 2$. Escogiendo otro punto $q \in C \setminus \{p\}$ (que existe pues toda recta que no pase por $p$ corta a $C$ por el Corolario~\ref{cor:interseccion-no-vacia}) y considerando la recta $L = \overline{pq}$, como $C$ es irreducible de grado $2$, $L$ no es componente de $C$. Por el Teorema~\ref{thm:bezout} y la cota $\mu_x(C,L) \ge \mult_x(C)\mult_x(L)$:
+    \[
+        2 = \deg(C)\cdot \deg(L) = \sum_{x \in C \cap L} \mu_x(C, L) \ge \mu_p(C, L) + \mu_q(C, L) \ge 2 \cdot 1 + 1 \cdot 1 = 3,
+    \]
+    una contradicción. Por tanto $C$ es suave.
+\end{enumerate}
+\end{ejemplo}
+
+El mismo argumento basado en el teorema de Bézout se generaliza directamente a curvas irreducibles de grado arbitrario $d \ge 2$, produciendo una cota estricta para la multiplicidad de sus puntos y revelando la geometría de las curvas que alcanzan dicha cota.
+
+\begin{proposicion}[Cota de multiplicidad y racionalidad]
+\label{prop:mult-racionalidad}
+Sea $\K$ un cuerpo algebraicamente cerrado y sea $C = V(f) \subset \PP^2_{\K}$ una curva irreducible de grado $d \ge 2$. Entonces:
+\begin{enumerate}[label=(\roman*)]
+    \item Para todo punto $p \in C$ se cumple $\mult_p(C) \le d - 1$.
+    \item Si existe un punto $p \in C$ con $\mult_p(C) = d - 1$, entonces $p$ es el único punto singular de $C$ (si $d \ge 3$), toda recta $L$ que pase por $p$ corta a $C$ en a lo sumo un punto adicional $q \neq p$ —y en exactamente uno si $L$ no es tangente a $C$ en $p$—, y $C$ es una \emph{curva racional} (admite una parametrización birracional por $\PP^1_{\K}$).
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+\emph{(i)} Supongamos por absurdo que existe $p \in C$ con $\mult_p(C) \ge d$. Tomando cualquier recta que no pase por $p$, el Corolario~\ref{cor:interseccion-no-vacia} asegura la existencia de un punto $q \in C \setminus \{p\}$. Sea $L = \overline{pq}$. Como $C$ es irreducible de grado $d \ge 2$, $L$ no es componente de $C$. Por el Teorema~\ref{thm:bezout},
+\[
+    d = \deg(C)\cdot \deg(L) \ge \mu_p(C, L) + \mu_q(C, L) \ge \mult_p(C) + \mult_q(C) \ge d + 1,
+\]
+contradicción. (Nótese que si una curva de grado $d$ tuviese un punto $p$ de multiplicidad $d$, en coordenadas afines centradas en $p$ su ecuación sería homogénea de grado $d$ en $(x,y)$, por lo que factorizaría en $d$ rectas por $p$ y sería reducible.)
+
+\emph{(ii)} Supongamos que $\mult_p(C) = d - 1$. Para cualquier recta $L$ que pase por $p$, como $L \not\subset C$, el Teorema~\ref{thm:bezout} da
+\[
+    d = \mu_p(C, L) + \sum_{q \in (C \cap L) \setminus \{p\}} \mu_q(C, L).
+\]
+Puesto que $\mu_p(C, L) \ge \mult_p(C)\,\mult_p(L) = d - 1$, obtenemos
+\[
+    \sum_{q \in (C \cap L) \setminus \{p\}} \mu_q(C, L) = d - \mu_p(C, L) \le 1.
+\]
+En consecuencia:
+\begin{itemize}[leftmargin=2em]
+    \item Si $L$ es una recta tangente a $C$ en $p$, entonces $\mu_p(C, L) > \mult_p(C)\mult_p(L) = d - 1$, luego $\mu_p(C, L) = d$ y $C \cap L = \{p\}$.
+    \item Si $L$ no es tangente a $C$ en $p$, entonces $\mu_p(C, L) = d - 1$, de modo que $\sum_{q \neq p} \mu_q(C, L) = 1$: existe un \emph{único} punto $q \in (C \cap L) \setminus \{p\}$, y además $\mu_q(C, L) = 1$, lo cual fuerza $\mult_q(C) = 1$ (es decir, $q$ es suave). Como todo punto $q \in C \setminus \{p\}$ yace sobre la recta $L = \overline{pq}$, se sigue que todo punto de $C \setminus \{p\}$ es suave.
+\end{itemize}
+Finalmente, construimos la parametrización racional proyectando desde $p$. Aplicando una transformación proyectiva, podemos suponer $p = [0:0:1]$. Como $\mult_p(C) = d - 1$, la deshomogeneización $f(x,y,1)$ carece de términos de grado $< d - 1$ y tiene parte no nula de grado $d - 1$; por tanto la ecuación homogénea de $C$ es de la forma
+\[
+    f(x_0, x_1, x_2) = f_{d-1}(x_0, x_1)\, x_2 + f_d(x_0, x_1) = 0,
+\]
+donde $f_{d-1}, f_d \in \K[x_0, x_1]$ son homogéneos de grados $d - 1$ y $d$, respectivamente, con $f_{d-1} \neq 0$ y $\gcd(f_{d-1}, f_d) = 1$ (pues $f$ es irreducible). Cada recta $L_{[s:t]}$ que pasa por $p = [0:0:1]$ corresponde a un punto $[s:t] \in \PP^1_{\K}$ y está parametrizada por $[s\lambda : t\lambda : \mu]$. Sustituyendo en $f = 0$ obtenemos $\lambda^{d-1}\bigl(f_{d-1}(s,t)\mu + f_d(s,t)\lambda\bigr) = 0$; descartando la raíz $\lambda = 0$ (que corresponde a $p$), el punto residual es $[\lambda : \mu] = [f_{d-1}(s,t) : -f_d(s,t)]$. Esto define la aplicación
+\[
+    \varphi : \PP^1_{\K} \longrightarrow C, \qquad [s : t] \longmapsto \bigl[s\, f_{d-1}(s,t) : t\, f_{d-1}(s,t) : -f_d(s,t)\bigr].
+\]
+Como $\gcd(f_{d-1}, f_d) = 1$, los polinomios $f_{d-1}(s,t)$ y $f_d(s,t)$ no se anulan simultáneamente en ningún punto de $\PP^1_{\K}$, por lo que $\varphi$ está bien definida en todo $\PP^1_{\K}$. Además, para todo $[s:t] \in \PP^1_{\K}$,
+\[
+    f\bigl(\varphi([s:t])\bigr) = f_{d-1}(s,t)^{d-1} f_{d-1}(s,t)\bigl(-f_d(s,t)\bigr) + f_{d-1}(s,t)^d f_d(s,t) = 0,
+\]
+y $\varphi$ establece una biyección entre $\PP^1_{\K} \setminus V(f_{d-1})$ y $C \setminus \{p\}$, con inversa racional dada por la proyección $[x_0:x_1:x_2] \mapsto [x_0:x_1]$ (mientras que las raíces de $f_{d-1}$ —las direcciones tangentes en $p$— se envían al punto $p$). Así $C$ es una curva racional.
+\end{proof}
+
+\begin{observacion}[Casos clásicos de la Proposición~\ref{prop:mult-racionalidad}]
+Para $d = 2$, todo punto $p$ de una cónica suave tiene multiplicidad $1 = d - 1$, y la construcción anterior recupera la proyección estereográfica $\PP^1_{\K} \xrightarrow{\sim} C$ (por ejemplo, la parametrización racional de la circunferencia). Para $d = 3$, toda cúbica irreducible singular (nodal o cuspidal) tiene un único punto singular de multiplicidad $2 = d - 1$ y resulta por ello racional, en marcado contraste con las cúbicas suaves, que tienen género $1$ y no admiten parametrización racional.
+\end{observacion}
+
+\end{document}

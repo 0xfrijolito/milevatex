@@ -4,43 +4,503 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Web LaTeX — Collaborative Client-Side LaTeX Editor</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='2' fill='%23073642'/%3E%3Crect x='2' y='2' width='28' height='28' rx='1' fill='%23fdf6e3' stroke='%23073642' stroke-width='2'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-weight='700' font-size='15' fill='%23073642'%3ET%3C/text%3E%3Crect x='21' y='6' width='5' height='5' fill='%23859900'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <div id="app" class="app-shell">
-      <header class="top-bar">
-        <div class="top-bar-left">
-          <span class="brand-badge">WEB LATEX</span>
-          <span id="room-badge" class="room-badge">ROOM: #pending</span>
-        </div>
-        <div id="peers-strip" class="peers-strip"></div>
-        <div class="top-bar-actions">
-          <button id="btn-compile" class="btn btn-compile" type="button">COMPILE (Ctrl+Enter)</button>
-          <button id="btn-invite" class="btn btn-invite" type="button">INVITE</button>
-          <button id="btn-export" class="btn btn-export" type="button">EXPORT .ZIP</button>
+    <!-- FRONTPAGE VIEW (shown when URL has no valid #room-xxxxxxxx hash) -->
+    <div id="frontpage" class="frontpage" hidden>
+      <header class="fp-header">
+        <div class="fp-header-inner">
+          <div class="fp-header-left">
+            <span class="brand-badge">WEB LATEX</span>
+            <span class="fp-version-tag">100% CLIENT-SIDE</span>
+          </div>
+          <div class="fp-header-right">
+            <span class="fp-tech-tag">YJS + WEBRTC</span>
+            <span class="fp-tech-tag">WASM PDFLATEX</span>
+            <button
+              id="btn-header-create-room"
+              class="btn btn-compile"
+              type="button"
+              title="Generate a fresh collaborative room"
+            >
+              + NEW ROOM
+            </button>
+          </div>
         </div>
       </header>
-      <main class="workspace">
-        <aside class="activity-bar" aria-label="Activity Bar"></aside>
-        <aside class="explorer-sidebar" aria-label="Project Explorer">
-          <div class="sidebar-header">EXPLORER</div>
-          <ul id="file-list" class="file-list"></ul>
-        </aside>
-        <section class="editor-group" aria-label="Code Editor">
-          <div id="editor-tabs" class="editor-tabs"></div>
-          <div id="editor-container" class="editor-container"></div>
-          <div id="output-drawer" class="output-drawer"></div>
+
+      <main class="fp-main">
+        <!-- HERO & ROOM LAUNCHER -->
+        <section class="fp-hero" aria-label="Web LaTeX Overview and Room Launcher">
+          <div class="fp-hero-copy">
+            <div class="fp-kicker">OPEN-SOURCE // ZERO BACKEND SERVERS</div>
+            <h1 class="fp-title">COLLABORATIVE LATEX.<br />ZERO BACKEND.</h1>
+            <p class="fp-lead">
+              <strong>WEB LATEX</strong> is an ultra-lightweight, open-source, 100% client-side
+              collaborative LaTeX editor. Co-author documents in real time over peer-to-peer WebRTC,
+              compile <code>pdflatex</code> locally via WebAssembly inside an isolated Web Worker,
+              and export complete projects with zero servers, accounts, or cloud lock-in.
+            </p>
+            <div class="fp-spec-strip" aria-label="Core specifications">
+              <div class="fp-spec-cell">
+                <span class="fp-spec-value">0</span>
+                <span class="fp-spec-label">BACKEND SERVERS</span>
+              </div>
+              <div class="fp-spec-cell">
+                <span class="fp-spec-value">100%</span>
+                <span class="fp-spec-label">BROWSER WASM</span>
+              </div>
+              <div class="fp-spec-cell">
+                <span class="fp-spec-value">2 MB</span>
+                <span class="fp-spec-label">P2P ASSET SYNC</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="fp-launcher-card">
+            <div class="fp-launcher-header">
+              <span class="fp-launcher-title">WORKSPACE LAUNCHER</span>
+              <span class="fp-launcher-status">
+                <span class="status-dot status-dot--online" aria-hidden="true"></span>
+                READY
+              </span>
+            </div>
+
+            <div class="fp-launcher-body">
+              <div class="fp-launcher-section">
+                <div class="fp-field-label">START A FRESH COLLABORATIVE ROOM</div>
+                <button
+                  id="btn-create-room"
+                  class="btn btn-compile fp-btn-create"
+                  type="button"
+                >
+                  + CREATE NEW ROOM
+                </button>
+                <p class="fp-field-hint">
+                  Generates a unique <code>#room-xxxxxxxx</code> link and launches the editor
+                  immediately.
+                </p>
+              </div>
+
+              <div class="fp-divider" role="separator">
+                <span>OR JOIN EXISTING ROOM</span>
+              </div>
+
+              <form id="join-room-form" class="fp-join-form" novalidate>
+                <label class="fp-field-label" for="join-room-input">
+                  ROOM ID OR INVITE URL
+                </label>
+                <div class="fp-join-row">
+                  <input
+                    id="join-room-input"
+                    class="fp-input"
+                    type="text"
+                    placeholder="#room-a1b2c3d4 or full URL"
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-describedby="join-room-error"
+                  />
+                  <button id="btn-join-room" class="btn fp-btn-join" type="submit">
+                    JOIN EXISTING ROOM
+                  </button>
+                </div>
+                <div
+                  id="join-room-error"
+                  class="fp-form-error"
+                  role="alert"
+                  aria-live="polite"
+                  hidden
+                ></div>
+                <p class="fp-field-hint">
+                  Accepts <code>room-xxxxxxxx</code>, <code>#room-xxxxxxxx</code>, or a full shared
+                  room URL.
+                </p>
+              </form>
+            </div>
+          </div>
         </section>
-        <section class="preview-pane" aria-label="PDF Preview">
-          <iframe id="pdf-preview" class="pdf-iframe" title="Compiled PDF Preview"></iframe>
+
+        <!-- CORE ARCHITECTURE PILLARS -->
+        <section class="fp-section" aria-label="Core Architecture Pillars">
+          <div class="fp-section-header">
+            <h2 class="fp-section-title">CORE ARCHITECTURE</h2>
+            <span class="fp-section-tag">PURE VANILLA JS // ES2022+</span>
+          </div>
+
+          <div class="fp-features-grid">
+            <article class="fp-feature-card">
+              <div class="fp-feature-head">
+                <span class="fp-card-tag fp-card-tag--orange">01 // P2P CRDT</span>
+                <span class="fp-feature-stack">Yjs + WebRTC</span>
+              </div>
+              <h3 class="fp-feature-title">Real-Time P2P Sync</h3>
+              <p class="fp-feature-desc">
+                Powered by <code>Yjs</code> CRDTs and <code>y-webrtc</code> with automatic peer
+                discovery. Edit <code>main.tex</code> together with live Solarized peer cursors and
+                sync project files directly between browsers without a central database.
+              </p>
+            </article>
+
+            <article class="fp-feature-card">
+              <div class="fp-feature-head">
+                <span class="fp-card-tag fp-card-tag--green">02 // WEBASSEMBLY</span>
+                <span class="fp-feature-stack">Isolated Worker</span>
+              </div>
+              <h3 class="fp-feature-title">Client-Side WebAssembly pdflatex</h3>
+              <p class="fp-feature-desc">
+                Runs precompiled WebAssembly <code>pdflatex</code> inside a dedicated Web Worker
+                with an Emscripten in-memory filesystem. Trigger builds manually with
+                <kbd>Ctrl</kbd>+<kbd>Enter</kbd> and preview natively via Blob URL
+                <code>&lt;iframe&gt;</code> — zero server latency.
+              </p>
+            </article>
+
+            <article class="fp-feature-card">
+              <div class="fp-feature-head">
+                <span class="fp-card-tag fp-card-tag--blue">03 // CACHE API</span>
+                <span class="fp-feature-stack">Service Worker</span>
+              </div>
+              <h3 class="fp-feature-title">Offline WASM Caching</h3>
+              <p class="fp-feature-desc">
+                A native Service Worker intercepts <code>/wasm/*</code> requests with a cache-first
+                strategy so the TeX Live compiler bundle downloads once per browser and stays fast
+                and available across reloads.
+              </p>
+            </article>
+
+            <article class="fp-feature-card">
+              <div class="fp-feature-head">
+                <span class="fp-card-tag fp-card-tag--cyan">04 // PORTABLE</span>
+                <span class="fp-feature-stack">JSZip Bundle</span>
+              </div>
+              <h3 class="fp-feature-title">One-Click .zip Export</h3>
+              <p class="fp-feature-desc">
+                Package <code>main.tex</code>, uploaded bibliographies (<code>.bib</code>), figures
+                (<code>.png</code>, <code>.jpg</code>), and your latest locally compiled
+                <code>main.pdf</code> into a standard <code>project.zip</code> archive straight from
+                memory.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <!-- WORKFLOW STRIP -->
+        <section class="fp-workflow" aria-label="How It Works">
+          <div class="fp-step">
+            <span class="fp-step-num">STEP 01</span>
+            <strong class="fp-step-title">CREATE OR JOIN A ROOM</strong>
+            <span class="fp-step-desc">
+              Generate a fresh <code>#room-xxxxxxxx</code> or paste an invite link from a peer.
+            </span>
+          </div>
+          <div class="fp-step">
+            <span class="fp-step-num">STEP 02</span>
+            <strong class="fp-step-title">CO-AUTHOR &amp; UPLOAD ASSETS</strong>
+            <span class="fp-step-desc">
+              Write LaTeX in CodeMirror 6 and drop figures or <code>.bib</code> files into the
+              Explorer.
+            </span>
+          </div>
+          <div class="fp-step">
+            <span class="fp-step-num">STEP 03</span>
+            <strong class="fp-step-title">COMPILE LOCALLY &amp; EXPORT</strong>
+            <span class="fp-step-desc">
+              Press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to build <code>main.pdf</code> and download
+              <code>project.zip</code>.
+            </span>
+          </div>
         </section>
       </main>
-      <footer id="status-bar" class="status-bar">
-        <span id="status-p2p">P2P: Initializing</span>
-        <span id="status-wasm">WASM Engine: Idle</span>
-        <span id="status-cursor">Ln 1, Col 1</span>
+
+      <footer class="fp-footer">
+        <div class="fp-footer-inner">
+          <span class="fp-footer-brand">WEB LATEX // SOLARIZED LIGHT FLAT DESIGN</span>
+          <span id="frontpage-sw-status" class="fp-sw-status">WASM Cache: Checking...</span>
+        </div>
       </footer>
     </div>
+
+    <div id="app" class="app-shell" hidden>
+      <!-- TOP HEADER BAR (50px) -->
+      <header class="top-bar">
+        <div class="top-bar-left">
+          <button
+            id="btn-brand-home"
+            class="brand-badge brand-badge--interactive"
+            type="button"
+            title="Return to Web LaTeX Frontpage"
+          >
+            WEB LATEX
+          </button>
+          <button
+            id="room-badge"
+            class="room-badge"
+            type="button"
+            title="Click to copy shareable room URL"
+          >
+            ROOM: #pending
+          </button>
+        </div>
+
+        <div id="peers-strip" class="peers-strip" aria-label="Connected collaborators">
+          <span id="peers-status-dot" class="status-dot status-dot--syncing" title="Syncing"></span>
+          <div id="peers-avatars" class="peers-avatars"></div>
+        </div>
+
+        <div class="top-bar-actions">
+          <button
+            id="btn-compile"
+            class="btn btn-compile"
+            type="button"
+            title="Compile LaTeX locally (Ctrl+Enter)"
+          >
+            COMPILE (Ctrl+Enter)
+          </button>
+          <button
+            id="btn-invite"
+            class="btn btn-invite"
+            type="button"
+            title="Copy collaborative room URL"
+          >
+            INVITE
+          </button>
+          <button
+            id="btn-export"
+            class="btn btn-export"
+            type="button"
+            title="Export project files and compiled PDF as .zip"
+          >
+            EXPORT .ZIP
+          </button>
+        </div>
+      </header>
+
+      <!-- MAIN WORKSPACE GRID -->
+      <main id="workspace" class="workspace">
+        <!-- LEFT ACTIVITY BAR (44px) -->
+        <aside class="activity-bar" aria-label="Activity Bar">
+          <button
+            id="activity-files"
+            class="activity-btn is-active"
+            type="button"
+            title="Project Explorer"
+            aria-label="Project Explorer"
+            aria-pressed="true"
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M3 4.5h5l2 2h7v9.5H3V4.5z" />
+            </svg>
+          </button>
+          <button
+            id="activity-room"
+            class="activity-btn"
+            type="button"
+            title="Room Info & Settings"
+            aria-label="Room Info & Settings"
+            aria-pressed="false"
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+              <circle cx="10" cy="10" r="3" />
+              <path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M15.3 4.7l-1.6 1.6M6.3 13.7l-1.6 1.6" />
+            </svg>
+          </button>
+        </aside>
+
+        <!-- EXPLORER / ROOM SIDEBAR (230px, collapsible) -->
+        <aside id="explorer-sidebar" class="explorer-sidebar" aria-label="Sidebar">
+          <!-- EXPLORER PANEL -->
+          <div id="sidebar-panel-files" class="sidebar-panel">
+            <div class="sidebar-header">
+              <span class="sidebar-title">EXPLORER</span>
+              <div class="sidebar-header-actions">
+                <button
+                  id="btn-new-file"
+                  class="btn-mini"
+                  type="button"
+                  title="Create a new text file (e.g. refs.bib, section1.tex)"
+                >
+                  + New
+                </button>
+                <button
+                  id="btn-upload-file"
+                  class="btn-mini btn-mini--accent"
+                  type="button"
+                  title="Upload project files (2MB max for binary assets)"
+                >
+                  + Upload
+                </button>
+              </div>
+              <input id="file-upload-input" type="file" multiple hidden />
+            </div>
+
+            <!-- INLINE NEW FILE FORM -->
+            <form id="new-file-form" class="inline-file-form" hidden>
+              <input
+                id="new-file-input"
+                class="inline-input"
+                type="text"
+                placeholder="refs.bib or sec1.tex"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <div class="inline-form-actions">
+                <button class="btn-mini btn-mini--accent" type="submit">Add</button>
+                <button id="btn-cancel-new-file" class="btn-mini" type="button">Cancel</button>
+              </div>
+            </form>
+
+            <div class="project-section-bar">
+              <span class="project-section-label">v PROJECT</span>
+              <span id="file-count-badge" class="count-badge">1</span>
+            </div>
+
+            <ul id="file-list" class="file-list" role="listbox" aria-label="Project Files"></ul>
+
+            <div id="sidebar-drop-hint" class="sidebar-footer-hint">
+              Drop files here (2 MB max binary)
+            </div>
+          </div>
+
+          <!-- ROOM INFO / SETTINGS PANEL -->
+          <div id="sidebar-panel-room" class="sidebar-panel" hidden>
+            <div class="sidebar-header">
+              <span class="sidebar-title">ROOM &amp; SETTINGS</span>
+            </div>
+            <div class="settings-body">
+              <div class="settings-group">
+                <label class="settings-label">ROOM IDENTIFIER</label>
+                <div class="settings-row">
+                  <code id="settings-room-id" class="settings-code">#pending</code>
+                  <button id="btn-settings-copy" class="btn-mini" type="button">Copy</button>
+                </div>
+              </div>
+
+              <div class="settings-group">
+                <label class="settings-label" for="input-user-name">YOUR DISPLAY NAME</label>
+                <input
+                  id="input-user-name"
+                  class="inline-input"
+                  type="text"
+                  maxlength="32"
+                  placeholder="Your name"
+                />
+              </div>
+
+              <div class="settings-group">
+                <label class="settings-label">CURSOR &amp; BADGE COLOR</label>
+                <div id="color-swatches" class="color-swatches"></div>
+              </div>
+
+              <div class="settings-group">
+                <label class="settings-label">BORDER WEIGHT (--border-width)</label>
+                <div id="border-weight-controls" class="segmented-control">
+                  <button type="button" class="seg-btn" data-border="1px">1px</button>
+                  <button type="button" class="seg-btn is-active" data-border="2px">2px</button>
+                  <button type="button" class="seg-btn" data-border="3px">3px</button>
+                </div>
+              </div>
+
+              <div class="settings-group">
+                <label class="settings-label">WASM CACHE (SERVICE WORKER)</label>
+                <div id="settings-cache-info" class="settings-note">Checking cache...</div>
+                <div class="settings-row">
+                  <button id="btn-refresh-cache" class="btn-mini" type="button">Check</button>
+                  <button id="btn-clear-cache" class="btn-mini btn-mini--danger" type="button">Clear Cache</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- EDITOR GROUP (flex: 1) -->
+        <section class="editor-group" aria-label="Code Editor">
+          <div id="editor-tabs" class="editor-tabs" role="tablist" aria-label="Open files"></div>
+
+          <div id="editor-container" class="editor-container">
+            <div id="editor-main-host" class="editor-host"></div>
+            <div id="editor-aux-host" class="editor-host" hidden></div>
+            <div id="editor-binary-host" class="binary-preview" hidden></div>
+          </div>
+
+          <!-- COLLAPSIBLE PROBLEMS / OUTPUT DRAWER (32px -> 180px) -->
+          <div id="output-drawer" class="output-drawer" data-expanded="false">
+            <div id="output-drawer-header" class="output-drawer-header" role="button" tabindex="0" aria-expanded="false">
+              <div class="drawer-header-left">
+                <span id="drawer-chevron" class="drawer-chevron">&gt;</span>
+                <span id="drawer-badge" class="drawer-badge drawer-badge--idle">IDLE</span>
+                <span id="drawer-summary" class="drawer-summary">Ready — Press Ctrl+Enter or click COMPILE</span>
+              </div>
+              <div class="drawer-header-right">
+                <button id="drawer-tab-problems" class="drawer-mode-btn is-active" type="button" data-mode="problems">
+                  PROBLEMS
+                </button>
+                <button id="drawer-tab-log" class="drawer-mode-btn" type="button" data-mode="log">
+                  RAW LOG
+                </button>
+              </div>
+            </div>
+            <div id="output-drawer-body" class="output-drawer-body" hidden>
+              <ul id="diagnostics-list" class="diagnostics-list"></ul>
+              <pre id="raw-log-output" class="raw-log-output" hidden></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- PDF PREVIEW PANE (flex: 1) -->
+        <section class="preview-pane" aria-label="PDF Preview">
+          <div id="pdf-placeholder" class="pdf-placeholder">
+            <div class="placeholder-card">
+              <div class="placeholder-kicker">CLIENT-SIDE WASM PDFLATEX</div>
+              <h2 class="placeholder-title">NO PDF BUILT YET</h2>
+              <p class="placeholder-text">
+                Compilation runs strictly on demand inside an isolated Web Worker. Press
+                <kbd>Ctrl</kbd>+<kbd>Enter</kbd> or click <strong>COMPILE</strong> to render
+                <code>main.pdf</code>.
+              </p>
+              <button id="btn-placeholder-compile" class="btn btn-compile" type="button">
+                COMPILE NOW
+              </button>
+            </div>
+          </div>
+          <iframe
+            id="pdf-preview"
+            class="pdf-iframe"
+            title="Compiled PDF Preview"
+            hidden
+          ></iframe>
+        </section>
+      </main>
+
+      <!-- BOTTOM STATUS BAR (26px) -->
+      <footer id="status-bar" class="status-bar">
+        <div class="status-bar-left">
+          <span id="status-p2p" class="status-item">P2P: Connecting (1 peer)</span>
+          <span class="status-sep">|</span>
+          <span id="status-wasm" class="status-item">WASM Engine: Idle</span>
+        </div>
+        <div class="status-bar-right">
+          <span id="status-active-file" class="status-item">main.tex</span>
+          <span class="status-sep">|</span>
+          <span id="status-cursor" class="status-item">Ln 1, Col 1</span>
+        </div>
+      </footer>
+    </div>
+
+    <!-- FLAT BRUTALIST TOAST NOTIFICATIONS -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

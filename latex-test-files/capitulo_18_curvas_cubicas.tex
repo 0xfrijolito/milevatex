@@ -1,0 +1,877 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Codificación e idioma ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,provide=*]{babel}
+
+% --- Diseño de página, encabezados y tipografía ---
+\usepackage[margin=2.4cm, headheight=14pt]{geometry}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+
+% --- Matemáticas ---
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+
+% --- Gráficos, colores y cajas ---
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{babel,arrows.meta,calc}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage[colorlinks=true,linkcolor=azuloscuro,citecolor=azuloscuro,urlcolor=azuloscuro]{hyperref}
+
+% --- Paleta de colores ---
+\definecolor{azuloscuro}{RGB}{24,62,122}
+\definecolor{azulborde}{RGB}{66,115,185}
+\definecolor{fondoazul}{RGB}{242,247,255}
+\definecolor{fondogris}{RGB}{248,249,251}
+\definecolor{grisborde}{RGB}{160,170,185}
+
+% --- Encabezados y pies de página ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textsc{Geometría y Topología}}
+\fancyhead[R]{\small\textsc{Cap.\ 18: Curvas cúbicas y ley de grupo}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% --- Entornos de teoremas ---
+\theoremstyle{plain}
+\newtheorem{teorema}{Teorema}[section]
+\newtheorem{proposicion}[teorema]{Proposición}
+\newtheorem{lema}[teorema]{Lema}
+\newtheorem{corolario}[teorema]{Corolario}
+
+\theoremstyle{definition}
+\newtheorem{definicion}[teorema]{Definición}
+\newtheorem{ejemplo}[teorema]{Ejemplo}
+
+\theoremstyle{remark}
+\newtheorem{observacion}[teorema]{Observación}
+
+% --- Estilos de cajas (conservando numeración y \label de amsthm) ---
+\tcolorboxenvironment{teorema}{
+    enhanced, breakable,
+    colback=fondoazul, colframe=azulborde,
+    boxrule=0.7pt, arc=2pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{proposicion}{
+    enhanced, breakable,
+    colback=fondogris, colframe=azulborde,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=5pt, bottom=5pt,
+    before skip=10pt, after skip=10pt
+}
+\tcolorboxenvironment{definicion}{
+    enhanced, breakable,
+    colback=white, colframe=azuloscuro,
+    boxrule=0pt, leftrule=2.5pt, sharp corners,
+    left=8pt, right=8pt, top=4pt, bottom=4pt,
+    before skip=10pt, after skip=10pt
+}
+
+% --- Macros de notación ---
+\newcommand{\K}{\mathbb{K}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\PP}{\mathbb{P}}
+\newcommand{\OO}{\mathcal{O}}
+\newcommand{\mm}{\mathfrak{m}}
+\DeclareMathOperator{\Hess}{Hess}
+\DeclareMathOperator{\ord}{ord}
+\DeclareMathOperator{\car}{char}
+\DeclareMathOperator{\Pic}{Pic}
+\DeclareMathOperator{\GL}{GL}
+
+\title{\vspace{-1cm}\textbf{Capítulo 18: Curvas cúbicas y ley de grupo}\\[4pt]
+\large Exposición detallada y ampliada}
+\author{Basado en las notas de \emph{Geometría y Topología} (A.\ Laface)\\
+y \emph{Plane Algebraic Curves} (A.\ Gathmann)}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+En estas notas desarrollamos y ampliamos el estudio de las curvas cúbicas planas en $\PP^2$. Comenzamos con el teorema de los nueve puntos asociados (versión para cúbicas del teorema de Cayley--Bacharach) y resolvemos en detalle el criterio de independencia lineal de condiciones de paso. A continuación aplicamos este resultado a los teoremas clásicos de Pappus y Pascal, construimos la ley de grupo abeliano sobre una cúbica plana suave, caracterizamos los puntos de inflexión mediante la curva Hessiana demostrando que existen exactamente nueve flexos distintos en característica cero, y finalmente estudiamos la forma normal de Weierstrass, las fórmulas explícitas de suma y la estructura de torsión sobre un ejemplo concreto.
+\end{abstract}
+
+\tableofcontents
+\bigskip
+
+%======================================================================
+\section*{Preliminares y convenciones}
+\addcontentsline{toc}{section}{Preliminares y convenciones}
+%======================================================================
+
+Salvo mención explícita en contrario, trabajaremos en el plano proyectivo $\PP^2 = \PP^2_{\K}$ sobre un cuerpo $\K$ algebraicamente cerrado. Cuando intervengan derivadas parciales de segundo orden y la curva Hessiana (Secciones~\ref{sec:flexos} y~\ref{sec:colinealidad}), supondremos además que $\car(\K) = 0$ (si bien varios resultados siguen siendo válidos con $\car(\K) \neq 2, 3$).
+
+Recordamos los resultados previos de los capítulos anteriores que utilizaremos de manera recurrente:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Multiplicidad de intersección:} Para dos curvas $C = V(f)$ y $D = V(g)$ y un punto $p \in \PP^2$, denotamos por $\mu_p(C, D) = \mu_p(f,g) := \dim_{\K}\bigl(\OO_p / \langle \tilde{f}, \tilde{g} \rangle\bigr)$ su multiplicidad de intersección en una carta afín que contenga a $p$. Se tiene $\mu_p(C,D) = 1$ si y solo si $\langle \tilde{f}, \tilde{g} \rangle = I_p$ en $\OO_p$ (equivalente a que ambas curvas sean suaves en $p$ y tengan rectas tangentes distintas, esto es, intersección transversal).
+    \item \textbf{Teorema de Bézout:} Si $C = V(f)$ y $D = V(g)$ son curvas proyectivas planas sin componentes comunes sobre $\K$ algebraicamente cerrado, entonces
+    \[
+        \sum_{p \in C \cap D} \mu_p(C, D) = \deg(C)\cdot \deg(D).
+    \]
+    En particular, si $C$ y $D$ se intersecan en $\deg(C)\deg(D)$ puntos distintos, no pueden compartir componentes y todas las intersecciones son transversales ($\mu_p(C,D) = 1$).
+    \item \textbf{Suavidad e irreducibilidad:} Toda curva proyectiva plana suave sobre un cuerpo algebraicamente cerrado es irreducible.
+    \item \textbf{Curvas por puntos dados:} El espacio vectorial $\K[x,y,z]_d$ de polinomios homogéneos de grado $d$ tiene dimensión $\binom{d+2}{2}$. En consecuencia, por cualesquiera $\binom{d+2}{2}-1$ puntos de $\PP^2$ pasa al menos una curva plana de grado $d$ (para $d=2$, por $5$ puntos pasa al menos una cónica; para $d=3$, $\dim \K[x,y,z]_3 = 10$).
+    \item \textbf{Género de una cúbica suave:} Si $\K = \C$, una curva plana suave de grado $d$ es topológicamente una superficie orientable compacta de género $g = \binom{d-1}{2}$. Para $d = 3$ se tiene $g = 1$, esto es, una cúbica suave compleja es topológicamente un toro.
+\end{itemize}
+
+%======================================================================
+\section{Configuraciones de nueve puntos}
+\label{sec:nueve-puntos}
+%======================================================================
+
+El espacio proyectivo de todas las curvas cúbicas planas es $\PP\bigl(\K[x,y,z]_3\bigr) \cong \PP^9$. En principio, imponer que una cúbica pase por un punto $p \in \PP^2$ introduce una ecuación lineal homogénea sobre sus $10$ coeficientes. Por tanto, $9$ puntos en posición general determinan una única cúbica. Sin embargo, cuando $9$ puntos provienen de la intersección de dos cúbicas, las $9$ condiciones lineales \emph{no} son independientes: ocho de ellos fuerzan automáticamente el paso por el noveno.
+
+Para demostrar este hecho con total rigor (resolviendo el ejercicio planteado en la demostración de la Proposición~18.1.1 de las notas), establecemos primero dos restricciones geométricas que cumplen necesariamente los nueve puntos de intersección.
+
+\begin{lema}[Posición de los nueve puntos de intersección]
+\label{lem:posicion-9}
+Sean $C, D \subseteq \PP^2$ dos cúbicas planas que se intersecan en nueve puntos distintos $S = \{p_1, \dots, p_9\}$. Entonces:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Ningún subconjunto de $4$ puntos de $S$ es colineal.
+    \item Ningún subconjunto de $7$ puntos de $S$ está contenido en una cónica (irreducible o reducible).
+\end{enumerate}
+\end{lema}
+
+\begin{proof}
+Dado que $C \cap D = S$ es finito, $C$ y $D$ no tienen componentes comunes.
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Supongamos por contradicción que exista una recta $L \subseteq \PP^2$ que contenga al menos $4$ puntos de $S$. Como $S \subseteq C$, $L$ y $C$ se intersecan en al menos $4 > 3 = \deg(L)\deg(C)$ puntos. Por el teorema de Bézout, $L$ debe ser una componente irreducible de $C$. Por el mismo argumento, $L$ es también una componente de $D$, contradiciendo que $C$ y $D$ no tienen componentes comunes.
+    \item Supongamos que exista una cónica $Q \subseteq \PP^2$ que contenga al menos $7$ puntos de $S$. Si $Q$ es irreducible, entonces $|Q \cap C| \ge 7 > 2 \cdot 3 = 6$ y $|Q \cap D| \ge 7 > 6$; por Bézout, $Q$ sería una componente común de $C$ y $D$, absurdo. Si $Q$ es reducible, entonces $Q = L_1 \cup L_2$ es unión de dos rectas (eventualmente iguales). Por el inciso \textup{(i)}, cada recta $L_j$ contiene a lo sumo $3$ puntos de $S$, por lo que $Q = L_1 \cup L_2$ contiene a lo sumo $3 + 3 = 6$ puntos de $S$, contradicción. \qedhere
+\end{enumerate}
+\end{proof}
+
+Con este lema podemos resolver completamente el ejercicio clave que garantiza la independencia de las ocho primeras condiciones lineales.
+
+\begin{lema}[Existencia de una cúbica separadora]
+\label{lem:separadora}
+Bajo las hipótesis del Lema~\ref{lem:posicion-9}, para cada $i \in \{1, \dots, 8\}$ existe una cúbica plana $E_i$ (de hecho, unión de una recta y una cónica) que contiene a los siete puntos $\{p_1, \dots, p_8\} \setminus \{p_i\}$ y no contiene a $p_i$.
+\end{lema}
+
+\begin{proof}
+Sin pérdida de generalidad, supongamos $i = 8$ y denotemos $T := \{p_1, \dots, p_7\}$. Distinguimos dos casos según si $T$ posee o no una terna de puntos colineales.
+
+\medskip
+\noindent\textbf{Caso 1: Existen tres puntos colineales en $T$.}
+Reordenando los índices, sean $p_1, p_2, p_3$ contenidos en una recta $L$. Por el Lema~\ref{lem:posicion-9}\textup{(i)}, ningún otro punto de $S$ pertenece a $L$; en particular, $p_8 \notin L$. Resta construir una cónica $Q$ que contenga a $\{p_4, p_5, p_6, p_7\}$ y no contenga a $p_8$.
+
+Consideremos el par de rectas $Q := \overline{p_4 p_5} \cup \overline{p_6 p_7}$. Si $p_8 \notin Q$, tomamos $E_8 := L \cup Q$ y concluimos. Si en cambio $p_8 \in Q$, podemos suponer sin pérdida de generalidad que $p_8 \in \overline{p_4 p_5}$, de modo que $p_4, p_5, p_8$ son colineales. Consideremos entonces el par de rectas alternativo
+\[
+    Q' := \overline{p_4 p_6} \cup \overline{p_5 p_7}.
+\]
+Afirmamos que $p_8 \notin Q'$:
+\begin{itemize}[leftmargin=2em]
+    \item Si $p_8 \in \overline{p_4 p_6}$, como $p_8 \neq p_4$ y $p_8 \in \overline{p_4 p_5}$, ambas rectas coincidirían y los cuatro puntos $p_4, p_5, p_6, p_8 \in S$ serían colineales, contradiciendo el Lema~\ref{lem:posicion-9}\textup{(i)}.
+    \item Análogamente, si $p_8 \in \overline{p_5 p_7}$, los cuatro puntos $p_4, p_5, p_7, p_8 \in S$ serían colineales, de nuevo absurdo.
+\end{itemize}
+Así $E_8 := L \cup Q'$ es una cúbica que pasa por $T$ y evita $p_8$.
+
+\medskip
+\noindent\textbf{Caso 2: Ninguna terna de puntos en $T$ es colineal.}
+Observemos ante todo que cualquier cónica que contenga $5$ puntos de $T$ es necesariamente \emph{irreducible}: si se descompusiera en dos rectas, por el principio del palomar una de ellas contendría al menos $3$ puntos de $T$, contra la hipótesis de este caso.
+
+Fijemos $p_1 \in T$. La recta $\overline{p_1 p_8}$ contiene a lo sumo un punto de $T \setminus \{p_1\}$ (de lo contrario habría $4$ puntos colineales en $S$). Por tanto existe un punto en $T \setminus \{p_1\}$, digamos $p_2$, tal que $p_8 \notin L := \overline{p_1 p_2}$. Como $\binom{2+2}{2}-1 = 5$, existe una cónica $Q$ que pasa por los cinco puntos $\{p_3, p_4, p_5, p_6, p_7\}$, la cual es irreducible por lo observado arriba.
+
+Si $p_8 \notin Q$, la cúbica $E_8 := L \cup Q$ satisface lo pedido. Supongamos entonces que $p_8 \in Q$. En tal caso, $Q$ contiene los seis puntos $p_3, p_4, p_5, p_6, p_7, p_8 \in S$, por lo que, en virtud del Lema~\ref{lem:posicion-9}\textup{(ii)}, necesariamente $p_1 \notin Q$ y $p_2 \notin Q$.
+
+Consideremos ahora las cinco rectas $\overline{p_1 p_j}$ para $j \in \{3, 4, 5, 6, 7\}$. A lo sumo una de ellas puede pasar por $p_8$ (si dos de ellas lo hicieran, coincidirían con $\overline{p_1 p_8}$ y contendrían $4$ puntos de $S$). Reetiquetando si hace falta, podemos elegir $p_3$ tal que $p_8 \notin L' := \overline{p_1 p_3}$. Sea $Q'$ una cónica por los cinco puntos $\{p_2, p_4, p_5, p_6, p_7\}$, también irreducible. Afirmamos que $p_8 \notin Q'$: en efecto, si $p_8 \in Q'$, entonces las dos cónicas irreducibles $Q$ y $Q'$ compartirían los cinco puntos distintos $\{p_4, p_5, p_6, p_7, p_8\}$. Como $5 > 2 \cdot 2 = 4$, el teorema de Bézout obligaría a que $Q' = Q$, lo cual implicaría $p_2 \in Q$, contradicción.
+
+Por consiguiente, $E_8 := L' \cup Q'$ es una cúbica que pasa por $p_1, \dots, p_7$ y no pasa por $p_8$.
+\end{proof}
+
+\begin{proposicion}[Teorema de los nueve puntos asociados / Cayley--Bacharach para cúbicas]
+\label{prop:nueve-puntos}
+Sean $C = V(f)$ y $D = V(g)$ dos cúbicas planas en $\PP^2$ que se intersecan en nueve puntos distintos $p_1, \dots, p_9$. Entonces toda cúbica plana $E = V(h)$ que contiene a $p_1, \dots, p_8$ contiene también a $p_9$. Más aún, $h$ es combinación lineal de $f$ y $g$, es decir, $E$ pertenece al \emph{haz de cúbicas} generado por $C$ y $D$.
+\end{proposicion}
+
+\begin{proof}
+El espacio vectorial $\K[x,y,z]_3$ tiene dimensión $\binom{3+2}{2} = 10$. Fijemos representantes afines $\hat{p}_i \in \K^3 \setminus \{0\}$ de los puntos $p_i$ para $i = 1, \dots, 8$, y consideremos la aplicación lineal de evaluación
+\[
+    \mathrm{ev} : \K[x,y,z]_3 \longrightarrow \K^8, \qquad h \longmapsto \bigl(h(\hat{p}_1), \dots, h(\hat{p}_8)\bigr).
+\]
+Su núcleo es el subespacio vectorial de polinomios cúbicos que se anulan en $p_1, \dots, p_8$:
+\[
+    V := \ker(\mathrm{ev}) = \{ h \in \K[x,y,z]_3 : h(p_1) = \dots = h(p_8) = 0 \}.
+\]
+Por el teorema de la dimensión, $\dim V = 10 - \operatorname{rk}(\mathrm{ev}) \ge 10 - 8 = 2$.
+
+Por el Lema~\ref{lem:separadora}, para cada $i \in \{1, \dots, 8\}$ existe $h_i \in \K[x,y,z]_3$ tal que $h_i(\hat{p}_j) = 0$ para todo $j \neq i$ y $h_i(\hat{p}_i) \neq 0$. Normalizando cada $h_i$ por $h_i(\hat{p}_i)^{-1}$, vemos que la imagen de $\mathrm{ev}$ contiene a la base canónica de $\K^8$; luego $\mathrm{ev}$ es sobreyectiva, $\operatorname{rk}(\mathrm{ev}) = 8$, y por tanto
+\[
+    \dim V = 10 - 8 = 2.
+\]
+Ahora bien, $f, g \in V$, y son linealmente independientes en $\K[x,y,z]_3$ porque $C = V(f)$ y $D = V(g)$ son curvas distintas (su intersección es finita). Como $\dim V = 2$, el conjunto $\{f, g\}$ es una base de $V$. En consecuencia, si $E = V(h)$ es cualquier cúbica que contiene a $p_1, \dots, p_8$, entonces $h \in V$, por lo que existen escalares $\lambda, \mu \in \K$ tales que
+\[
+    h = \lambda f + \mu g.
+\]
+Al evaluar en $p_9 \in C \cap D$ obtenemos $h(p_9) = \lambda f(p_9) + \mu g(p_9) = 0$, luego $p_9 \in E$.
+\end{proof}
+
+\begin{observacion}[Generalizaciones y caso con multiplicidades]
+La Proposición~\ref{prop:nueve-puntos} admite dos extensiones fundamentales en geometría algebraica:
+\begin{enumerate}[label=\textup{(\alph*)}]
+    \item \emph{Multiplicidades:} Mediante el \emph{teorema $AF + BG$ de Max Noether}, el enunciado sigue siendo válido cuando algunos de los nueve puntos coinciden, interpretando las condiciones de paso mediante multiplicidades de intersección (y exigiendo, por ejemplo, que $C$ sea suave en los puntos de intersección). Este refinamiento es el que garantiza la asociatividad de la ley de grupo en la Sección~\ref{sec:ley-grupo} incluso en configuraciones degeneradas.
+    \item \emph{Grado arbitrario (Teorema de Cayley--Bacharach):} Si dos curvas de grados $d$ y $e$ se intersecan en $de$ puntos distintos y una curva de grado $d + e - 3$ pasa por $de - 1$ de ellos, entonces pasa necesariamente por el último. Para $d = e = 3$ se obtiene $d + e - 3 = 3$, recuperando exactamente la Proposición~\ref{prop:nueve-puntos}.
+\end{enumerate}
+\end{observacion}
+
+%======================================================================
+\section{Aplicaciones geométricas: Teoremas de Pappus y Pascal}
+\label{sec:aplicaciones}
+%======================================================================
+
+El teorema de los nueve puntos asociados proporciona demostraciones extraordinariamente breves y conceptuales de dos resultados clásicos de la geometría proyectiva.
+
+\begin{teorema}[Teorema de Pappus]
+\label{thm:pappus}
+Sean $L_1, L_2 \subseteq \PP^2$ dos rectas distintas. Sean $p_1, p_2, p_3 \in L_1$ y $q_1, q_2, q_3 \in L_2$ seis puntos distintos, ninguno de ellos igual al punto de intersección $L_1 \cap L_2$. Definamos los tres puntos de intersección cruzada:
+\[
+    x_{12} := \overline{p_1 q_2} \cap \overline{p_2 q_1}, \qquad
+    x_{13} := \overline{p_1 q_3} \cap \overline{p_3 q_1}, \qquad
+    x_{23} := \overline{p_2 q_3} \cap \overline{p_3 q_2}.
+\]
+Entonces los puntos $x_{12}, x_{13}, x_{23}$ son colineales.
+\end{teorema}
+
+\begin{proof}
+Consideremos las dos cúbicas degeneradas (uniones de tres rectas):
+\[
+    C := \underbrace{\overline{p_1 q_2}}_{\ell_1} \cup \underbrace{\overline{p_2 q_3}}_{\ell_2} \cup \underbrace{\overline{p_3 q_1}}_{\ell_3},
+    \qquad
+    D := \underbrace{\overline{q_1 p_2}}_{m_1} \cup \underbrace{\overline{q_2 p_3}}_{m_2} \cup \underbrace{\overline{q_3 p_1}}_{m_3}.
+\]
+Las seis rectas involucradas son distintas dos a dos, ya que cada una une un punto de $L_1 \setminus L_2$ con un punto de $L_2 \setminus L_1$, y pares de puntos distintos determinan rectas distintas. Por tanto $C$ y $D$ no comparten componentes, y sus $3 \times 3 = 9$ puntos de intersección vienen dados por la tabla:
+\begin{center}
+\begin{tabular}{@{}c|ccc@{}}
+\toprule
+$\cap$ & $m_1 = \overline{q_1 p_2}$ & $m_2 = \overline{q_2 p_3}$ & $m_3 = \overline{q_3 p_1}$ \\
+\midrule
+$\ell_1 = \overline{p_1 q_2}$ & $x_{12}$ & $q_2$ & $p_1$ \\
+$\ell_2 = \overline{p_2 q_3}$ & $p_2$ & $x_{23}$ & $q_3$ \\
+$\ell_3 = \overline{p_3 q_1}$ & $q_1$ & $p_3$ & $x_{13}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Veamos primero que $x_{23} \notin L_1 \cup L_2$ (y análogamente $x_{12}, x_{13} \notin L_1 \cup L_2$). En efecto, si $x_{23} \in L_1$, como $x_{23} \in \overline{p_2 q_3}$ y $q_3 \notin L_1$, la única intersección de $\overline{p_2 q_3}$ con $L_1$ es $p_2$, luego $x_{23} = p_2$. Pero entonces $p_2 \in \overline{p_3 q_2}$, lo cual implica $q_2 \in \overline{p_2 p_3} = L_1$, contradicción. Del mismo modo $x_{23} \notin L_2$. En particular, los seis puntos $p_i, q_j$ son distintos de los tres puntos $x_{ij}$.
+
+Si dos de los puntos $x_{12}, x_{13}, x_{23}$ coincidieran, los tres serían trivialmente colineales. Supongamos entonces que $x_{12}, x_{13}, x_{23}$ son distintos dos a dos, de modo que $C \cap D$ consta exactamente de los $9$ puntos distintos $\{p_1, p_2, p_3, q_1, q_2, q_3, x_{12}, x_{13}, x_{23}\}$.
+
+Definamos la tercera cúbica
+\[
+    E := L_1 \cup L_2 \cup \overline{x_{12} x_{13}}.
+\]
+Claramente $E$ pasa por los ocho puntos $p_1, p_2, p_3$ (en $L_1$), $q_1, q_2, q_3$ (en $L_2$) y $x_{12}, x_{13}$ (en $\overline{x_{12} x_{13}}$). Por la Proposición~\ref{prop:nueve-puntos}, $E$ contiene necesariamente al noveno punto $x_{23}$. Puesto que $x_{23} \notin L_1 \cup L_2$, concluimos que $x_{23} \in \overline{x_{12} x_{13}}$, es decir, $x_{12}, x_{13}, x_{23}$ son colineales.
+\end{proof}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=1.15]
+    % Coordenadas exactas: L1: y=0, L2: y=0.5x+2
+    \coordinate (p1) at (0,0);
+    \coordinate (p2) at (2,0);
+    \coordinate (p3) at (5,0);
+    \coordinate (q1) at (0,2);
+    \coordinate (q2) at (2,3);
+    \coordinate (q3) at (6,5);
+
+    % Intersecciones exactas (colineales sobre la recta de pendiente 7/38)
+    \coordinate (x12) at (0.8, 1.2);
+    \coordinate (x13) at (1.6216, 1.3514);
+    \coordinate (x23) at (3.3333, 1.6667);
+
+    % Rectas L1 y L2
+    \draw[thick, black] (-0.6,0) -- (5.8,0) node[right] {$L_1$};
+    \draw[thick, black] (-0.6,1.7) -- (6.5,5.25) node[right] {$L_2$};
+
+    % Cúbica C (azul)
+    \draw[blue!75!black, semithick] (p1) -- (q2);
+    \draw[blue!75!black, semithick] (p2) -- (q3);
+    \draw[blue!75!black, semithick] (p3) -- (q1);
+
+    % Cúbica D (verde oscuro)
+    \draw[green!50!black, semithick, dashed] (q1) -- (p2);
+    \draw[green!50!black, semithick, dashed] (q2) -- (p3);
+    \draw[green!50!black, semithick, dashed] (q3) -- (p1);
+
+    % Recta de Pappus (rojo)
+    \draw[red!80!black, very thick] ($(x12)!-0.35!(x23)$) -- ($(x23)!-0.35!(x12)$)
+        node[right] {\small recta de Pappus};
+
+    % Puntos
+    \foreach \pt/\lbl/\pos in {
+        p1/$p_1$/below, p2/$p_2$/below, p3/$p_3$/below,
+        q1/$q_1$/above left, q2/$q_2$/above left, q3/$q_3$/above left}
+    {
+        \fill[black] (\pt) circle (2pt);
+        \node[\pos] at (\pt) {\small \lbl};
+    }
+    \foreach \pt/\lbl/\pos in {
+        x12/$x_{12}$/above left, x13/$x_{13}$/below right, x23/$x_{23}$/below right}
+    {
+        \fill[red!80!black] (\pt) circle (2.2pt);
+        \node[\pos, red!80!black, fill=white, inner sep=0.8pt] at (\pt) {\small \lbl};
+    }
+\end{tikzpicture}
+\caption{Teorema de Pappus: las cúbicas $C$ (líneas azules continuas) y $D$ (líneas verdes discontinuas) se intersecan en los nueve puntos; la cúbica $L_1 \cup L_2 \cup \overline{x_{12}x_{13}}$ fuerza a $x_{23}$ a yacer sobre $\overline{x_{12}x_{13}}$.}
+\end{figure}
+
+El mismo argumento produce de inmediato una notable generalización debida a Blaise Pascal (1640), de la cual el Teorema de Pappus es precisamente el caso degenerado cuando la cónica se descompone en un par de rectas.
+
+\begin{teorema}[Ampliación: Teorema de Pascal]
+\label{thm:pascal}
+Sea $Q \subseteq \PP^2$ una cónica suave (irreducible), y sean $p_1, p_2, p_3, q_1, q_2, q_3 \in Q$ seis puntos distintos. Entonces los tres puntos de intersección de los pares de lados opuestos del hexágono $p_1 q_2 p_3 q_1 p_2 q_3$, a saber
+\[
+    x_{12} := \overline{p_1 q_2} \cap \overline{p_2 q_1}, \qquad
+    x_{13} := \overline{p_1 q_3} \cap \overline{p_3 q_1}, \qquad
+    x_{23} := \overline{p_2 q_3} \cap \overline{p_3 q_2},
+\]
+son colineales.
+\end{teorema}
+
+\begin{proof}
+Definimos exactamente las mismas dos cúbicas $C = \overline{p_1 q_2} \cup \overline{p_2 q_3} \cup \overline{p_3 q_1}$ y $D = \overline{q_1 p_2} \cup \overline{q_2 p_3} \cup \overline{q_3 p_1}$. Como ninguna recta contiene tres puntos de una cónica irreducible (por Bézout, una recta corta a $Q$ en a lo sumo $2$ puntos), las seis rectas son distintas y ningún punto $x_{ij}$ pertenece a $Q$: por ejemplo, $x_{23} \in \overline{p_2 q_3}$, cuya intersección con $Q$ es exclusivamente $\{p_2, q_3\}$, y si $x_{23} = p_2$ entonces $p_2 \in \overline{p_3 q_2}$, haciendo colineales a $p_2, p_3, q_2 \in Q$, absurdo.
+
+Suponiendo los $x_{ij}$ distintos (en otro caso son trivialmente colineales), se tiene
+\[
+    C \cap D = \{p_1, p_2, p_3, q_1, q_2, q_3, x_{12}, x_{13}, x_{23}\}.
+\]
+La tercera cúbica
+\[
+    E := Q \cup \overline{x_{12} x_{13}}
+\]
+contiene ocho de los nueve puntos; por la Proposición~\ref{prop:nueve-puntos}, contiene también a $x_{23}$. Como $x_{23} \notin Q$, necesariamente $x_{23} \in \overline{x_{12} x_{13}}$.
+\end{proof}
+
+%======================================================================
+\section{Ley de grupo en una cúbica plana suave}
+\label{sec:ley-grupo}
+%======================================================================
+
+Sea $C \subseteq \PP^2$ una cúbica plana suave sobre un cuerpo algebraicamente cerrado $\K$. Por suavidad, $C$ es irreducible y en cada punto $p \in C$ existe una única recta tangente $T_p C$. Esto nos permite dotar al conjunto de puntos de $C$ de una operación geométrica llamada el \emph{método de la cuerda y la tangente}.
+
+\begin{definicion}[Operación cuerda--tangente y suma en $C$]
+\label{def:ley-grupo}
+Sea $C \subseteq \PP^2$ una cúbica plana suave. Para cualesquiera $p, q \in C$, definimos la recta $L_{p,q}$ como:
+\begin{itemize}[leftmargin=2em]
+    \item la única recta $\overline{pq}$ que pasa por $p$ y $q$, si $p \neq q$;
+    \item la recta tangente $T_p C$, si $p = q$.
+\end{itemize}
+Como $C$ es irreducible de grado $3$, $C$ y $L_{p,q}$ no tienen componentes comunes, de modo que el teorema de Bézout garantiza
+\[
+    \sum_{x \in C \cap L_{p,q}} \mu_x(C, L_{p,q}) = 3.
+\]
+Si $p \neq q$, entonces $\mu_p(C, L_{p,q}) \ge 1$ y $\mu_q(C, L_{p,q}) \ge 1$; si $p = q$, entonces $\mu_p(C, T_p C) \ge 2$. En ambos casos queda exactamente una unidad de multiplicidad que determina de forma única un tercer punto $r \in C$, denotado $p * q$, tal que el ciclo de intersección es $C \cdot L_{p,q} = p + q + (p*q)$:
+\begin{itemize}[leftmargin=2em]
+    \item si $p \neq q$ y $L_{p,q}$ corta a $C$ en tres puntos distintos, $p*q$ es el tercer punto;
+    \item si $p \neq q$ y $L_{p,q} = T_p C$ (resp.\ $T_q C$), entonces $p*q = p$ (resp.\ $q$);
+    \item si $p = q$ y $\mu_p(C, T_p C) = 2$, $p*p$ es el otro punto de $C \cap T_p C$;
+    \item si $p = q$ y $\mu_p(C, T_p C) = 3$, entonces $p*p = p$.
+\end{itemize}
+Fijado un punto base $o \in C$, definimos la \emph{suma} de dos puntos $p, q \in C$ mediante
+\[
+    p + q := (p * q) * o.
+\]
+\end{definicion}
+
+Antes de probar los axiomas de grupo, destacamos dos propiedades elementales e inmediatas de la operación auxiliar $*$:
+\begin{enumerate}[label=\textup{(\arabic*)}]
+    \item \textbf{Simetría:} $p * q = q * p$ para todo $p, q \in C$.
+    \item \textbf{Ley involutiva (cancelación):} $(p * q) * q = p$ para todo $p, q \in C$. En efecto, si $r := p * q$, la recta $L := L_{p,q}$ corta a $C$ con multiplicidades dadas por $p + q + r$. Si $q \neq r$, entonces $L = \overline{qr} = L_{q,r}$ y el punto restante es $p$; si $q = r$, entonces $\mu_q(C, L) \ge 2$, luego $L = T_q C = L_{q,q}$ y nuevamente el punto restante es $p$. En particular, la aplicación $x \mapsto x * o$ es una involución biyectiva de $C$:
+    \[
+        a * o = b * o \iff a = b.
+    \]
+\end{enumerate}
+
+\begin{teorema}[Estructura de grupo abeliano en una cúbica suave]
+\label{thm:grupo}
+Sea $C \subseteq \PP^2$ una cúbica plana suave y sea $o \in C$. Entonces $(C, +)$ es un grupo abeliano con elemento neutro $o$.
+\end{teorema}
+
+\begin{proof}
+Verificamos sucesivamente los axiomas de grupo abeliano:
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{Conmutatividad:} Para todos $p, q \in C$,
+    \[
+        p + q = (p * q) * o = (q * p) * o = q + p.
+    \]
+    \item \textbf{Elemento neutro:} Por la ley involutiva aplicada a $o$,
+    \[
+        p + o = (p * o) * o = p \qquad \text{para todo } p \in C.
+    \]
+    \item \textbf{Existencia de inversos:} Dado $p \in C$, definimos
+    \[
+        -p := p * (o * o).
+    \]
+    Usando la ley involutiva primero con $p$ y luego con $o$, se obtiene
+    \[
+        p * (-p) = p * \bigl(p * (o * o)\bigr) = o * o,
+    \]
+    y por consiguiente
+    \[
+        p + (-p) = \bigl(p * (-p)\bigr) * o = (o * o) * o = o.
+    \]
+    Geométricamente, $o * o$ es el tercer punto de intersección de la recta tangente $T_o C$ con $C$; la recta por $p$ y $o * o$ corta a $C$ en $-p$, de modo que $p * (-p) = o * o$ y luego la recta por $o * o$ y $o$ es de nuevo $T_o C$, cuyo tercer punto de corte es $o$.
+
+    \item \textbf{Asociatividad:} Queremos probar que $(p + q) + r = p + (q + r)$ para cualesquiera $p, q, r \in C$. Como $x \mapsto x * o$ es biyectiva, esta igualdad equivale a
+    \[
+        (p + q) * r = p * (q + r).
+    \]
+    Presentamos primero la demostración en el \emph{caso genérico}, donde los puntos involucrados son distintos. Consideremos las dos cúbicas degeneradas (cada una unión de tres rectas):
+    \[
+        C_1 := L_{p,q} \cup L_{o,\, q*r} \cup L_{r,\, p+q},
+        \qquad
+        C_2 := L_{q,r} \cup L_{o,\, p*q} \cup L_{p,\, q+r}.
+    \]
+    Calculemos los puntos de intersección de $C$ con $C_1$ y con $C_2$ a partir de cada recta componente:
+    \begin{align*}
+        C \cap C_1 &= \underbrace{\{p,\, q,\, p*q\}}_{C \cap L_{p,q}}
+            \;\cup\; \underbrace{\{o,\, q*r,\, q+r\}}_{C \cap L_{o,\, q*r}}
+            \;\cup\; \underbrace{\{r,\, p+q,\, (p+q)*r\}}_{C \cap L_{r,\, p+q}}, \\
+        C \cap C_2 &= \underbrace{\{q,\, r,\, q*r\}}_{C \cap L_{q,r}}
+            \;\cup\; \underbrace{\{o,\, p*q,\, p+q\}}_{C \cap L_{o,\, p*q}}
+            \;\cup\; \underbrace{\{p,\, q+r,\, p*(q+r)\}}_{C \cap L_{p,\, q+r}}.
+    \end{align*}
+    Observamos que los ocho puntos
+    \[
+        o, \quad p, \quad q, \quad r, \quad p*q, \quad q*r, \quad p+q, \quad q+r
+    \]
+    pertenecen tanto a $C \cap C_1$ como a $C \cap C_2$. Además:
+    \begin{itemize}[leftmargin=1.5em]
+        \item $C \cap C_1$ contiene los ocho puntos anteriores más el noveno punto $s_1 := (p+q)*r$;
+        \item $C \cap C_2$ contiene los ocho puntos anteriores más el noveno punto $s_2 := p*(q+r)$.
+    \end{itemize}
+    En la configuración genérica en la que los nueve puntos de $C \cap C_1$ son distintos entre sí y $s_2$ es distinto de los ocho primeros, aplicamos la Proposición~\ref{prop:nueve-puntos} a las cúbicas $C$ y $C_1$: puesto que $C_2$ es una cúbica que pasa por los ocho primeros puntos, $C_2$ debe contener también al noveno punto $s_1 \in C \cap C_1$.
+
+    Así pues, la intersección $C \cap C_2$ contiene a los ocho puntos comunes junto con $s_1$ y $s_2$. Como $C$ es irreducible de grado $3$ y $C_2$ es unión de tres rectas, $C$ y $C_2$ no comparten componentes, por lo que según el teorema de Bézout $|C \cap C_2| \le 3 \cdot 3 = 9$. Si fuese $s_1 \neq s_2$, tendríamos al menos $10$ puntos en $C \cap C_2$, contradicción. Concluimos que $s_1 = s_2$, esto es,
+    \[
+        (p+q)*r = p*(q+r),
+    \]
+    de donde $(p+q)+r = p+(q+r)$. \qedhere
+\end{enumerate}
+\end{proof}
+
+\begin{observacion}[Sobre los casos degenerados en la asociatividad]
+¿Qué ocurre cuando algunos de los puntos de la configuración anterior coinciden? Existen dos argumentos rigurosos que cubren todos los casos sin excepción:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item \textbf{Argumento de continuidad (topología de Zariski o clásica sobre $\C$):} La operación $(p,q) \mapsto p*q$ (y por ende $+$) es un morfismo regular $C \times C \to C$ (se expresa localmente mediante funciones racionales sin polos en la curva suave $C$). Las dos aplicaciones
+    \[
+        \Phi_1(p,q,r) := (p+q)+r, \qquad \Phi_2(p,q,r) := p+(q+r)
+    \]
+    son morfismos continuos $C^3 \to C$ que coinciden en el abierto no vacío (y por tanto denso en la variedad irreducible $C^3$) formado por las ternas genéricas $(p,q,r)$. Como $C$ es separada (Hausdorff si $\K = \C$), el lugar de coincidencia $\{x \in C^3 : \Phi_1(x) = \Phi_2(x)\}$ es cerrado y denso, luego igual a todo $C^3$.
+    \item \textbf{Argumento algebraico vía el grupo de Picard $\Pic^0(C)$:} Denotemos por $\operatorname{Div}^0(C)$ el grupo de divisores de grado $0$ sobre $C$ y por $\Pic^0(C)$ su cociente por los divisores principales $\operatorname{div}(\varphi)$ de funciones racionales no nulas $\varphi \in \K(C)^\times$. Como $C$ tiene género $g = 1$, el teorema de Riemann--Roch implica que la aplicación
+    \[
+        \kappa : C \longrightarrow \Pic^0(C), \qquad p \longmapsto [p - o],
+    \]
+    es una biyección. Si $L_{p,q} = V(\ell_1)$ y $L_{o, p*q} = V(\ell_2)$, entonces la función racional $\varphi = \ell_1 / \ell_2$ sobre $C$ tiene divisor
+    \[
+        \operatorname{div}(\varphi) = \bigl(p + q + (p*q)\bigr) - \bigl(o + (p*q) + (p+q)\bigr) = (p - o) + (q - o) - \bigl((p+q) - o\bigr).
+    \]
+    Por tanto, $\kappa(p+q) = \kappa(p) + \kappa(q)$ en $\Pic^0(C)$. Esto demuestra que $\kappa$ transporta la estructura de grupo abeliano de $\Pic^0(C)$ a $(C, +)$, garantizando la asociatividad en \emph{todos} los casos.
+\end{enumerate}
+\end{observacion}
+
+\begin{proposicion}[Ampliación: independencia del punto neutro]
+\label{prop:cambio-neutro}
+Sea $C \subseteq \PP^2$ una cúbica suave y sean $o, o' \in C$ dos elecciones de punto neutro, con leyes de grupo respectivas $+_o$ y $+_{o'}$. Entonces la traslación
+\[
+    \tau : (C, +_o) \longrightarrow (C, +_{o'}), \qquad \tau(p) := p +_o o',
+\]
+es un isomorfismo de grupos.
+\end{proposicion}
+
+\begin{proof}
+Claramente $\tau$ es biyectiva (su inversa es $q \mapsto q -_o o'$) y $\tau(o) = o +_o o' = o'$. Probemos primero la relación que vincula ambas sumas: para cualesquiera $a, b \in C$,
+\[
+    a +_{o'} b = (a +_o b) -_o o'.
+\]
+En efecto, usando que $(x +_o y) * o = x * y$ y la ley involutiva en $(C, +_o)$:
+\begin{align*}
+    \bigl((a +_o b) -_o o'\bigr) +_o o' = a +_o b
+    &\implies \Bigl(\bigl((a +_o b) -_o o'\bigr) * o'\Bigr) * o = (a * b) * o \\
+    &\implies \bigl((a +_o b) -_o o'\bigr) * o' = a * b \\
+    &\implies (a +_o b) -_o o' = (a * b) * o' = a +_{o'} b.
+\end{align*}
+En consecuencia, para cualesquiera $p, q \in C$,
+\[
+    \tau(p) +_{o'} \tau(q) = (p +_o o') +_o (q +_o o') -_o o' = (p +_o q) +_o o' = \tau(p +_o q),
+\]
+lo que prueba que $\tau$ es un isomorfismo de grupos.
+\end{proof}
+
+%======================================================================
+\section{Puntos de inflexión (flexos) y la curva Hessiana}
+\label{sec:flexos}
+%======================================================================
+
+En la sección anterior vimos que la fórmula del inverso es $-p = p * (o * o)$. Esta expresión se simplifica notablemente cuando $o * o = o$, es decir, cuando la recta tangente $T_o C$ tiene contacto de orden $3$ con $C$ en $o$. Esto motiva el estudio general de los puntos de inflexión. En esta sección asumimos $\car(\K) = 0$.
+
+\begin{definicion}[Punto de inflexión o flexo]
+\label{def:flexo}
+Sea $C \subseteq \PP^2$ una curva plana suave. Decimos que un punto $p \in C$ es un \emph{punto de inflexión} de $C$, o simplemente un \emph{flexo}, si
+\[
+    \mu_p(T_p C, C) > 2 \qquad (\text{es decir, } \mu_p(T_p C, C) \ge 3).
+\]
+\end{definicion}
+
+Para localizar todos los flexos de una curva $C = V(f)$ de grado $d \ge 2$ de manera algebraica y global, introducimos su curva Hessiana.
+
+\begin{definicion}[Matriz y curva Hessiana]
+Sea $f \in \K[x,y,z]_d$ un polinomio homogéneo de grado $d \ge 2$ que define una curva suave $C = V(f) \subseteq \PP^2$. Su \emph{matriz Hessiana} es la matriz simétrica $3 \times 3$ de derivadas parciales segundas:
+\[
+    \Hess(f) :=
+    \begin{pmatrix}
+        f_{xx} & f_{xy} & f_{xz} \\
+        f_{xy} & f_{yy} & f_{yz} \\
+        f_{xz} & f_{yz} & f_{zz}
+    \end{pmatrix}.
+\]
+El polinomio $h_f := \det\bigl(\Hess(f)\bigr)$ es homogéneo de grado $3(d-2)$ (si no es idénticamente nulo). La curva $H_C := V(h_f) \subseteq \PP^2$ se denomina la \emph{curva Hessiana} de $C$.
+\end{definicion}
+
+Un primer paso fundamental, implícito al elegir coordenadas adaptadas a un punto $p \in C$, es verificar que la curva Hessiana es un invariante proyectivo.
+
+\begin{lema}[Invariancia proyectiva de la Hessiana]
+\label{lem:invariancia-hess}
+Sea $M \in \GL_3(\K)$ un cambio de coordenadas proyectivo, $X = M X'$, y sea $g(X') := f(M X')$. Entonces
+\[
+    \Hess(g)(X') = M^T \Hess(f)(M X')\, M,
+    \qquad
+    h_g(X') = (\det M)^2\, h_f(M X').
+\]
+En particular, el lugar de ceros $H_C = V(h_f)$ y la multiplicidad de intersección $\mu_p(C, H_C)$ son invariantes bajo proyectividades.
+\end{lema}
+
+\begin{proof}
+Escribiendo $x_k = \sum_{i=1}^3 M_{ki} x'_i$, la regla de la cadena proporciona $\frac{\partial g}{\partial x'_i}(X') = \sum_{k=1}^3 M_{ki} \frac{\partial f}{\partial x_k}(M X')$, y derivando nuevamente respecto de $x'_j$:
+\[
+    \frac{\partial^2 g}{\partial x'_i \partial x'_j}(X')
+    = \sum_{k,l=1}^3 M_{ki} \frac{\partial^2 f}{\partial x_k \partial x_l}(M X')\, M_{lj}
+    = \bigl(M^T \Hess(f)(M X')\, M\bigr)_{ij}.
+\]
+Tomando determinantes se deduce $h_g(X') = (\det M)^2 h_f(M X')$. Como $\det M \neq 0$, el factor $(\det M)^2$ es una constante no nula que no altera ni el lugar de ceros ni los ideales locales.
+\end{proof}
+
+\begin{proposicion}[Caracterización de los flexos mediante la Hessiana]
+\label{prop:hessiana}
+Sea $C = V(f) \subseteq \PP^2_{\K}$ una curva plana suave de grado $d \ge 2$ con $\car(\K) = 0$. Entonces los flexos de $C$ son exactamente los puntos de intersección $C \cap H_C$:
+\[
+    p \in C \text{ es un flexo} \iff p \in C \cap H_C.
+\]
+En particular, una cónica suave ($d = 2$) no tiene flexos.
+\end{proposicion}
+
+\begin{proof}
+Sea $p \in C$ y sea $L = T_p C$ su recta tangente. Por el Lema~\ref{lem:invariancia-hess}, podemos aplicar una proyectividad de modo que
+\[
+    p = [0 : 0 : 1] \qquad \text{y} \qquad L = T_p C = V(y).
+\]
+En la carta afín $z = 1$, la curva viene definida por $F(x,y) := f(x,y,1)$, y la recta tangente por $y = 0$. Dado que $p = (0,0)$ es un punto suave de $C$ con recta tangente $y = 0$, tenemos
+\[
+    F(0,0) = 0, \qquad F_x(0,0) = f_x(p) = 0, \qquad F_y(0,0) = f_y(p) \neq 0.
+\]
+Por las propiedades de la multiplicidad de intersección con un eje coordenado (Ejemplo~14.4.1 de las notas),
+\[
+    \mu_p(C, L) = \dim_{\K}\bigl(\OO_p / \langle F, y \rangle\bigr) = \ord_{x=0} F(x, 0).
+\]
+Expandiendo $F(x, 0)$ en potencias de $x$ alrededor de $0$ (como $F(0,0) = F_x(0,0) = 0$ y $\car(\K) = 0$):
+\[
+    F(x, 0) = \frac{1}{2} f_{xx}(p)\, x^2 + \frac{1}{6} f_{xxx}(p)\, x^3 + \cdots
+\]
+Por consiguiente,
+\[
+    p \text{ es un flexo} \iff \mu_p(C, L) \ge 3 \iff f_{xx}(p) = 0.
+\]
+
+Evaluemos ahora $h_f(p)$ empleando el teorema de Euler para funciones homogéneas:
+\begin{itemize}[leftmargin=2em]
+    \item Como $f$ es homogéneo de grado $d$, se cumple $x f_x + y f_y + z f_z = d f$. Evaluando en $p = [0:0:1]$ (donde $f(p) = 0$), obtenemos $f_z(p) = 0$.
+    \item Cada derivada primera $f_j$ ($j \in \{x,y,z\}$) es homogénea de grado $d-1$, luego el teorema de Euler da
+    \[
+        x f_{xj} + y f_{yj} + z f_{zj} = (d-1) f_j \qquad (j \in \{x,y,z\}).
+    \]
+    Evaluando en $p = [0:0:1]$ y recordando que $f_x(p) = f_z(p) = 0$, se deduce:
+    \[
+        f_{xz}(p) = 0, \qquad f_{zz}(p) = 0, \qquad f_{yz}(p) = (d-1) f_y(p).
+    \]
+\end{itemize}
+Sustituyendo estos valores en $\Hess(f)(p)$, resulta
+\[
+    \Hess(f)(p) =
+    \begin{pmatrix}
+        f_{xx}(p) & f_{xy}(p) & 0 \\
+        f_{xy}(p) & f_{yy}(p) & (d-1) f_y(p) \\
+        0 & (d-1) f_y(p) & 0
+    \end{pmatrix}.
+\]
+Desarrollando el determinante por la última columna (o última fila) obtenemos:
+\[
+    h_f(p) = \det\bigl(\Hess(f)(p)\bigr) = -(d-1)^2 \bigl(f_y(p)\bigr)^2 f_{xx}(p).
+\]
+Puesto que $\car(\K) = 0$, $d \ge 2$ y $f_y(p) \neq 0$, el factor $-(d-1)^2 (f_y(p))^2$ es no nulo. Así pues,
+\[
+    p \in H_C \iff h_f(p) = 0 \iff f_{xx}(p) = 0 \iff p \text{ es un flexo.}
+\]
+
+Finalmente, si $C$ es una cónica suave ($d = 2$), podemos escribir $f(X) = X^T S X$ con $S$ matriz simétrica $3 \times 3$ no singular. Entonces $\Hess(f) = 2 S$ y $h_f = 8 \det(S) \neq 0$ es una constante no nula; luego $H_C = \emptyset$ y $C$ no posee flexos.
+\end{proof}
+
+En el caso de una cúbica suave ($d = 3$), el polinomio Hessiano tiene grado $3(3-2) = 3$, de modo que $H_C$ es también una cúbica. Para concluir por Bézout que existen exactamente $3 \cdot 3 = 9$ flexos \emph{distintos}, debemos garantizar dos hechos que complementan la demostración de las notas: que $C$ y $H_C$ no comparten componentes (en particular, $h_f \not\equiv 0$) y que toda intersección en $C \cap H_C$ es transversal ($\mu_p(C, H_C) = 1$). El siguiente teorema demuestra ambos hechos simultáneamente mediante un cálculo local directo.
+
+\begin{teorema}[Ampliación: los nueve flexos distintos de una cúbica suave]
+\label{thm:nueve-flexos}
+Sea $\K$ un cuerpo algebraicamente cerrado de característica $0$ y sea $C = V(f) \subseteq \PP^2_{\K}$ una cúbica plana suave. Entonces:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item En todo flexo $p \in C$, la curva Hessiana $H_C$ es suave en $p$ e interseca transversalmente a $C$; en particular, $\mu_p(C, H_C) = 1$.
+    \item $C$ y $H_C$ no tienen componentes comunes (en particular $h_f \not\equiv 0$).
+    \item $C$ posee exactamente $9$ flexos distintos.
+\end{enumerate}
+\end{teorema}
+
+\begin{proof}
+Supongamos que $p \in C$ es un flexo. Por el Lema~\ref{lem:invariancia-hess}, elegimos coordenadas proyectivas tales que $p = [0:0:1]$, $T_p C = V(y)$ y normalizamos $f_y(p) = 1$. Como $p$ es un flexo, $\mu_p(C, V(y)) = \ord_{x=0} f(x,0,1) \ge 3$. Como $\deg(f) = 3$ y $C$ es irreducible, $y$ no divide a $f$, de modo que $f(x,0,1) = c x^3$ con $c \neq 0$. Así, el polinomio homogéneo $f$ adopta la forma general
+\[
+    f(x,y,z) = y z^2 + a x y z + b y^2 z + c x^3 + d_1 x^2 y + d_2 x y^2 + d_3 y^3, \qquad c \neq 0.
+\]
+Calculamos explícitamente las seis derivadas parciales segundas de $f$ y las evaluamos en la carta $z = 1$:
+\begin{align*}
+    f_{xx}(x,y,1) &= 6cx + 2d_1 y, & f_{xy}(x,y,1) &= a + 2d_1 x + 2d_2 y, & f_{xz}(x,y,1) &= ay, \\
+    f_{yy}(x,y,1) &= 2b + 2d_2 x + 6d_3 y, & f_{yz}(x,y,1) &= 2 + ax + 2by, & f_{zz}(x,y,1) &= 2y.
+\end{align*}
+Desarrollemos $H(x,y) := h_f(x,y,1) = \det\bigl(\Hess(f)(x,y,1)\bigr)$ módulo el cuadrado del ideal maximal $\mm = \langle x, y \rangle$:
+\begin{align*}
+    H(x,y) &= f_{xx} f_{yy} f_{zz} - f_{xx} f_{yz}^2 - f_{xy}^2 f_{zz} + 2 f_{xy} f_{xz} f_{yz} - f_{yy} f_{xz}^2 \\
+           &\equiv 0 - (6cx + 2d_1 y)\cdot 2^2 - a^2(2y) + 2a(ay)(2) - 0 \pmod{\mm^2} \\
+           &\equiv -24c\, x + (2a^2 - 8d_1)\, y \pmod{\mm^2}.
+\end{align*}
+Como $\car(\K) = 0$ y $c \neq 0$, tenemos $-24c \neq 0$. De esta congruencia se desprenden los tres incisos de golpe:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item La parte lineal de $H(x,y)$ en $(0,0)$ es $-24c\,x + (2a^2 - 8d_1)y \not\equiv 0$, de modo que $H_C$ es suave en $p$ y su recta tangente $T_p H_C = V\bigl(-24c\,x + (2a^2 - 8d_1)y\bigr)$ es distinta de $T_p C = V(y)$. En el anillo local $\OO_p$, escribiendo $F = a_{11} x + a_{12} y$ y $H = a_{21} x + a_{22} y$ con $a_{11}(0,0) = 0$, $a_{12}(0,0) = 1$, $a_{21}(0,0) = -24c$ y $a_{22}(0,0) = 2a^2 - 8d_1$, el determinante $a_{11} a_{22} - a_{12} a_{21}$ evalúa a $24c \neq 0$ en $(0,0)$, por lo que es una unidad en $\OO_p$. Invirtiendo la matriz $2\times 2$ sobre $\OO_p$ resulta $x, y \in \langle F, H \rangle$, luego $\langle F, H \rangle = I_p$ y por tanto $\mu_p(C, H_C) = 1$.
+    \item Si $h_f \equiv 0$, o si $C$ fuese componente de $H_C$ (lo que implicaría $h_f = \lambda f$ al ser $C$ irreducible de grado $3 = \deg(h_f)$), entonces todo punto $p \in C$ sería un flexo (Proposición~\ref{prop:hessiana}). Pero en tal punto $p$, la parte lineal de $H(x,y)$ tendría un coeficiente $-24c \neq 0$ en $x$, imposible tanto si $H \equiv 0$ como si $H = \lambda F = \lambda y + O(\mm^2)$. Luego $h_f \not\equiv 0$ y $C$, $H_C$ no comparten componentes.
+    \item Aplicando el teorema de Bézout a las cúbicas $C$ y $H_C$ y utilizando \textup{(i)}:
+    \[
+        9 = \deg(C)\cdot \deg(H_C) = \sum_{p \in C \cap H_C} \mu_p(C, H_C) = \sum_{p \in C \cap H_C} 1 = |C \cap H_C|.
+    \]
+    Por la Proposición~\ref{prop:hessiana}, $C$ tiene exactamente $9$ flexos distintos. \qedhere
+\end{enumerate}
+\end{proof}
+
+%======================================================================
+\section{Colinealidad, forma normal de Weierstrass y ejemplo}
+\label{sec:colinealidad}
+%======================================================================
+
+Gracias al Teorema~\ref{thm:nueve-flexos}, toda cúbica plana suave $C \subseteq \PP^2_{\K}$ ($\K$ algebraicamente cerrado, $\car(\K) = 0$) posee al menos un flexo $o \in C$ (de hecho, exactamente nueve). Por la Proposición~\ref{prop:cambio-neutro}, elegir un flexo como elemento neutro no cambia la clase de isomorfismo del grupo $(C, +)$, pero dota a la ley de grupo de una caracterización geométrica sumamente elegante.
+
+\begin{proposicion}[Colinealidad y suma con neutro flexo]
+\label{prop:colinealidad}
+Sea $C \subseteq \PP^2$ una cúbica plana suave y sea $o \in C$ un flexo de $C$ elegido como elemento neutro de $(C, +)$. Entonces, para cualesquiera $p, q, r \in C$, las siguientes afirmaciones son equivalentes:
+\begin{enumerate}[label=\textup{(\arabic*)}]
+    \item $p + q + r = o$;
+    \item $p, q, r$ son colineales (con multiplicidad, esto es, existe una recta $L$ tal que $C \cdot L = p + q + r$).
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+Puesto que $o$ es un flexo, $o * o = o$. En particular, por la ley involutiva, un punto $s \in C$ cumple $s * o = o$ si y solo si $s = o * o = o$ (geométricamente: $s * o = o$ significa que la recta $L_{s,o}$ es tangente a $C$ en $o$, esto es, $L_{s,o} = T_o C$, y como $\mu_o(T_o C, C) = 3$, el único punto de $C \cap T_o C$ es $o$). Encadenando equivalencias:
+\begin{align*}
+    (p + q) + r = o
+    &\iff \bigl((p + q) * r\bigr) * o = o \\
+    &\iff (p + q) * r = o && \text{(porque $o$ es flexo)} \\
+    &\iff r = (p + q) * o && \text{(por la ley involutiva)} \\
+    &\iff r = \bigl((p * q) * o\bigr) * o = p * q && \text{(por la ley involutiva)} \\
+    &\iff p, q, r \text{ son colineales (con multiplicidad).} \qedhere
+\end{align*}
+\end{proof}
+
+De la Proposición~\ref{prop:colinealidad} se desprenden de inmediato dos corolarios clásicos:
+
+\begin{corolario}[Inverso y subgrupo de $3$-torsión / configuración de Hesse]
+\label{cor:torsion}
+Sea $C \subseteq \PP^2_{\K}$ una cúbica plana suave ($\K$ algebraicamente cerrado, $\car(\K) = 0$) con un flexo $o \in C$ como neutro. Entonces:
+\begin{enumerate}[label=\textup{(\roman*)}]
+    \item Para todo $p \in C$, el inverso viene dado simplemente por $-p = p * o$.
+    \item Un punto $p \in C$ es un flexo de $C$ si y solo si $3p = o$. Por consiguiente, el conjunto de los $9$ flexos forma el subgrupo de $3$-torsión $C[3] := \{p \in C : 3p = o\}$, y como grupo abeliano de orden $9$ y exponente $3$ se tiene
+    \[
+        C[3] \cong \Z/3\Z \times \Z/3\Z.
+    \]
+    \item \textup{(Configuración de Hesse)} La recta determinada por dos flexos distintos $p, q \in C$ interseca a $C$ en un tercer punto $r = -(p+q)$ que es también un flexo. En total existen $12$ rectas de este tipo, cada una con $3$ flexos, y por cada flexo pasan $4$ de ellas.
+\end{enumerate}
+\end{corolario}
+
+\begin{proof}
+\textup{(i)} Como $o$ es flexo, $o * o = o$, luego $-p = p * (o * o) = p * o$.
+
+\textup{(ii)} Por definición, $p$ es flexo si y solo si $T_p C$ corta a $C$ en $p$ con multiplicidad $3$, es decir, si y solo si $p, p, p$ son colineales con multiplicidad; por la Proposición~\ref{prop:colinealidad}, esto equivale a $p + p + p = o$, esto es, $3p = o$. Como por el Teorema~\ref{thm:nueve-flexos} hay $9$ flexos distintos y todo elemento no nulo de $C[3]$ tiene orden $3$, el teorema de estructura de grupos abelianos finitos obliga a $C[3] \cong \Z/3\Z \times \Z/3\Z$.
+
+\textup{(iii)} Si $p, q \in C[3]$ son distintos, el tercer punto de intersección de $\overline{pq}$ con $C$ es $r = p * q = -(p+q)$ (por la Proposición~\ref{prop:colinealidad}). Como $C[3]$ es subgrupo, $3r = -3p - 3q = o$, luego $r \in C[3]$, y $r \notin \{p, q\}$ porque $p$ y $q$ son flexos distintos (las tangentes $T_p C$ y $T_q C$ no pueden pasar por otro punto de $C$). El número de rectas que contienen pares de flexos es $\binom{9}{2}/\binom{3}{2} = 36/3 = 12$, y por cada flexo pasan $(9-1)/2 = 4$ de ellas.
+\end{proof}
+
+\subsection{Ampliación: forma normal de Weierstrass y fórmulas explícitas}
+
+La existencia de un flexo permite reducir cualquier cúbica plana suave a una ecuación canónica particularmente sencilla.
+
+\begin{proposicion}[Reducción a la forma normal de Weierstrass]
+\label{prop:weierstrass}
+Sea $\K$ un cuerpo algebraicamente cerrado con $\car(\K) \neq 2, 3$. Toda cúbica plana suave $C \subseteq \PP^2_{\K}$ es proyectivamente equivalente a una curva de ecuación homogénea
+\[
+    y^2 z = x^3 + a x z^2 + b z^3, \qquad \text{con } \Delta := -4a^3 - 27b^2 \neq 0.
+\]
+En esta forma normal, el único punto en la recta al infinito $z = 0$ es $o = [0:1:0]$, que es un flexo de $C$ con recta tangente $T_o C = V(z)$.
+\end{proposicion}
+
+\begin{proof}
+Por el Teorema~\ref{thm:nueve-flexos} (válido también si $\car(\K) \neq 2,3$), $C$ posee un flexo $o$. Mediante una proyectividad, llevamos $o$ al punto $[0:1:0]$ y su tangente $T_o C$ a la recta $V(z)$. Como $V(z)$ corta a $C = V(f)$ únicamente en $[0:1:0]$ con multiplicidad $3$, el polinomio $f(x,y,0)$ debe ser un múltiplo escalar no nulo de $x^3$. Escalando $f$ para que el coeficiente de $x^3$ sea $-1$, escribimos
+\[
+    f(x,y,z) = -x^3 + z(c_1 y^2 + c_2 xy + c_3 x^2) + z^2(c_4 y + c_5 x) + c_6 z^3.
+\]
+Evaluando las derivadas parciales en $o = [0:1:0]$ tenemos $f_x(o) = f_y(o) = 0$ y $f_z(o) = c_1$. Como $C$ es suave en $o$, forzosamente $c_1 \neq 0$. Aplicando el cambio de escala $y \mapsto c_1^{-1/2} y$ (o sustituyendo $z \mapsto c_1^{-1} z$), normalizamos $c_1 = 1$. En la carta afín $z = 1$, la ecuación toma la forma
+\[
+    y^2 + (c_2 x + c_4)y = x^3 - c_3 x^2 - c_5 x - c_6.
+\]
+Como $\car(\K) \neq 2$, completamos el cuadrado mediante el cambio afín $y' := y + \frac{1}{2}(c_2 x + c_4)$, obteniendo
+\[
+    (y')^2 = x^3 + \alpha x^2 + \beta x + \gamma.
+\]
+Finalmente, como $\car(\K) \neq 3$, eliminamos el término cuadrático mediante la traslación $x' := x + \frac{\alpha}{3}$, llegando a $(y')^2 = (x')^3 + a x' + b$, cuya clausura proyectiva es $y^2 z = x^3 + a x z^2 + b z^3$.
+
+Un punto afín $(x_0, y_0)$ es singular si y solo si $2 y_0 = 0$, $3 x_0^2 + a = 0$ y $x_0^3 + a x_0 + b = 0$, es decir, si y solo si $x_0$ es raíz múltiple de $P(x) = x^3 + a x + b$. Esto ocurre precisamente cuando el discriminante $\Delta = -4a^3 - 27 b^2$ se anula. Así, la suavidad de $C$ equivale a $\Delta \neq 0$.
+\end{proof}
+
+En la forma normal de Weierstrass $y^2 = x^3 + ax + b$ con neutro $o = [0:1:0]$, la ley de grupo de la Proposición~\ref{prop:colinealidad} se traduce inmediatamente en fórmulas algebraicas explícitas para puntos afines $p_1 = (x_1, y_1)$ y $p_2 = (x_2, y_2)$:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Inverso:} La recta por $p_1 = (x_1, y_1)$ y $o = [0:1:0]$ es la recta vertical $x = x_1$, que vuelve a cortar a $C$ en $(x_1, -y_1)$. Por el Corolario~\ref{cor:torsion}\textup{(i)},
+    \[
+        -(x_1, y_1) = (x_1, -y_1).
+    \]
+    En particular, un punto afín $p_1$ es de $2$-torsión ($2p_1 = o \iff p_1 = -p_1$) si y solo si $y_1 = 0$ (y $x_1^3 + ax_1 + b = 0$). Como $\Delta \neq 0$, existen exactamente $3$ raíces distintas de $x^3 + ax + b = 0$, de modo que el subgrupo de $2$-torsión es $C[2] \cong \Z/2\Z \times \Z/2\Z$.
+    \item \textbf{Suma $p_1 + p_2$ (cuando $p_2 \neq -p_1$):} La recta $L_{p_1, p_2}$ no es vertical y tiene ecuación $y = \lambda x + \nu$, con pendiente
+    \[
+        \lambda =
+        \begin{cases}
+            \dfrac{y_2 - y_1}{x_2 - x_1}, & \text{si } p_1 \neq p_2 \text{ (recta secante)}, \\[10pt]
+            \dfrac{3x_1^2 + a}{2y_1}, & \text{si } p_1 = p_2 \text{ (recta tangente)}.
+        \end{cases}
+    \]
+    Al sustituir $y = \lambda x + \nu$ en $y^2 = x^3 + ax + b$ se obtiene la ecuación cúbica en $x$:
+    \[
+        x^3 - \lambda^2 x^2 + (a - 2\lambda\nu) x + (b - \nu^2) = 0,
+    \]
+    cuyas tres raíces son $x_1, x_2, x_3$. Por las fórmulas de Vieta, $x_1 + x_2 + x_3 = \lambda^2$. Reflejando el tercer punto $p_1 * p_2 = (x_3, \lambda(x_3 - x_1) + y_1)$ respecto al eje $x$, concluimos que $p_1 + p_2 = (x_3, y_3)$ viene dado por:
+    \[
+        x_3 = \lambda^2 - x_1 - x_2, \qquad y_3 = \lambda(x_1 - x_3) - y_1.
+    \]
+\end{itemize}
+
+\subsection{Desarrollo ampliado del Ejemplo 18.5.2}
+
+\begin{ejemplo}
+Sea $C \subseteq \PP^2_{\C}$ la clausura proyectiva de la curva afín
+\[
+    y^2 = x^3 + 2x + 3,
+\]
+cuya ecuación homogénea es $F(x,y,z) = y^2 z - x^3 - 2x z^2 - 3 z^3 = 0$.
+
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{Verificación de suavidad:} Aquí $a = 2$ y $b = 3$, luego el discriminante vale
+    \[
+        \Delta = -4(2)^3 - 27(3)^2 = -32 - 243 = -275 \neq 0.
+    \]
+    Por tanto $C$ es una cúbica suave (curva elíptica).
+
+    \item \textbf{El punto al infinito $o = [0:1:0]$ es un flexo:} Al intersecar $C$ con $z = 0$ resulta $-x^3 = 0$, cuya única solución es $o = [0:1:0]$ con multiplicidad $3$. En la carta $y = 1$, la curva es $g(x,z) = z - x^3 - 2xz^2 - 3z^3 = 0$, de modo que $T_o C = V(z)$ y $\mu_o(C, T_o C) = \ord_{x=0} g(x,0) = 3$. Elegimos $o$ como elemento neutro de $(C, +)$.
+
+    \item \textbf{Puntos de $2$-torsión:} Los puntos $p \neq o$ con $2p = o$ tienen $y = 0$ y $x^3 + 2x + 3 = 0$. Factorizando,
+    \[
+        x^3 + 2x + 3 = (x + 1)(x^2 - x + 3) = 0,
+    \]
+    de donde obtenemos los tres puntos no triviales de $2$-torsión:
+    \[
+        p = [-1 : 0 : 1], \qquad
+        p_{\pm} = \left[\frac{1 \pm i\sqrt{11}}{2} : 0 : 1\right].
+    \]
+    Para $p = [-1:0:1]$, las derivadas parciales de $F$ son $F_x(p) = -5$, $F_y(p) = 0$ y $F_z(p) = -5$, por lo que su recta tangente es $T_p C = V(-5x - 5z) = V(x + z)$, la cual corta a $C$ únicamente en $p$ (con multiplicidad $2$) y en $o = [0:1:0]$ (con multiplicidad $1$). Por la Proposición~\ref{prop:colinealidad}, $p + p + o = o$, esto es, $2p = o$.
+
+    \item \textbf{Cálculo explícito de sumas en $C$:} Observemos que el punto afín $q = (3, 6)$ pertenece a $C$, ya que $6^2 = 36 = 3^3 + 2(3) + 3$.
+    \begin{itemize}[leftmargin=1.5em]
+        \item \emph{Cálculo de $p + q$:} Con $p = (-1, 0)$ y $q = (3, 6)$, la pendiente de la recta $\overline{pq}$ es $\lambda = \frac{6 - 0}{3 - (-1)} = \frac{3}{2}$. Así:
+        \[
+            x_3 = \left(\frac{3}{2}\right)^2 - (-1) - 3 = \frac{1}{4},
+            \qquad
+            y_3 = \frac{3}{2}\left(-1 - \frac{1}{4}\right) - 0 = -\frac{15}{8}.
+        \]
+        Luego $p * q = \bigl(\tfrac{1}{4}, \tfrac{15}{8}\bigr)$ y $p + q = \bigl(\tfrac{1}{4}, -\tfrac{15}{8}\bigr)$. En efecto, $\bigl(-\tfrac{15}{8}\bigr)^2 = \tfrac{225}{64} = \bigl(\tfrac{1}{4}\bigr)^3 + 2\bigl(\tfrac{1}{4}\bigr) + 3$.
+        \item \emph{Cálculo de $2q$:} La tangente $T_q C$ tiene pendiente $\lambda = \frac{3(3)^2 + 2}{2(6)} = \frac{29}{12}$, luego
+        \[
+            x_3 = \left(\frac{29}{12}\right)^2 - 3 - 3 = -\frac{23}{144},
+            \qquad
+            y_3 = \frac{29}{12}\left(3 + \frac{23}{144}\right) - 6 = \frac{2827}{1728}.
+        \]
+        Por tanto $2q = \bigl(-\tfrac{23}{144}, \tfrac{2827}{1728}\bigr) \in C$. Nótese además que $2(p+q) = 2p + 2q = o + 2q = 2q$.
+    \end{itemize}
+\end{enumerate}
+\end{ejemplo}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[xscale=1.35, yscale=0.52]
+    % Ejes coordenados
+    \draw[->, gray!70] (-1.8,0) -- (3.9,0) node[right, black] {$x$};
+    \draw[->, gray!70] (0,-7) -- (0,7.5) node[above, black] {$y$};
+
+    % Curva y^2 = x^3 + 2x + 3 parametrizada sin singularidad por x = t^2 - 1, y = t*sqrt(t^4 - 3t^2 + 5)
+    \draw[blue!75!black, very thick, domain=-2.08:2.08, samples=120, smooth]
+        plot ({\x*\x - 1}, {\x*sqrt(\x*\x*\x*\x - 3*\x*\x + 5)});
+
+    % Recta tangente vertical en p = (-1, 0)
+    \draw[green!50!black, dashed, thick] (-1,-6.4) -- (-1,6.8)
+        node[above] {\small $T_p C : x = -1$};
+
+    % Recta secante por p=(-1,0), p*q=(0.25,1.875), q=(3,6)
+    \draw[red!80!black, thick] (-1.5,-0.75) -- (3.45,6.675);
+
+    % Recta vertical por p*q=(0.25,1.875) y p+q=(0.25,-1.875) hacia o=[0:1:0]
+    \draw[orange!85!black, dashed, thick] (0.25,-4.6) -- (0.25,5.2)
+        node[above right] {\small hacia $o=[0:1:0]$};
+
+    % Puntos destacados
+    \fill[black] (-1,0) circle (2.2pt) node[below left=2pt, fill=white, inner sep=1pt] {\small $p=(-1,0)$};
+    \fill[black] (3,6) circle (2.2pt) node[right=2pt] {\small $q=(3,6)$};
+    \fill[red!80!black] (0.25,1.875) circle (2.2pt) node[above left=4pt, fill=white, inner sep=1pt] {\small $p*q=\bigl(\tfrac{1}{4},\tfrac{15}{8}\bigr)$};
+    \fill[orange!85!black] (0.25,-1.875) circle (2.2pt) node[below right=4pt, yshift=-6pt, fill=white, inner sep=1pt] {\small $p+q=\bigl(\tfrac{1}{4},-\tfrac{15}{8}\bigr)$};
+
+    % Etiqueta de la curva
+    \node[blue!75!black, right] at (2.8,-4.8) {\small $y^2 = x^3 + 2x + 3$};
+\end{tikzpicture}
+\caption{Representación real de la curva $y^2 = x^3 + 2x + 3$ (Ejemplo~18.5.2): la tangente vertical $T_p C$ en $p = (-1,0)$ pasa por $o = [0:1:0]$ (mostrando $2p = o$), y la secante por $p$ y $q = (3,6)$ produce $p*q$ y su reflejado $p+q$.}
+\end{figure}
+
+\begin{observacion}[Conexión con la geometría compleja y el Capítulo 17]
+Cuando $\K = \C$, sabemos por el Capítulo~17 que toda cúbica plana suave $C \subseteq \PP^2_{\C}$ es una superficie de Riemann compacta de género $g = \binom{3-1}{2} = 1$, es decir, un toro complejo. Mediante las funciones elípticas de Weierstrass $(\wp, \wp')$, existe un retículo $\Lambda \subset \C$ tal que el mapa
+\[
+    \C / \Lambda \longrightarrow C, \qquad
+    z + \Lambda \longmapsto
+    \begin{cases}
+        [\wp(z) : \wp'(z) : 1], & z \notin \Lambda, \\
+        [0 : 1 : 0], & z \in \Lambda,
+    \end{cases}
+\]
+es simultáneamente un biholomorfismo y un isomorfismo de grupos abelianos entre $(\C/\Lambda, +)$ y $(C, +)$. Desde este punto de vista analítico, la estructura de los subgrupos de $n$-torsión resulta transparente:
+\[
+    C[n] \cong \bigl(\tfrac{1}{n}\Lambda\bigr)/\Lambda \cong \Z/n\Z \times \Z/n\Z \qquad \text{para todo } n \ge 1,
+\]
+recuperando en particular $C[2] \cong (\Z/2\Z)^2$ (los $3$ puntos de tangente vertical más $o$) y $C[3] \cong (\Z/3\Z)^2$ (los $9$ puntos de inflexión).
+\end{observacion}
+
+\end{document}
