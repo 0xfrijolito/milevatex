@@ -9,6 +9,7 @@
 :root {
   --border-width: 2px;
   --border-radius: 2px;
+  --pane-footer-height: 32px;
   --border-ink: #073642;
   --bg-app: #fdf6e3;
   --bg-panel: #eee8d5;
@@ -288,6 +289,27 @@ input {
 .btn-export:hover:not(:disabled) {
   background: var(--border-ink);
   color: #fdf6e3;
+}
+
+.btn-github {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.btn-github:hover {
+  background: var(--border-ink);
+  color: #fdf6e3;
+}
+
+.btn-github--icon {
+  width: 32px;
+  padding: 0;
+}
+
+.github-icon {
+  display: block;
+  flex-shrink: 0;
 }
 
 .btn-mini {
@@ -642,11 +664,19 @@ input {
 }
 
 .sidebar-footer-hint {
-  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--pane-footer-height);
+  padding: 0 8px;
   border-top: var(--border-width) solid var(--border-ink);
   font-size: 11px;
+  line-height: 1;
   color: var(--text-muted);
   text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   flex-shrink: 0;
 }
 
@@ -965,9 +995,8 @@ input {
 .output-drawer {
   display: flex;
   flex-direction: column;
-  height: 32px;
+  height: var(--pane-footer-height);
   background: var(--bg-panel);
-  border-top: var(--border-width) solid var(--border-ink);
   flex-shrink: 0;
 }
 
@@ -980,8 +1009,9 @@ input {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 32px;
+  height: var(--pane-footer-height);
   padding: 0 10px;
+  border-top: var(--border-width) solid var(--border-ink);
   cursor: pointer;
   user-select: none;
   flex-shrink: 0;
