@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Web LaTeX — Collaborative Client-Side LaTeX Editor</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="top-bar">
+        <div class="top-bar-left">
+          <span class="brand-badge">WEB LATEX</span>
+          <span id="room-badge" class="room-badge">ROOM: #pending</span>
+        </div>
+        <div id="peers-strip" class="peers-strip"></div>
+        <div class="top-bar-actions">
+          <button id="btn-compile" class="btn btn-compile" type="button">COMPILE (Ctrl+Enter)</button>
+          <button id="btn-invite" class="btn btn-invite" type="button">INVITE</button>
+          <button id="btn-export" class="btn btn-export" type="button">EXPORT .ZIP</button>
+        </div>
+      </header>
+      <main class="workspace">
+        <aside class="activity-bar" aria-label="Activity Bar"></aside>
+        <aside class="explorer-sidebar" aria-label="Project Explorer">
+          <div class="sidebar-header">EXPLORER</div>
+          <ul id="file-list" class="file-list"></ul>
+        </aside>
+        <section class="editor-group" aria-label="Code Editor">
+          <div id="editor-tabs" class="editor-tabs"></div>
+          <div id="editor-container" class="editor-container"></div>
+          <div id="output-drawer" class="output-drawer"></div>
+        </section>
+        <section class="preview-pane" aria-label="PDF Preview">
+          <iframe id="pdf-preview" class="pdf-iframe" title="Compiled PDF Preview"></iframe>
+        </section>
+      </main>
+      <footer id="status-bar" class="status-bar">
+        <span id="status-p2p">P2P: Initializing</span>
+        <span id="status-wasm">WASM Engine: Idle</span>
+        <span id="status-cursor">Ln 1, Col 1</span>
+      </footer>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

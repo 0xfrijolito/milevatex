@@ -1,0 +1,30 @@
+{
+  "name": "web-latex",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Collaborative client-side LaTeX editor with Yjs P2P sync and WebAssembly pdflatex",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
+    "codemirror": "^6.0.2",
+    "codemirror-lang-latex": "^0.6.2",
+    "jszip": "^3.10.2",
+    "lib0": "^0.2.120",
+    "y-codemirror.next": "^0.3.6",
+    "y-protocols": "^1.0.7",
+    "y-webrtc": "^10.3.0",
+    "yjs": "^13.6.33"
+  }
+}
