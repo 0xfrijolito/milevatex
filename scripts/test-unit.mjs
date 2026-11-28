@@ -1,21 +1,58 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import JSZip from 'jszip';
 import * as Y from 'yjs';
 
 import { parseLatexLog } from '../src/worker.js';
 import { exportProjectZip } from '../src/exporter.js';
+import { createIndexedDbPersistence, deletePersistedRoom } from '../src/persistence.js';
+import { createCompilerBridge } from '../src/compiler-bridge.js';
 import {
+  initCollaboration,
   normalizeRoomInput,
   parseRoomIdFromHash,
   normalizeFileName,
   validateFileEntry,
   CloudflareWsProvider,
   MAX_BINARY_FILE_BYTES,
+  MAX_TEXT_FILE_BYTES,
   WS_MAX_FRAME_BYTES,
+  WS_MAX_REASSEMBLED_BYTES,
+  WS_MAX_CHUNKS,
+  WS_MAX_INCOMING_CHUNKS,
   WS_MSG_CHUNK,
   WS_MSG_SYNC,
+  WS_MSG_ROOM_STATUS,
+  WS_MSG_REGISTER_CLIENT,
+  WS_MSG_PEER_LEFT,
+  WS_MSG_PING,
+  WS_MSG_PONG,
 } from '../src/collaboration.js';
+
+// Register a minimal ESM loader hook so `worker/index.js` can import `cloudflare:workers`
+// under plain `node --test scripts/test-unit.mjs` with zero extra CLI flags.
+const cloudflareWorkersLoaderHook = `
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier === 'cloudflare:workers') {
+    return {
+      shortCircuit: true,
+      url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }',
+    };
+  }
+  return nextResolve(specifier, context);
+}
+`;
+register(`data:text/javascript,${encodeURIComponent(cloudflareWorkersLoaderHook)}`);
+
+const {
+  default: workerEntrypoint,
+  CollabRoom,
+  ROOM_ID_PATTERN,
+  MAX_PEERS_PER_ROOM,
+  MAX_WS_PAYLOAD_BYTES,
+  MAX_WS_MESSAGES_PER_SECOND,
+} = await import('../worker/index.js');
 
 // ---------------------------------------------------------------------------
 // 1. parseLatexLog (src/worker.js)
@@ -83,13 +120,16 @@ l.14 \\nonexistentmacro
     assert.match(res.diagnostics[0].message, /pdfTeX error/);
   });
 
-  it('parses file-line-error style diagnostics', () => {
+  it('parses file-line-error style diagnostics across .tex, .sty, .cls, and .bib files', () => {
     const log = `./sections/intro.tex:27: Missing $ inserted.
-chapters/ch2.tex:105: Extra alignment tab has been changed to \\cr.`;
+chapters/ch2.tex:105: Extra alignment tab has been changed to \\cr.
+./macros/custom.sty:18: Undefined control sequence.
+styles/thesis.cls:42: LaTeX Error: Option clash for package geometry.
+./refs/library.bib:9: Misplaced alignment tab character &.`;
 
     const res = parseLatexLog(log);
     assert.equal(res.hasErrors, true);
-    assert.equal(res.diagnostics.length, 2);
+    assert.equal(res.diagnostics.length, 5);
 
     assert.equal(res.diagnostics[0].file, 'sections/intro.tex');
     assert.equal(res.diagnostics[0].line, 27);
@@ -100,6 +140,21 @@ chapters/ch2.tex:105: Extra alignment tab has been changed to \\cr.`;
     assert.equal(res.diagnostics[1].line, 105);
     assert.equal(res.diagnostics[1].severity, 'error');
     assert.match(res.diagnostics[1].message, /Extra alignment tab/);
+
+    assert.equal(res.diagnostics[2].file, 'macros/custom.sty');
+    assert.equal(res.diagnostics[2].line, 18);
+    assert.equal(res.diagnostics[2].severity, 'error');
+    assert.equal(res.diagnostics[2].message, 'Undefined control sequence.');
+
+    assert.equal(res.diagnostics[3].file, 'styles/thesis.cls');
+    assert.equal(res.diagnostics[3].line, 42);
+    assert.equal(res.diagnostics[3].severity, 'error');
+    assert.match(res.diagnostics[3].message, /Option clash/);
+
+    assert.equal(res.diagnostics[4].file, 'refs/library.bib');
+    assert.equal(res.diagnostics[4].line, 9);
+    assert.equal(res.diagnostics[4].severity, 'error');
+    assert.match(res.diagnostics[4].message, /Misplaced alignment tab/);
   });
 
   it('parses LaTeX, Package, Class, and Overfull/Underfull box warnings', () => {
@@ -142,12 +197,17 @@ l.10 \\input{missing_chapter}`;
     assert.deepEqual(res.missingPackages.sort(), ['missing_chapter.tex', 'nonexistentpkg.sty']);
   });
 
-  it('detects needsRerun cues for cross-references, citations, and labels', () => {
-    const logRef = `LaTeX Warning: Label(s) may have changed. Rerun to get cross-references right.`;
-    assert.equal(parseLatexLog(logRef).needsRerun, true);
-
-    const logCite = `Package natbib Warning: Rerun to get citations right.`;
-    assert.equal(parseLatexLog(logCite).needsRerun, true);
+  it('detects needsRerun cues for cross-references, citations, labels, longtable, biblatex, and PageLabels', () => {
+    const rerunLogs = [
+      `LaTeX Warning: Label(s) may have changed. Rerun to get cross-references right.`,
+      `Package natbib Warning: Rerun to get citations right.`,
+      `Package longtable Warning: Table widths have changed. Rerun LaTeX.`,
+      `Package biblatex Warning: Please rerun LaTeX.`,
+      `Package hyperref Warning: Rerun to get /PageLabels entry.`,
+    ];
+    for (const log of rerunLogs) {
+      assert.equal(parseLatexLog(log).needsRerun, true, `Expected needsRerun=true for: ${log}`);
+    }
 
     const logNoRerun = `LaTeX Warning: Unused global option(s): [draft].`;
     assert.equal(parseLatexLog(logNoRerun).needsRerun, false);
@@ -321,7 +381,237 @@ describe('exportProjectZip (src/exporter.js)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 3. Collaboration helpers & CloudflareWsProvider chunking (src/collaboration.js)
+// 3. IndexedDB Persistence (src/persistence.js)
+// ---------------------------------------------------------------------------
+
+describe('IndexedDB persistence (src/persistence.js)', () => {
+  /**
+   * Minimal in-memory mock IDBFactory supporting open, upgrade, transaction,
+   * objectStore, get, put, delete, and close.
+   */
+  function createMockIndexedDB() {
+    /** @type {Map<string, Map<string, Map<string, any>>>} */
+    const databases = new Map();
+
+    const cloneRecord = (value) => {
+      if (value && typeof value === 'object' && value.update instanceof Uint8Array) {
+        return { ...value, update: new Uint8Array(value.update) };
+      }
+      return value;
+    };
+
+    const idbFactory = {
+      _databases: databases,
+      open(dbName) {
+        const request = {
+          result: null,
+          error: null,
+          onupgradeneeded: null,
+          onsuccess: null,
+          onerror: null,
+          onblocked: null,
+        };
+
+        queueMicrotask(() => {
+          const isNew = !databases.has(dbName);
+          if (isNew) {
+            databases.set(dbName, new Map());
+          }
+          const stores = databases.get(dbName);
+          let closed = false;
+
+          const db = {
+            onversionchange: null,
+            objectStoreNames: {
+              contains: (name) => stores.has(name),
+            },
+            createObjectStore(name) {
+              if (!stores.has(name)) {
+                stores.set(name, new Map());
+              }
+              return {};
+            },
+            transaction(storeName) {
+              if (closed) {
+                throw new Error('Database connection is closing');
+              }
+              if (!stores.has(storeName)) {
+                throw new Error(`Object store "${storeName}" not found`);
+              }
+              const storeMap = stores.get(storeName);
+              const tx = {
+                error: null,
+                oncomplete: null,
+                onerror: null,
+                onabort: null,
+                objectStore(name) {
+                  if (name !== storeName) {
+                    throw new Error(`Object store "${name}" not in transaction`);
+                  }
+                  return {
+                    get(key) {
+                      const getReq = {
+                        result: undefined,
+                        error: null,
+                        onsuccess: null,
+                        onerror: null,
+                      };
+                      queueMicrotask(() => {
+                        getReq.result = storeMap.has(key) ? cloneRecord(storeMap.get(key)) : undefined;
+                        getReq.onsuccess?.({ target: getReq });
+                        tx.oncomplete?.({ target: tx });
+                      });
+                      return getReq;
+                    },
+                    put(value, key) {
+                      const putReq = {
+                        result: key,
+                        error: null,
+                        onsuccess: null,
+                        onerror: null,
+                      };
+                      storeMap.set(key, cloneRecord(value));
+                      queueMicrotask(() => {
+                        putReq.onsuccess?.({ target: putReq });
+                        tx.oncomplete?.({ target: tx });
+                      });
+                      return putReq;
+                    },
+                    delete(key) {
+                      const delReq = {
+                        result: undefined,
+                        error: null,
+                        onsuccess: null,
+                        onerror: null,
+                      };
+                      storeMap.delete(key);
+                      queueMicrotask(() => {
+                        delReq.onsuccess?.({ target: delReq });
+                        tx.oncomplete?.({ target: tx });
+                      });
+                      return delReq;
+                    },
+                  };
+                },
+              };
+              return tx;
+            },
+            close() {
+              closed = true;
+            },
+          };
+
+          request.result = db;
+          if (isNew && typeof request.onupgradeneeded === 'function') {
+            request.onupgradeneeded({ target: request });
+          }
+          if (typeof request.onsuccess === 'function') {
+            request.onsuccess({ target: request });
+          }
+        });
+
+        return request;
+      },
+    };
+
+    return idbFactory;
+  }
+
+  it('persists Y.Doc updates and restores them into a fresh Y.Doc', async () => {
+    const mockIdb = createMockIndexedDB();
+    const roomId = 'room-persist01';
+
+    const doc1 = new Y.Doc();
+    const p1 = createIndexedDbPersistence(roomId, doc1, {
+      indexedDB: mockIdb,
+      debounceMs: 0,
+    });
+
+    try {
+      assert.equal(p1.isAvailable, true);
+      assert.deepEqual(await p1.whenSynced, { restored: false });
+
+      doc1.getText('main.tex').insert(0, '\\section{Persisted}');
+      doc1.getMap('files').set('refs.bib', { type: 'text', content: '@book{knuth}' });
+      await p1.flush();
+    } finally {
+      p1.destroy();
+      doc1.destroy();
+    }
+
+    const doc2 = new Y.Doc();
+    const p2 = createIndexedDbPersistence(roomId, doc2, {
+      indexedDB: mockIdb,
+      debounceMs: 0,
+    });
+
+    try {
+      assert.deepEqual(await p2.whenSynced, { restored: true });
+      assert.equal(doc2.getText('main.tex').toString(), '\\section{Persisted}');
+      assert.deepEqual(doc2.getMap('files').get('refs.bib'), {
+        type: 'text',
+        content: '@book{knuth}',
+      });
+    } finally {
+      p2.destroy();
+      doc2.destroy();
+    }
+  });
+
+  it('deletePersistedRoom removes stored records and returns false cleanly when indexedDB is null', async () => {
+    const mockIdb = createMockIndexedDB();
+    const roomId = 'room-delete01';
+
+    const doc1 = new Y.Doc();
+    const p1 = createIndexedDbPersistence(roomId, doc1, {
+      indexedDB: mockIdb,
+      debounceMs: 0,
+    });
+    try {
+      await p1.whenSynced;
+      doc1.getText('main.tex').insert(0, 'temporary draft');
+      await p1.flush();
+    } finally {
+      p1.destroy();
+      doc1.destroy();
+    }
+
+    assert.equal(await deletePersistedRoom(roomId, { indexedDB: mockIdb }), true);
+
+    // Restoring after deletion yields restored: false and empty doc
+    const doc2 = new Y.Doc();
+    const p2 = createIndexedDbPersistence(roomId, doc2, { indexedDB: mockIdb });
+    try {
+      assert.deepEqual(await p2.whenSynced, { restored: false });
+      assert.equal(doc2.getText('main.tex').toString(), '');
+    } finally {
+      p2.destroy();
+      doc2.destroy();
+    }
+
+    // Returns false cleanly when indexedDB is unavailable or roomId is empty
+    assert.equal(await deletePersistedRoom(roomId, { indexedDB: null }), false);
+    assert.equal(await deletePersistedRoom('', { indexedDB: mockIdb }), false);
+  });
+
+  it('degrades gracefully when indexedDB is null', async () => {
+    const doc = new Y.Doc();
+    const persistence = createIndexedDbPersistence('room-noidb01', doc, { indexedDB: null });
+
+    try {
+      assert.equal(persistence.isAvailable, false);
+      assert.deepEqual(await persistence.whenSynced, { restored: false });
+      await assert.doesNotReject(() => persistence.flush());
+      await assert.doesNotReject(() => persistence.clear());
+      assert.doesNotThrow(() => persistence.destroy());
+    } finally {
+      doc.destroy();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 4. Collaboration helpers, Y.Text multi-file editing & chunk hardening (src/collaboration.js)
 // ---------------------------------------------------------------------------
 
 describe('Room & file validation helpers (src/collaboration.js)', () => {
@@ -371,9 +661,12 @@ describe('Room & file validation helpers (src/collaboration.js)', () => {
     assert.throws(() => normalizeFileName('a//b.tex'), /Invalid filename/);
   });
 
-  it('validateFileEntry enforces type and 2MB binary size limits', () => {
+  it('validateFileEntry enforces type, 2MB binary limit, and 2MB UTF-8 text limit', () => {
     // Valid text & binary entries
     assert.doesNotThrow(() => validateFileEntry({ type: 'text', content: 'hello' }));
+    assert.doesNotThrow(() =>
+      validateFileEntry({ type: 'text', content: 'a'.repeat(MAX_TEXT_FILE_BYTES) })
+    );
     assert.doesNotThrow(() =>
       validateFileEntry({ type: 'binary', content: new Uint8Array(1024) })
     );
@@ -382,6 +675,15 @@ describe('Room & file validation helpers (src/collaboration.js)', () => {
     );
     assert.doesNotThrow(() =>
       validateFileEntry({ type: 'binary', content: new Uint8Array(MAX_BINARY_FILE_BYTES) })
+    );
+
+    // UTF-8 multi-byte text > MAX_TEXT_FILE_BYTES (code-unit length < 2 MiB, UTF-8 byte length > 2 MiB)
+    // '€' is 1 UTF-16 code unit and 3 UTF-8 bytes.
+    const multiByteOverLimit = '€'.repeat(Math.floor(MAX_TEXT_FILE_BYTES / 3) + 1);
+    assert.ok(multiByteOverLimit.length < MAX_TEXT_FILE_BYTES);
+    assert.throws(
+      () => validateFileEntry({ type: 'text', content: multiByteOverLimit }),
+      /Text file exceeds the 2MB limit/
     );
 
     // Invalid entries
@@ -396,9 +698,69 @@ describe('Room & file validation helpers (src/collaboration.js)', () => {
       /2MB limit/
     );
   });
+
+  it('initCollaboration manages Y.Text-backed multi-file edits, rename, delete, and ZIP export end-to-end', async () => {
+    const collab = initCollaboration({
+      roomId: 'room-test01',
+      isNewRoom: true,
+      wsBaseUrl: false,
+      enableWebrtc: false,
+      enablePersistence: false,
+    });
+
+    try {
+      // 1. setFile normalizes path and stores Y.Text-backed metadata with empty raw content
+      const normalized = collab.setFile('/sections\\ch1.tex', { type: 'text', content: 'v1' });
+      assert.equal(normalized, 'sections/ch1.tex');
+
+      const rawEntry = collab.filesMap.get('sections/ch1.tex');
+      assert.ok(rawEntry);
+      assert.equal(rawEntry.content, '');
+      assert.equal(rawEntry.ytextBacked, true);
+
+      const resolved = collab.getFile('/sections\\ch1.tex');
+      assert.equal(resolved?.content, 'v1');
+
+      // 2. Editing backing Y.Text updates getSnapshot() and flows end-to-end into exportProjectZip()
+      const ytext = collab.getFileText('sections/ch1.tex');
+      assert.ok(ytext instanceof Y.Text);
+      ytext.insert(ytext.length, ' + collaborative edit');
+
+      const snapshot = collab.getSnapshot();
+      assert.equal(snapshot['sections/ch1.tex']?.content, 'v1 + collaborative edit');
+
+      const zipResult = await exportProjectZip({
+        filesMap: snapshot,
+        mainTex: collab.mainText.toString(),
+        autoDownload: false,
+      });
+      const zip = await JSZip.loadAsync(await zipResult.blob.arrayBuffer());
+      assert.equal(await zip.file('sections/ch1.tex').async('string'), 'v1 + collaborative edit');
+      assert.equal(await zip.file('main.tex').async('string'), collab.mainText.toString());
+
+      // 3. renameFile normalizes paths, preserves edited Y.Text content, and cleans up old key
+      const renamed = collab.renameFile('/sections\\ch1.tex', '/chapters/ch2.tex');
+      assert.equal(renamed, 'chapters/ch2.tex');
+      assert.equal(collab.filesMap.has('sections/ch1.tex'), false);
+      assert.equal(collab.getFile('sections/ch1.tex'), undefined);
+      assert.equal(collab.getFileText('sections/ch1.tex'), null);
+      assert.equal(collab.ydoc.getText('file:sections/ch1.tex').toString(), '');
+      assert.equal(collab.getFile('chapters/ch2.tex')?.content, 'v1 + collaborative edit');
+      assert.equal(collab.getFileText('chapters/ch2.tex')?.toString(), 'v1 + collaborative edit');
+
+      // 4. deleteFile removes the file, and invalid paths safely return undefined without throwing
+      collab.deleteFile('/chapters/ch2.tex');
+      assert.equal(collab.filesMap.has('chapters/ch2.tex'), false);
+      assert.equal(collab.getFile('chapters/ch2.tex'), undefined);
+      assert.equal(collab.getFile('../invalid'), undefined);
+      assert.doesNotThrow(() => collab.deleteFile('../invalid'));
+    } finally {
+      collab.destroy();
+    }
+  });
 });
 
-describe('CloudflareWsProvider chunking (>512 KiB) & reassembly', () => {
+describe('CloudflareWsProvider chunking (>512 KiB), reassembly & hardening', () => {
   /**
    * Minimal mock WebSocket that captures sent binary frames and allows
    * programmatic delivery of incoming frames without any real network sockets.
@@ -430,6 +792,17 @@ describe('CloudflareWsProvider chunking (>512 KiB) & reassembly', () => {
       const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       for (const fn of this._listeners.get('message') || []) fn({ data: buf });
     }
+  }
+
+  function buildChunkFrame(msgId, idx, total, payloadBytes) {
+    const frame = new Uint8Array(9 + payloadBytes.byteLength);
+    const view = new DataView(frame.buffer);
+    frame[0] = WS_MSG_CHUNK;
+    view.setUint32(1, msgId, false);
+    view.setUint16(5, idx, false);
+    view.setUint16(7, total, false);
+    frame.set(payloadBytes, 9);
+    return frame;
   }
 
   it('sends payloads <= 512 KiB as a single unchunked frame', () => {
@@ -569,17 +942,668 @@ describe('CloudflareWsProvider chunking (>512 KiB) & reassembly', () => {
       // Truncated header (< 9 bytes)
       assert.doesNotThrow(() => sock.emitMessage(new Uint8Array([WS_MSG_CHUNK, 0, 1, 2])));
       // Invalid idx >= total
-      const badFrame = new Uint8Array(12);
-      const view = new DataView(badFrame.buffer);
-      badFrame[0] = WS_MSG_CHUNK;
-      view.setUint32(1, 42, false);
-      view.setUint16(5, 3, false); // idx = 3
-      view.setUint16(7, 2, false); // total = 2
+      const badFrame = buildChunkFrame(42, 3, 2, new Uint8Array([1, 2, 3]));
       assert.doesNotThrow(() => sock.emitMessage(badFrame));
       assert.equal(provider._incomingChunks.size, 0);
     } finally {
       provider.destroy();
       doc.destroy();
     }
+  });
+
+  it('rejects oversized chunk headers/payloads and evicts oldest entry beyond WS_MAX_INCOMING_CHUNKS', () => {
+    const doc = new Y.Doc();
+    let sock = null;
+    const provider = new CloudflareWsProvider('wss://example.test/ws/room-chunk03', doc, {
+      WebSocket: class extends MockWebSocket {
+        constructor(url) {
+          super(url);
+          sock = this;
+        }
+      },
+    });
+
+    try {
+      sock.emitOpen();
+      sock.sent.length = 0;
+
+      // 1. Outgoing payload exceeding WS_MAX_REASSEMBLED_BYTES is rejected
+      const tooLargeOutgoing = new Uint8Array(WS_MAX_REASSEMBLED_BYTES + 1);
+      assert.equal(provider._sendRaw(tooLargeOutgoing), false);
+      assert.equal(sock.sent.length, 0);
+
+      // 2. Incoming chunk header declaring total > WS_MAX_CHUNKS is rejected
+      const oversizedTotalFrame = buildChunkFrame(100, 0, WS_MAX_CHUNKS + 1, new Uint8Array([1, 2, 3]));
+      sock.emitMessage(oversizedTotalFrame);
+      assert.equal(provider._incomingChunks.size, 0);
+
+      // 3. Incoming chunks whose cumulative size exceeds WS_MAX_REASSEMBLED_BYTES are dropped
+      const halfPlusOne = Math.floor(WS_MAX_REASSEMBLED_BYTES / 2) + 1;
+      sock.emitMessage(buildChunkFrame(200, 0, 2, new Uint8Array(halfPlusOne)));
+      assert.equal(provider._incomingChunks.has(200), true);
+      sock.emitMessage(buildChunkFrame(200, 1, 2, new Uint8Array(halfPlusOne)));
+      assert.equal(provider._incomingChunks.has(200), false);
+
+      // 4. Exceeding WS_MAX_INCOMING_CHUNKS concurrent messages evicts the oldest entry
+      const baseTime = Date.now() - 10_000;
+      for (let i = 1; i <= WS_MAX_INCOMING_CHUNKS; i++) {
+        sock.emitMessage(buildChunkFrame(i, 0, 2, new Uint8Array([i])));
+        // Assign strictly increasing timestamps so msgId=1 is unambiguously the oldest
+        provider._incomingChunks.get(i).createdAt = baseTime + i * 100;
+      }
+      assert.equal(provider._incomingChunks.size, WS_MAX_INCOMING_CHUNKS);
+      assert.equal(provider._incomingChunks.has(1), true);
+
+      // Adding one more concurrent incomplete message must evict msgId=1
+      const extraMsgId = WS_MAX_INCOMING_CHUNKS + 1;
+      sock.emitMessage(buildChunkFrame(extraMsgId, 0, 2, new Uint8Array([99])));
+      assert.equal(provider._incomingChunks.size, WS_MAX_INCOMING_CHUNKS);
+      assert.equal(provider._incomingChunks.has(1), false);
+      assert.equal(provider._incomingChunks.has(2), true);
+      assert.equal(provider._incomingChunks.has(extraMsgId), true);
+    } finally {
+      provider.destroy();
+      doc.destroy();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 5. Compiler Bridge (src/compiler-bridge.js)
+// ---------------------------------------------------------------------------
+
+describe('createCompilerBridge (src/compiler-bridge.js)', () => {
+  function withMockBrowserGlobals(workerHandlerFactory, fn) {
+    const origWorker = globalThis.Worker;
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+
+    /** @type {MockCompilerWorker[]} */
+    const workers = [];
+    let blobSeq = 0;
+    const createdUrls = [];
+    const revokedUrls = [];
+
+    class MockCompilerWorker {
+      constructor(url, opts) {
+        this.url = url;
+        this.opts = opts;
+        this.terminated = false;
+        this.messages = [];
+        this._listeners = new Map();
+        this._timers = new Set();
+        this.index = workers.length;
+        workers.push(this);
+        this._handler = workerHandlerFactory(this);
+      }
+      addEventListener(type, listener) {
+        if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+        this._listeners.get(type).add(listener);
+      }
+      postMessage(msg) {
+        if (this.terminated) return;
+        this.messages.push(msg);
+        this._handler(msg, this);
+      }
+      emitMessage(data) {
+        if (this.terminated) return;
+        for (const listener of this._listeners.get('message') || []) {
+          listener({ data });
+        }
+      }
+      schedule(ms, cb) {
+        const t = setTimeout(() => {
+          this._timers.delete(t);
+          if (!this.terminated) cb();
+        }, ms);
+        this._timers.add(t);
+        return t;
+      }
+      terminate() {
+        this.terminated = true;
+        for (const t of this._timers) clearTimeout(t);
+        this._timers.clear();
+      }
+    }
+
+    globalThis.Worker = MockCompilerWorker;
+    URL.createObjectURL = () => {
+      const url = `blob:mock-pdf-${++blobSeq}`;
+      createdUrls.push(url);
+      return url;
+    };
+    URL.revokeObjectURL = (url) => {
+      revokedUrls.push(url);
+    };
+
+    const cleanup = () => {
+      for (const w of workers) w.terminate();
+      if (origWorker === undefined) {
+        delete globalThis.Worker;
+      } else {
+        globalThis.Worker = origWorker;
+      }
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+    };
+
+    return Promise.resolve()
+      .then(() => fn({ workers, createdUrls, revokedUrls }))
+      .finally(cleanup);
+  }
+
+  it('waits for slow INIT without tripping compile timeout, then times out once COMPILE exceeds timeoutMs', async () => {
+    const telemetryEvents = [];
+
+    await withMockBrowserGlobals(
+      () => (msg, w) => {
+        if (msg.type === 'INIT') {
+          // Intentionally slower than compile timeoutMs (50ms)
+          w.schedule(110, () => {
+            w.emitMessage({ type: 'STATUS', stage: 'ready', cached: false, message: 'Ready' });
+          });
+        }
+        // Intentionally never reply to COMPILE so compile timeout triggers
+      },
+      async ({ workers }) => {
+        const bridge = createCompilerBridge({
+          onTelemetry: (ev) => telemetryEvents.push(ev),
+        });
+
+        try {
+          const result = await bridge.compile(
+            { 'main.tex': { type: 'text', content: '\\documentclass{article}' } },
+            { timeoutMs: 50 }
+          );
+
+          assert.equal(workers.length, 1);
+          // Prove INIT completed and COMPILE was actually dispatched before timing out
+          assert.equal(workers[0].messages.some((m) => m.type === 'INIT'), true);
+          assert.equal(workers[0].messages.some((m) => m.type === 'COMPILE'), true);
+          assert.equal(workers[0].terminated, true);
+
+          assert.equal(result.ok, false);
+          assert.equal(result.timedOut, true);
+          assert.equal(result.cancelled, false);
+          assert.equal(result.errorType, 'SYSTEM_WASM');
+          assert.equal(bridge.isCompiling(), false);
+          assert.equal(telemetryEvents.length, 1);
+          assert.equal(telemetryEvents[0].status, 'error');
+          assert.equal(telemetryEvents[0].errorType, 'SYSTEM_WASM');
+        } finally {
+          bridge.destroy();
+        }
+      }
+    );
+  });
+
+  it('cancel() aborts cleanly during init-wait and active compile, then recreates worker on next compile', async () => {
+    const telemetryEvents = [];
+
+    await withMockBrowserGlobals(
+      (w) => (msg) => {
+        if (w.index === 0) {
+          // Worker 0 stalls during INIT
+          return;
+        }
+        if (w.index === 1) {
+          if (msg.type === 'INIT') {
+            queueMicrotask(() => {
+              w.emitMessage({ type: 'STATUS', stage: 'ready', cached: false, message: 'Ready' });
+            });
+          }
+          // Worker 1 stalls during active COMPILE
+          return;
+        }
+        // Worker 2 succeeds normally
+        if (msg.type === 'INIT') {
+          queueMicrotask(() => {
+            w.emitMessage({ type: 'STATUS', stage: 'ready', cached: true, message: 'Ready' });
+          });
+        } else if (msg.type === 'COMPILE') {
+          queueMicrotask(() => {
+            w.emitMessage({
+              type: 'RESULT',
+              requestId: msg.requestId,
+              ok: true,
+              pdfBytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]),
+              pageCount: 1,
+              log: 'Output written on main.pdf (1 page).',
+              diagnostics: [],
+              durationMs: 25,
+              missingPackages: [],
+              errorType: null,
+            });
+          });
+        }
+      },
+      async ({ workers }) => {
+        const bridge = createCompilerBridge({
+          onTelemetry: (ev) => telemetryEvents.push(ev),
+        });
+
+        try {
+          // 1. Cancel during init-wait (worker 0)
+          const pInitCancel = bridge.compile(
+            { 'main.tex': { type: 'text', content: '% init-cancel' } },
+            { timeoutMs: 5000 }
+          );
+          await new Promise((r) => setTimeout(r, 10));
+          assert.equal(bridge.isCompiling(), true);
+          assert.equal(workers.length, 1);
+          assert.equal(workers[0].messages.some((m) => m.type === 'INIT'), true);
+          assert.equal(workers[0].messages.some((m) => m.type === 'COMPILE'), false);
+
+          assert.equal(bridge.cancel(), true);
+          const initCancelRes = await pInitCancel;
+          assert.equal(initCancelRes.ok, false);
+          assert.equal(initCancelRes.cancelled, true);
+          assert.equal(initCancelRes.timedOut, false);
+          assert.equal(bridge.isCompiling(), false);
+          assert.equal(workers[0].terminated, true);
+          assert.equal(bridge.cancel(), false); // nothing active now
+
+          // 2. Cancel during active compile (worker 1)
+          const pCompileCancel = bridge.compile(
+            { 'main.tex': { type: 'text', content: '% compile-cancel' } },
+            { timeoutMs: 5000 }
+          );
+          await new Promise((r) => setTimeout(r, 15));
+          assert.equal(bridge.isCompiling(), true);
+          assert.equal(workers.length, 2);
+          assert.equal(workers[1].messages.some((m) => m.type === 'COMPILE'), true);
+
+          assert.equal(bridge.cancel(), true);
+          const compileCancelRes = await pCompileCancel;
+          assert.equal(compileCancelRes.ok, false);
+          assert.equal(compileCancelRes.cancelled, true);
+          assert.equal(compileCancelRes.timedOut, false);
+          assert.equal(bridge.isCompiling(), false);
+          assert.equal(workers[1].terminated, true);
+
+          // Neither cancellation emits error telemetry
+          assert.equal(telemetryEvents.length, 0);
+
+          // 3. Subsequent compile spawns a fresh worker (worker 2) and succeeds
+          const okRes = await bridge.compile(
+            { 'main.tex': { type: 'text', content: '% ok' } },
+            { timeoutMs: 5000 }
+          );
+          assert.equal(workers.length, 3);
+          assert.equal(okRes.ok, true);
+          assert.equal(okRes.cancelled, false);
+          assert.equal(okRes.pageCount, 1);
+          assert.equal(bridge.isCompiling(), false);
+        } finally {
+          bridge.destroy();
+        }
+      }
+    );
+  });
+
+  it('clearLastPdf() revokes Blob URLs and clears cached PDF bytes and URL', async () => {
+    const pdf1 = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]);
+    const pdf2 = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x32]);
+    let compileCount = 0;
+
+    await withMockBrowserGlobals(
+      () => (msg, w) => {
+        if (msg.type === 'INIT') {
+          queueMicrotask(() => {
+            w.emitMessage({ type: 'STATUS', stage: 'ready', cached: true, message: 'Ready' });
+          });
+        } else if (msg.type === 'COMPILE') {
+          const bytes = ++compileCount === 1 ? pdf1 : pdf2;
+          queueMicrotask(() => {
+            w.emitMessage({
+              type: 'RESULT',
+              requestId: msg.requestId,
+              ok: true,
+              pdfBytes: bytes,
+              pageCount: compileCount,
+              log: 'ok',
+              diagnostics: [],
+              durationMs: 12,
+              missingPackages: [],
+              errorType: null,
+            });
+          });
+        }
+      },
+      async ({ createdUrls, revokedUrls }) => {
+        const bridge = createCompilerBridge();
+        try {
+          const res1 = await bridge.compile({ 'main.tex': { type: 'text', content: 'v1' } });
+          assert.equal(res1.ok, true);
+          assert.equal(bridge.getLastPdfUrl(), 'blob:mock-pdf-1');
+          assert.deepEqual(Array.from(bridge.getLastPdfBytes()), Array.from(pdf1));
+          assert.deepEqual(revokedUrls, []);
+
+          // Second compile revokes the first Blob URL before allocating the second
+          const res2 = await bridge.compile({ 'main.tex': { type: 'text', content: 'v2' } });
+          assert.equal(res2.ok, true);
+          assert.equal(bridge.getLastPdfUrl(), 'blob:mock-pdf-2');
+          assert.deepEqual(Array.from(bridge.getLastPdfBytes()), Array.from(pdf2));
+          assert.deepEqual(createdUrls, ['blob:mock-pdf-1', 'blob:mock-pdf-2']);
+          assert.deepEqual(revokedUrls, ['blob:mock-pdf-1']);
+
+          // clearLastPdf() revokes current Blob URL and clears both URL and bytes
+          bridge.clearLastPdf();
+          assert.equal(bridge.getLastPdfUrl(), null);
+          assert.equal(bridge.getLastPdfBytes(), null);
+          assert.deepEqual(revokedUrls, ['blob:mock-pdf-1', 'blob:mock-pdf-2']);
+        } finally {
+          bridge.destroy();
+        }
+      }
+    );
+  });
+
+  it('onTelemetry receives structured CompilerTelemetryEvent on success and error', async () => {
+    const telemetryEvents = [];
+
+    await withMockBrowserGlobals(
+      () => (msg, w) => {
+        if (msg.type === 'INIT') {
+          queueMicrotask(() => {
+            w.emitMessage({ type: 'STATUS', stage: 'ready', cached: true, message: 'Ready' });
+          });
+        } else if (msg.type === 'COMPILE') {
+          const content = msg.files?.['main.tex']?.content || '';
+          const shouldFail = content.includes('ERROR');
+          queueMicrotask(() => {
+            w.emitMessage({
+              type: 'RESULT',
+              requestId: msg.requestId,
+              ok: !shouldFail,
+              pdfBytes: shouldFail ? null : new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]),
+              pageCount: shouldFail ? null : 2,
+              log: shouldFail ? '! Undefined control sequence.' : 'ok',
+              diagnostics: shouldFail
+                ? [{ severity: 'error', file: 'main.tex', line: 1, message: 'Undefined control sequence.' }]
+                : [],
+              durationMs: shouldFail ? 19 : 44,
+              missingPackages: shouldFail ? ['missingpkg.sty'] : [],
+              errorType: shouldFail ? 'USER_SYNTAX' : null,
+            });
+          });
+        }
+      },
+      async () => {
+        const bridge = createCompilerBridge({
+          onTelemetry: (ev) => telemetryEvents.push(ev),
+        });
+
+        try {
+          const okRes = await bridge.compile({ 'main.tex': { type: 'text', content: 'OK' } });
+          assert.equal(okRes.ok, true);
+
+          const errRes = await bridge.compile({ 'main.tex': { type: 'text', content: 'ERROR' } });
+          assert.equal(errRes.ok, false);
+
+          assert.deepEqual(telemetryEvents, [
+            {
+              status: 'success',
+              durationMs: 44,
+              missingPackages: [],
+              errorType: null,
+            },
+            {
+              status: 'error',
+              durationMs: 19,
+              missingPackages: ['missingpkg.sty'],
+              errorType: 'USER_SYNTAX',
+            },
+          ]);
+        } finally {
+          bridge.destroy();
+        }
+      }
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 6. Cloudflare Worker Entrypoint & CollabRoom Durable Object (worker/index.js)
+// ---------------------------------------------------------------------------
+
+describe('Cloudflare Worker entrypoint & CollabRoom DO (worker/index.js)', () => {
+  function createMockServerSocket() {
+    let attachment = null;
+    return {
+      sent: [],
+      closed: false,
+      closeCode: null,
+      closeReason: null,
+      send(data) {
+        this.sent.push(new Uint8Array(data));
+      },
+      close(code, reason) {
+        this.closed = true;
+        this.closeCode = code;
+        this.closeReason = reason;
+      },
+      serializeAttachment(val) {
+        attachment = structuredClone(val);
+      },
+      deserializeAttachment() {
+        return attachment ? structuredClone(attachment) : null;
+      },
+    };
+  }
+
+  function createMockRoomContext(initialSockets = []) {
+    const sockets = [...initialSockets];
+    return {
+      sockets,
+      getWebSockets() {
+        return sockets;
+      },
+      acceptWebSocket(ws) {
+        sockets.push(ws);
+      },
+    };
+  }
+
+  it('GET /api/collab-health returns 200 JSON and rejects non-GET/HEAD methods', async () => {
+    const env = {
+      COLLAB_ROOM: { idFromName: () => 'id', get: () => ({ fetch: async () => new Response('ok') }) },
+      ASSETS: { fetch: async () => new Response('asset') },
+    };
+
+    const res = await workerEntrypoint.fetch(new Request('https://app.example/api/collab-health'), env);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(await res.json(), {
+      ok: true,
+      transport: 'cloudflare-durable-object-ws',
+    });
+
+    const postRes = await workerEntrypoint.fetch(
+      new Request('https://app.example/api/collab-health', { method: 'POST' }),
+      env
+    );
+    assert.equal(postRes.status, 405);
+  });
+
+  it('ROOM_ID_PATTERN rejects leading "-" and "_" room IDs with 400', async () => {
+    assert.equal(ROOM_ID_PATTERN.test('-bad'), false);
+    assert.equal(ROOM_ID_PATTERN.test('_bad'), false);
+    assert.equal(ROOM_ID_PATTERN.test('room-ok1'), true);
+
+    const env = {
+      COLLAB_ROOM: { idFromName: () => 'id', get: () => ({ fetch: async () => new Response('ok') }) },
+      ASSETS: { fetch: async () => new Response('asset') },
+    };
+
+    for (const badId of ['-bad', '_bad', 'ab']) {
+      const res = await workerEntrypoint.fetch(
+        new Request(`https://app.example/ws/${badId}`, { headers: { Upgrade: 'websocket' } }),
+        env
+      );
+      assert.equal(res.status, 400, `Expected 400 for room ID "${badId}"`);
+    }
+  });
+
+  it('ALLOWED_ORIGINS rejects missing/mismatched Origin (403) and allows matching Origin', async () => {
+    let forwardedRoomId = null;
+    const env = {
+      ALLOWED_ORIGINS: 'https://latex.example.com/, https://staging.example.com',
+      COLLAB_ROOM: {
+        idFromName: (name) => {
+          forwardedRoomId = name;
+          return name;
+        },
+        get: () => ({
+          fetch: async () => new Response('upgraded', { status: 200 }),
+        }),
+      },
+      ASSETS: { fetch: async () => new Response('asset') },
+    };
+
+    // Missing Origin -> 403
+    const missingOrigin = await workerEntrypoint.fetch(
+      new Request('https://app.example/ws/room-origin1', {
+        headers: { Upgrade: 'websocket' },
+      }),
+      env
+    );
+    assert.equal(missingOrigin.status, 403);
+
+    // Mismatched Origin -> 403
+    const wrongOrigin = await workerEntrypoint.fetch(
+      new Request('https://app.example/ws/room-origin1', {
+        headers: { Upgrade: 'websocket', Origin: 'https://evil.example.net' },
+      }),
+      env
+    );
+    assert.equal(wrongOrigin.status, 403);
+
+    // Matching Origin (case-insensitive) -> forwarded to DO stub
+    const okOrigin = await workerEntrypoint.fetch(
+      new Request('https://app.example/ws/room-origin1', {
+        headers: { Upgrade: 'websocket', Origin: 'HTTPS://LATEX.EXAMPLE.COM' },
+      }),
+      env
+    );
+    assert.equal(okOrigin.status, 200);
+    assert.equal(forwardedRoomId, 'room-origin1');
+  });
+
+  it('CollabRoom enforces MAX_PEERS_PER_ROOM (429) and sends MSG_ROOM_STATUS on upgrade', async () => {
+    const OrigWebSocketPair = globalThis.WebSocketPair;
+    const OrigResponse = globalThis.Response;
+
+    try {
+      globalThis.WebSocketPair = class MockWebSocketPair {
+        constructor() {
+          this[0] = { role: 'client' };
+          this[1] = createMockServerSocket();
+        }
+      };
+      // Node's standard Response rejects status 101; Cloudflare Workers extends it with { status: 101, webSocket }.
+      globalThis.Response = class CfResponse extends OrigResponse {
+        constructor(body, init) {
+          if (init?.status === 101) {
+            return { status: 101, webSocket: init.webSocket, headers: new Headers(init.headers) };
+          }
+          super(body, init);
+        }
+      };
+
+      // Under limit: upgrade succeeds with 101 and sends [MSG_ROOM_STATUS, otherPeerCount]
+      const existingPeer = createMockServerSocket();
+      const ctxOk = createMockRoomContext([existingPeer]);
+      const roomOk = new CollabRoom(ctxOk, {});
+      const upgradeRes = await roomOk.fetch(
+        new Request('https://app.example/ws/room-limit1', { headers: { Upgrade: 'websocket' } })
+      );
+      assert.equal(upgradeRes.status, 101);
+      assert.equal(ctxOk.sockets.length, 2);
+      const acceptedSocket = ctxOk.sockets[1];
+      assert.deepEqual(Array.from(acceptedSocket.sent[0]), [WS_MSG_ROOM_STATUS, 1]);
+
+      // At MAX_PEERS_PER_ROOM: rejects with 429 + Retry-After
+      const fullPeers = Array.from({ length: MAX_PEERS_PER_ROOM }, () => createMockServerSocket());
+      const ctxFull = createMockRoomContext(fullPeers);
+      const roomFull = new CollabRoom(ctxFull, {});
+      const limitRes = await roomFull.fetch(
+        new Request('https://app.example/ws/room-limit1', { headers: { Upgrade: 'websocket' } })
+      );
+      assert.equal(limitRes.status, 429);
+      assert.equal(limitRes.headers.get('Retry-After'), '10');
+    } finally {
+      if (OrigWebSocketPair === undefined) {
+        delete globalThis.WebSocketPair;
+      } else {
+        globalThis.WebSocketPair = OrigWebSocketPair;
+      }
+      globalThis.Response = OrigResponse;
+    }
+  });
+
+  it('CollabRoom handles MSG_PING/MSG_PONG, MSG_REGISTER_CLIENT/MSG_PEER_LEFT, payload ceiling (1009), and rate limit (1008)', () => {
+    const wsA = createMockServerSocket();
+    const wsB = createMockServerSocket();
+    const ctx = createMockRoomContext([wsA, wsB]);
+    const room = new CollabRoom(ctx, {});
+
+    // 1. MSG_PING -> MSG_PONG to sender only (not relayed to peers)
+    room.webSocketMessage(wsA, new Uint8Array([WS_MSG_PING]));
+    assert.equal(wsA.sent.length, 1);
+    assert.deepEqual(Array.from(wsA.sent[0]), [WS_MSG_PONG]);
+    assert.equal(wsB.sent.length, 0);
+
+    // 2. MSG_REGISTER_CLIENT -> stored on attachment; webSocketClose broadcasts MSG_PEER_LEFT once
+    const clientId = 0x12345678;
+    const regFrame = new Uint8Array(5);
+    regFrame[0] = WS_MSG_REGISTER_CLIENT;
+    new DataView(regFrame.buffer).setUint32(1, clientId, false);
+    room.webSocketMessage(wsA, regFrame);
+    assert.deepEqual(wsA.deserializeAttachment(), { clientIds: [clientId] });
+
+    // Relay MSG_SYNC to other peer
+    const syncFrame = new Uint8Array([WS_MSG_SYNC, 1, 2, 3]);
+    room.webSocketMessage(wsA, syncFrame);
+    assert.equal(wsB.sent.length, 1);
+    assert.deepEqual(Array.from(wsB.sent[0]), [WS_MSG_SYNC, 1, 2, 3]);
+
+    wsB.sent.length = 0;
+    room.webSocketClose(wsA, 1000, 'bye', true);
+    assert.equal(wsB.sent.length, 1);
+    assert.equal(wsB.sent[0][0], WS_MSG_PEER_LEFT);
+    assert.equal(new DataView(wsB.sent[0].buffer).getUint32(1, false), clientId);
+
+    // Subsequent webSocketError must not double-broadcast MSG_PEER_LEFT
+    room.webSocketError(wsA, new Error('late error'));
+    assert.equal(wsB.sent.length, 1);
+
+    // 3. MAX_WS_PAYLOAD_BYTES exceeded -> closes socket with 1009 and does not relay
+    const wsBig = createMockServerSocket();
+    const ctxBig = createMockRoomContext([wsBig, wsB]);
+    const roomBig = new CollabRoom(ctxBig, {});
+    wsB.sent.length = 0;
+
+    const oversized = new Uint8Array(MAX_WS_PAYLOAD_BYTES + 1);
+    oversized[0] = WS_MSG_SYNC;
+    roomBig.webSocketMessage(wsBig, oversized);
+    assert.equal(wsBig.closed, true);
+    assert.equal(wsBig.closeCode, 1009);
+    assert.equal(wsB.sent.length, 0);
+
+    // 4. MAX_WS_MESSAGES_PER_SECOND exceeded -> closes socket with 1008
+    const wsFlood = createMockServerSocket();
+    const ctxFlood = createMockRoomContext([wsFlood]);
+    const roomFlood = new CollabRoom(ctxFlood, {});
+    const ping = new Uint8Array([WS_MSG_PING]);
+
+    for (let i = 0; i < MAX_WS_MESSAGES_PER_SECOND; i++) {
+      roomFlood.webSocketMessage(wsFlood, ping);
+    }
+    assert.equal(wsFlood.closed, false);
+
+    roomFlood.webSocketMessage(wsFlood, ping);
+    assert.equal(wsFlood.closed, true);
+    assert.equal(wsFlood.closeCode, 1008);
   });
 });
