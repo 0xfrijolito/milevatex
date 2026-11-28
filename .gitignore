@@ -21,6 +21,11 @@ Thumbs.db
 .env
 .env.local
 .env.*.local
+.env.example
+
+# Extra markdown docs (keep only README.md in the repository)
+*.md
+!README.md
 
 # Large local WASM / TeX Live binaries (served from Cloudflare R2 in production)
 public/wasm/*.wasm
