@@ -25,10 +25,28 @@ const MSG_CHUNK = 7;
 const MSG_PING = 9;
 const MSG_PONG = 10;
 
-const ROOM_ID_PATTERN = /^[a-zA-Z0-9_-]{3,64}$/;
+export const ROOM_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{2,63}$/;
 const MAX_REGISTERED_CLIENTS_PER_SOCKET = 16;
 export const MAX_PEERS_PER_ROOM = 32;
 export const MAX_WS_PAYLOAD_BYTES = 600 * 1024; // 600 KiB (client chunks frames at 512 KiB)
+export const MAX_WS_MESSAGES_PER_SECOND = 120;
+const WS_RATE_WINDOW_MS = 1000;
+
+/**
+ * Parses a comma-separated `ALLOWED_ORIGINS` env var into normalized lowercase origins.
+ * Returns an empty array when unset or blank (allowing all origins).
+ * @param {string | null | undefined} raw
+ * @returns {string[]}
+ */
+function parseAllowedOrigins(raw) {
+  if (typeof raw !== 'string') {
+    return [];
+  }
+  return raw
+    .split(',')
+    .map((entry) => entry.trim().replace(/\/+$/, '').toLowerCase())
+    .filter(Boolean);
+}
 
 /**
  * Normalizes an incoming WebSocket message payload to a Uint8Array, or null if non-binary.
@@ -72,6 +90,8 @@ export class CollabRoom extends DurableObject {
    */
   constructor(ctx, env) {
     super(ctx, env);
+    /** @type {WeakMap<WebSocket, { count: number, windowStart: number }>} */
+    this._messageRates = new WeakMap();
   }
 
   /**
@@ -181,11 +201,39 @@ export class CollabRoom extends DurableObject {
   }
 
   /**
+   * Checks and updates the per-socket message rate window.
+   * Returns `false` when the socket exceeds `MAX_WS_MESSAGES_PER_SECOND` frames per second.
+   * @param {WebSocket} ws
+   * @param {number} [now]
+   * @returns {boolean}
+   */
+  checkRateLimit(ws, now = Date.now()) {
+    let bucket = this._messageRates.get(ws);
+    if (!bucket || now - bucket.windowStart >= WS_RATE_WINDOW_MS) {
+      bucket = { count: 1, windowStart: now };
+      this._messageRates.set(ws, bucket);
+      return true;
+    }
+    bucket.count += 1;
+    return bucket.count <= MAX_WS_MESSAGES_PER_SECOND;
+  }
+
+  /**
    * Hibernation API message handler.
    * @param {WebSocket} ws
    * @param {string | ArrayBuffer | ArrayBufferView} message
    */
   webSocketMessage(ws, message) {
+    if (!this.checkRateLimit(ws)) {
+      this.broadcastPeerLeft(ws);
+      try {
+        ws.close(1008, 'Rate limit exceeded');
+      } catch {
+        // Socket may already be closed
+      }
+      return;
+    }
+
     const data = toBinaryPayload(message);
     if (!data || data.byteLength === 0) return;
 
@@ -242,6 +290,7 @@ export class CollabRoom extends DurableObject {
    * @param {boolean} _wasClean
    */
   webSocketClose(ws, code, reason, _wasClean) {
+    this._messageRates.delete(ws);
     this.broadcastPeerLeft(ws);
     const safeCode = code === 1000 || (code >= 3000 && code <= 4999) ? code : 1000;
     try {
@@ -257,6 +306,7 @@ export class CollabRoom extends DurableObject {
    * @param {unknown} _error
    */
   webSocketError(ws, _error) {
+    this._messageRates.delete(ws);
     this.broadcastPeerLeft(ws);
     try {
       ws.close(1011, 'WebSocket error');
@@ -274,7 +324,7 @@ export default {
    * - All other requests -> Static assets (env.ASSETS)
    *
    * @param {Request} request
-   * @param {{ COLLAB_ROOM: DurableObjectNamespace, ASSETS: Fetcher }} env
+   * @param {{ COLLAB_ROOM: DurableObjectNamespace, ASSETS: Fetcher, ALLOWED_ORIGINS?: string }} env
    * @returns {Promise<Response>}
    */
   async fetch(request, env) {
@@ -307,6 +357,13 @@ export default {
       }
       if (!ROOM_ID_PATTERN.test(roomId)) {
         return new Response('Invalid room ID', { status: 400 });
+      }
+      const allowedOrigins = parseAllowedOrigins(env?.ALLOWED_ORIGINS);
+      if (allowedOrigins.length > 0) {
+        const origin = (request.headers.get('Origin') || '').trim().replace(/\/+$/, '').toLowerCase();
+        if (!origin || !allowedOrigins.includes(origin)) {
+          return new Response('Forbidden', { status: 403 });
+        }
       }
       const upgradeHeader = request.headers.get('Upgrade') || '';
       if (upgradeHeader.toLowerCase() !== 'websocket') {

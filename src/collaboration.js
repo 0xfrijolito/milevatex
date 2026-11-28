@@ -12,6 +12,11 @@ import { createIndexedDbPersistence } from './persistence.js';
 export const MAX_BINARY_FILE_BYTES = 2 * 1024 * 1024;
 
 /**
+ * Maximum allowed UTF-8 byte size per text file stored in `ydoc.getMap('files')` (2MB).
+ */
+export const MAX_TEXT_FILE_BYTES = 2 * 1024 * 1024;
+
+/**
  * Default primary LaTeX source document key stored in `ydoc.getText('main.tex')`.
  */
 export const DEFAULT_MAIN_FILE = 'main.tex';
@@ -34,9 +39,11 @@ export const WS_MSG_PONG = 10;
  * safely under Cloudflare Workers' 1 MiB WebSocket frame limit.
  */
 export const WS_MAX_FRAME_BYTES = 512 * 1024;
+export const WS_MAX_REASSEMBLED_BYTES = 8 * 1024 * 1024;
 const WS_CHUNK_HEADER_BYTES = 9; // [type(1), msgId(4), idx(2), total(2)]
 const WS_CHUNK_PAYLOAD_BYTES = WS_MAX_FRAME_BYTES - WS_CHUNK_HEADER_BYTES;
-const WS_MAX_CHUNKS = 512;
+export const WS_MAX_CHUNKS = Math.ceil(WS_MAX_REASSEMBLED_BYTES / WS_CHUNK_PAYLOAD_BYTES) + 1;
+export const WS_MAX_INCOMING_CHUNKS = 8;
 const WS_CHUNK_TTL_MS = 30000;
 const WS_PING_INTERVAL_MS = 25000;
 const WS_RECONNECT_BASE_MS = 1000;
@@ -227,7 +234,7 @@ export class CloudflareWsProvider {
 
     /** @type {Map<string, Set<(...args: any[]) => void>>} */
     this._listeners = new Map();
-    /** @type {Map<number, { total: number, received: number, parts: Array<Uint8Array | undefined>, createdAt: number }>} */
+    /** @type {Map<number, { total: number, received: number, receivedBytes: number, parts: Array<Uint8Array | undefined>, createdAt: number }>} */
     this._incomingChunks = new Map();
 
     const seed = new Uint32Array(1);
@@ -323,6 +330,10 @@ export class CloudflareWsProvider {
         return true;
       }
 
+      if (payload.byteLength > WS_MAX_REASSEMBLED_BYTES) {
+        return false;
+      }
+
       const total = Math.ceil(payload.byteLength / WS_CHUNK_PAYLOAD_BYTES);
       if (total > WS_MAX_CHUNKS) {
         return false;
@@ -397,13 +408,30 @@ export class CloudflareWsProvider {
 
     if (total < 1 || total > WS_MAX_CHUNKS || idx >= total) return;
 
+    const part = data.slice(WS_CHUNK_HEADER_BYTES);
+    if (part.byteLength > WS_MAX_REASSEMBLED_BYTES) return;
+
     this._pruneStaleChunks();
 
     let entry = this._incomingChunks.get(msgId);
     if (!entry || entry.total !== total) {
+      if (!entry && this._incomingChunks.size >= WS_MAX_INCOMING_CHUNKS) {
+        let oldestKey;
+        let oldestTime = Infinity;
+        for (const [key, value] of this._incomingChunks.entries()) {
+          if (value.createdAt < oldestTime) {
+            oldestTime = value.createdAt;
+            oldestKey = key;
+          }
+        }
+        if (oldestKey !== undefined) {
+          this._incomingChunks.delete(oldestKey);
+        }
+      }
       entry = {
         total,
         received: 0,
+        receivedBytes: 0,
         parts: new Array(total),
         createdAt: Date.now(),
       };
@@ -411,8 +439,13 @@ export class CloudflareWsProvider {
     }
 
     if (entry.parts[idx] === undefined) {
-      entry.parts[idx] = data.slice(WS_CHUNK_HEADER_BYTES);
+      if (entry.receivedBytes + part.byteLength > WS_MAX_REASSEMBLED_BYTES) {
+        this._incomingChunks.delete(msgId);
+        return;
+      }
+      entry.parts[idx] = part;
       entry.received += 1;
+      entry.receivedBytes += part.byteLength;
     }
 
     if (entry.received === entry.total) {
@@ -420,6 +453,9 @@ export class CloudflareWsProvider {
       let totalLength = 0;
       for (let i = 0; i < entry.parts.length; i++) {
         totalLength += entry.parts[i].byteLength;
+      }
+      if (totalLength > WS_MAX_REASSEMBLED_BYTES) {
+        return;
       }
       const reassembled = new Uint8Array(totalLength);
       let offset = 0;
@@ -718,8 +754,8 @@ export const DEFAULT_STARTER_LATEX = `\\documentclass[11pt]{article}
 \\maketitle
 
 \\section{Introduction}
-Welcome to \\textbf{Web \\LaTeX} --- a real-time peer-to-peer \\LaTeX\\ editor powered by
-\\texttt{Yjs}, \\texttt{WebRTC}, and client-side WebAssembly \\texttt{pdflatex}.
+Welcome to \\textbf{Web \\LaTeX} --- a real-time collaborative \\LaTeX\\ editor powered by
+\\texttt{Yjs}, Cloudflare Durable Objects / local P2P sync, and client-side WebAssembly \\texttt{pdflatex}.
 
 Share the room link using the \\emph{INVITE} button above to edit this document
 simultaneously with collaborators in real time.
@@ -847,9 +883,9 @@ function syncYTextContent(ytext, nextContent) {
  * @property {import('y-protocols/awareness').Awareness} awareness
  * @property {{ name: string, initials: string, color: string, colorLight: string }} localUser
  * @property {(patch: { name?: string, color?: string }) => { name: string, initials: string, color: string, colorLight: string }} setLocalUser
- * @property {(name: string, entry: ProjectFileEntry) => void} setFile
+ * @property {(name: string, entry: ProjectFileEntry) => string} setFile
  * @property {(name: string) => void} deleteFile
- * @property {(oldName: string, newName: string) => void} renameFile
+ * @property {(oldName: string, newName: string) => string | undefined} renameFile
  * @property {(name: string) => ProjectFileEntry | undefined} getFile
  * @property {(name: string) => Y.Text | null} getFileText
  * @property {(name: string) => Y.UndoManager | null} getFileUndoManager
@@ -978,12 +1014,22 @@ export function normalizeFileName(name) {
 }
 
 /**
- * Validates a file entry against type and 2MB binary size constraints.
+ * Validates a file entry against type and 2MB text/binary size constraints.
  * @param {ProjectFileEntry} entry
  */
 export function validateFileEntry(entry) {
   if (!entry || (entry.type !== 'text' && entry.type !== 'binary')) {
     throw new Error('Invalid file entry: expected type "text" or "binary".');
+  }
+  if (entry.type === 'text') {
+    const textContent = String(entry.content ?? '');
+    const byteLength = textEncoder.encode(textContent).byteLength;
+    if (byteLength > MAX_TEXT_FILE_BYTES) {
+      throw new Error(
+        `Text file exceeds the 2MB limit (${(byteLength / (1024 * 1024)).toFixed(2)}MB).`
+      );
+    }
+    return;
   }
   if (entry.type === 'binary') {
     let byteLength = 0;
@@ -1460,7 +1506,7 @@ export function initCollaboration(options = {}) {
         });
       });
       disposeFileUndoManager(name);
-      return;
+      return name;
     }
 
     const normalizedContent = String(entry.content ?? '');
@@ -1470,17 +1516,25 @@ export function initCollaboration(options = {}) {
       syncYTextContent(ytext, normalizedContent);
       filesMap.set(name, {
         type: 'text',
-        content: normalizedContent,
+        content: '',
         ytextBacked: true,
         mimeType: entry.mimeType || 'text/plain',
         size,
         updatedAt: Date.now(),
       });
     });
+    return name;
   };
 
-  const deleteFile = (name) => {
-    if (!name || name === DEFAULT_MAIN_FILE) return;
+  const deleteFile = (rawName) => {
+    if (!rawName) return;
+    let name;
+    try {
+      name = normalizeFileName(rawName);
+    } catch {
+      return;
+    }
+    if (name === DEFAULT_MAIN_FILE) return;
     const existing = filesMap.get(name);
     ydoc.transact(() => {
       if (existing?.type === 'text') {
@@ -1494,10 +1548,17 @@ export function initCollaboration(options = {}) {
     disposeFileUndoManager(name);
   };
 
-  const renameFile = (oldName, rawNewName) => {
-    if (!oldName || oldName === DEFAULT_MAIN_FILE) return;
+  const renameFile = (rawOldName, rawNewName) => {
+    if (!rawOldName) return undefined;
+    let oldName;
+    try {
+      oldName = normalizeFileName(rawOldName);
+    } catch {
+      return undefined;
+    }
+    if (oldName === DEFAULT_MAIN_FILE) return undefined;
     const newName = normalizeFileName(rawNewName);
-    if (oldName === newName) return;
+    if (oldName === newName) return filesMap.has(oldName) ? newName : undefined;
     if (newName === DEFAULT_MAIN_FILE) {
       throw new Error(`Cannot rename a file to "${DEFAULT_MAIN_FILE}".`);
     }
@@ -1505,7 +1566,7 @@ export function initCollaboration(options = {}) {
       throw new Error(`A file named "${newName}" already exists.`);
     }
     const existing = filesMap.get(oldName);
-    if (!existing) return;
+    if (!existing) return undefined;
     ydoc.transact(() => {
       if (existing.type === 'text') {
         const oldYText = ydoc.getText(`${FILE_TEXT_PREFIX}${oldName}`);
@@ -1520,7 +1581,7 @@ export function initCollaboration(options = {}) {
         }
         filesMap.set(newName, {
           ...existing,
-          content,
+          content: '',
           ytextBacked: true,
           size: textEncoder.encode(content).byteLength,
           updatedAt: Date.now(),
@@ -1531,9 +1592,19 @@ export function initCollaboration(options = {}) {
       filesMap.delete(oldName);
     });
     disposeFileUndoManager(oldName);
+    return newName;
   };
 
-  const getFile = (name) => resolveFileEntry(name, filesMap.get(name));
+  const getFile = (rawName) => {
+    if (!rawName) return undefined;
+    let name;
+    try {
+      name = normalizeFileName(rawName);
+    } catch {
+      return undefined;
+    }
+    return resolveFileEntry(name, filesMap.get(name));
+  };
 
   const getSnapshot = () => {
     /** @type {Record<string, { type: ProjectFileType, content: string | Uint8Array }>} */

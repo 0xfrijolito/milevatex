@@ -374,3 +374,44 @@ export function createIndexedDbPersistence(roomId, ydoc, options = {}) {
     destroy,
   };
 }
+
+/**
+ * Deletes a single persisted room record from IndexedDB without opening a full persistence session.
+ * Returns `true` when deleted cleanly, or `false` when IndexedDB is unavailable or fails.
+ *
+ * @param {string} roomId
+ * @param {{ dbName?: string, storeName?: string, indexedDB?: IDBFactory | null }} [options]
+ * @returns {Promise<boolean>}
+ */
+export async function deletePersistedRoom(roomId, options = {}) {
+  const dbName = options.dbName || DEFAULT_DB_NAME;
+  const storeName = options.storeName || DEFAULT_STORE_NAME;
+  const idbFactory =
+    options.indexedDB !== undefined
+      ? options.indexedDB
+      : typeof globalThis !== 'undefined'
+      ? globalThis.indexedDB
+      : null;
+
+  if (!idbFactory || typeof idbFactory.open !== 'function' || !roomId || typeof roomId !== 'string') {
+    return false;
+  }
+
+  /** @type {IDBDatabase | null} */
+  let db = null;
+  try {
+    db = await openDatabase(idbFactory, dbName, storeName);
+    await deleteRoomRecord(db, storeName, roomId);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (db) {
+      try {
+        db.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+}
