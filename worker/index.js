@@ -27,6 +27,8 @@ const MSG_PONG = 10;
 
 const ROOM_ID_PATTERN = /^[a-zA-Z0-9_-]{3,64}$/;
 const MAX_REGISTERED_CLIENTS_PER_SOCKET = 16;
+export const MAX_PEERS_PER_ROOM = 32;
+export const MAX_WS_PAYLOAD_BYTES = 600 * 1024; // 600 KiB (client chunks frames at 512 KiB)
 
 /**
  * Normalizes an incoming WebSocket message payload to a Uint8Array, or null if non-binary.
@@ -81,6 +83,15 @@ export class CollabRoom extends DurableObject {
     const upgradeHeader = request.headers.get('Upgrade') || '';
     if (upgradeHeader.toLowerCase() !== 'websocket') {
       return new Response('Expected Upgrade: websocket', { status: 426 });
+    }
+
+    if (this.ctx.getWebSockets().length >= MAX_PEERS_PER_ROOM) {
+      return new Response('Room peer limit reached', {
+        status: 429,
+        headers: {
+          'Retry-After': '10',
+        },
+      });
     }
 
     const pair = new WebSocketPair();
@@ -177,6 +188,16 @@ export class CollabRoom extends DurableObject {
   webSocketMessage(ws, message) {
     const data = toBinaryPayload(message);
     if (!data || data.byteLength === 0) return;
+
+    if (data.byteLength > MAX_WS_PAYLOAD_BYTES) {
+      this.broadcastPeerLeft(ws);
+      try {
+        ws.close(1009, 'Message Too Big');
+      } catch {
+        // Socket may already be closed
+      }
+      return;
+    }
 
     const msgType = data[0];
     switch (msgType) {

@@ -4,6 +4,7 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
+import { createIndexedDbPersistence } from './persistence.js';
 
 /**
  * Maximum allowed byte size per binary asset stored in `ydoc.getMap('files')` (2MB).
@@ -746,6 +747,44 @@ $\\int_{0}^{\\infty} e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}$ render natively in
 
 const ROOM_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{2,63}$/;
 const SESSION_USER_KEY = 'web-latex:local-user:v1';
+const FILE_TEXT_PREFIX = 'file:';
+const textEncoder = new TextEncoder();
+
+/**
+ * Applies a minimal prefix/suffix diff to update a `Y.Text` to `nextContent`.
+ * @param {Y.Text} ytext
+ * @param {string} nextContent
+ */
+function syncYTextContent(ytext, nextContent) {
+  const current = ytext.toString();
+  if (current === nextContent) return;
+
+  let start = 0;
+  const minLen = Math.min(current.length, nextContent.length);
+  while (start < minLen && current.charCodeAt(start) === nextContent.charCodeAt(start)) {
+    start++;
+  }
+
+  let currentEnd = current.length;
+  let nextEnd = nextContent.length;
+  while (
+    currentEnd > start &&
+    nextEnd > start &&
+    current.charCodeAt(currentEnd - 1) === nextContent.charCodeAt(nextEnd - 1)
+  ) {
+    currentEnd--;
+    nextEnd--;
+  }
+
+  const deleteCount = currentEnd - start;
+  const insertText = nextContent.slice(start, nextEnd);
+  if (deleteCount > 0) {
+    ytext.delete(start, deleteCount);
+  }
+  if (insertText.length > 0) {
+    ytext.insert(start, insertText);
+  }
+}
 
 /**
  * @typedef {'text' | 'binary'} ProjectFileType
@@ -765,10 +804,13 @@ const SESSION_USER_KEY = 'web-latex:local-user:v1';
  * @property {boolean} isLocal
  * @property {'online' | 'syncing'} status
  *
+ * @typedef {'ws+p2p' | 'ws' | 'p2p-local' | 'offline'} TransportMode
+ *
  * @typedef {object} ConnectionStatus
  * @property {'connecting' | 'connected' | 'disconnected'} state
  * @property {number} peerCount
  * @property {string} provider
+ * @property {TransportMode} transportMode
  *
  * @typedef {object} ProviderAdapter
  * @property {import('y-protocols/awareness').Awareness} awareness
@@ -783,6 +825,8 @@ const SESSION_USER_KEY = 'web-latex:local-user:v1';
  * @property {string[]} [signaling] - Optional custom WebRTC signaling server URLs
  * @property {string | false} [wsBaseUrl] - Override WebSocket base URL (or `false` to disable Cloudflare WS)
  * @property {boolean} [enableWebrtc] - Enable BroadcastChannel/WebRTC provider alongside WS (default `true`)
+ * @property {boolean} [enablePersistence] - Enable IndexedDB room persistence (default `true`)
+ * @property {import('./persistence.js').IndexedDbPersistenceOptions} [persistence] - Optional IndexedDB persistence overrides
  * @property {typeof WebSocket} [WebSocket] - Optional WebSocket constructor override (useful for testing)
  * @property {string} [initialMainTex] - Default LaTeX template seeded only when room is empty
  * @property {(ctx: { roomId: string, ydoc: Y.Doc, signaling?: string[] }) => ProviderAdapter} [providerFactory]
@@ -799,6 +843,7 @@ const SESSION_USER_KEY = 'web-latex:local-user:v1';
  * @property {Y.UndoManager} undoManager
  * @property {ProviderAdapter} provider
  * @property {CloudflareWsProvider | null} wsProvider
+ * @property {import('./persistence.js').IndexedDbPersistenceHandle | null} persistence
  * @property {import('y-protocols/awareness').Awareness} awareness
  * @property {{ name: string, initials: string, color: string, colorLight: string }} localUser
  * @property {(patch: { name?: string, color?: string }) => { name: string, initials: string, color: string, colorLight: string }} setLocalUser
@@ -806,6 +851,8 @@ const SESSION_USER_KEY = 'web-latex:local-user:v1';
  * @property {(name: string) => void} deleteFile
  * @property {(oldName: string, newName: string) => void} renameFile
  * @property {(name: string) => ProjectFileEntry | undefined} getFile
+ * @property {(name: string) => Y.Text | null} getFileText
+ * @property {(name: string) => Y.UndoManager | null} getFileUndoManager
  * @property {() => Array<{ name: string } & ProjectFileEntry>} listFiles
  * @property {() => Record<string, { type: ProjectFileType, content: string | Uint8Array }>} getSnapshot
  * @property {() => PeerInfo[]} getPeers
@@ -1023,6 +1070,13 @@ export function initCollaboration(options = {}) {
   const filesMap = ydoc.getMap('files');
   const metaMap = ydoc.getMap('_meta');
   const undoManager = new Y.UndoManager(mainText);
+  /** @type {Map<string, Y.UndoManager>} */
+  const fileUndoManagers = new Map();
+
+  const persistence =
+    options.enablePersistence === false
+      ? null
+      : createIndexedDbPersistence(roomId, ydoc, options.persistence);
 
   const resolveSignalingServers = () => {
     if (typeof window !== 'undefined' && window.location?.search) {
@@ -1153,12 +1207,48 @@ export function initCollaboration(options = {}) {
     return peers;
   };
 
+  /**
+   * Computes a clear transport mode label reflecting active connectivity.
+   * @param {number} peerCount
+   * @returns {TransportMode}
+   */
+  const resolveTransportMode = (peerCount) => {
+    if (destroyed) {
+      return 'offline';
+    }
+    const wsConnected = Boolean(wsProvider?.connected);
+    const p2pEnabled = Boolean(
+      webrtcProvider && (webrtcProvider.connected || webrtcProvider.shouldConnect)
+    );
+
+    if (wsProvider) {
+      if (wsConnected) {
+        return p2pEnabled ? 'ws+p2p' : 'ws';
+      }
+      if (p2pEnabled && peerCount > 1) {
+        return 'p2p-local';
+      }
+      return 'offline';
+    }
+
+    if (p2pEnabled && transportState !== 'disconnected') {
+      return 'p2p-local';
+    }
+
+    if (isCustomProvider && transportState === 'connected') {
+      return 'p2p-local';
+    }
+
+    return 'offline';
+  };
+
   const getConnectionStatus = () => {
     const peerCount = getPeers().length;
     return {
       state: transportState,
       peerCount,
       provider: providerName,
+      transportMode: resolveTransportMode(peerCount),
     };
   };
 
@@ -1212,12 +1302,123 @@ export function initCollaboration(options = {}) {
     return { ...localUser };
   };
 
+  const disposeFileUndoManager = (name) => {
+    const existing = fileUndoManagers.get(name);
+    if (existing) {
+      existing.destroy();
+      fileUndoManagers.delete(name);
+    }
+  };
+
+  /**
+   * Resolves a stored `filesMap` entry with live text content from its backing `Y.Text`.
+   * @param {string} name
+   * @param {ProjectFileEntry | undefined} entry
+   * @returns {ProjectFileEntry | undefined}
+   */
+  const resolveFileEntry = (name, entry) => {
+    if (!entry) return undefined;
+    if (entry.type === 'binary') {
+      return { ...entry };
+    }
+    const ytext = ydoc.getText(`${FILE_TEXT_PREFIX}${name}`);
+    const content =
+      entry.ytextBacked || ytext.length > 0 ? ytext.toString() : String(entry.content ?? '');
+    return {
+      ...entry,
+      content,
+      size: textEncoder.encode(content).byteLength,
+    };
+  };
+
+  /**
+   * Returns the backing `Y.Text` CRDT for a text file (or `mainText` for `main.tex`),
+   * or `null` if the file does not exist or is binary.
+   * @param {string} rawName
+   * @returns {Y.Text | null}
+   */
+  const getFileText = (rawName) => {
+    if (rawName === DEFAULT_MAIN_FILE) {
+      return mainText;
+    }
+    let name;
+    try {
+      name = normalizeFileName(rawName);
+    } catch {
+      return null;
+    }
+    const entry = filesMap.get(name);
+    if (!entry || entry.type !== 'text') {
+      return null;
+    }
+    const ytext = ydoc.getText(`${FILE_TEXT_PREFIX}${name}`);
+    // Lazily migrate legacy string-only entries into their backing Y.Text
+    if (
+      !entry.ytextBacked &&
+      typeof entry.content === 'string' &&
+      entry.content.length > 0 &&
+      ytext.length === 0
+    ) {
+      ydoc.transact(() => {
+        if (ytext.length === 0) {
+          ytext.insert(0, entry.content);
+        }
+      }, 'file-migrate');
+    }
+    return ytext;
+  };
+
+  /**
+   * Returns a per-file `Y.UndoManager` for a text file (or `undoManager` for `main.tex`),
+   * or `null` if the file does not exist or is binary.
+   * @param {string} rawName
+   * @returns {Y.UndoManager | null}
+   */
+  const getFileUndoManager = (rawName) => {
+    if (rawName === DEFAULT_MAIN_FILE) {
+      return undoManager;
+    }
+    let name;
+    try {
+      name = normalizeFileName(rawName);
+    } catch {
+      return null;
+    }
+    const ytext = getFileText(name);
+    if (!ytext) {
+      return null;
+    }
+    let manager = fileUndoManagers.get(name);
+    if (!manager) {
+      manager = new Y.UndoManager(ytext);
+      fileUndoManagers.set(name, manager);
+    }
+    return manager;
+  };
+
+  const onFilesMapCleanup = (event) => {
+    event.changes.keys.forEach((change, key) => {
+      if (change.action === 'delete') {
+        disposeFileUndoManager(key);
+      } else if (change.action === 'update') {
+        const current = filesMap.get(key);
+        if (!current || current.type !== 'text') {
+          disposeFileUndoManager(key);
+        }
+      }
+    });
+  };
+  filesMap.observe(onFilesMapCleanup);
+
   const listFiles = () => {
     /** @type {Array<{ name: string } & ProjectFileEntry>} */
     const entries = [];
     filesMap.forEach((value, name) => {
       if (!value || name === DEFAULT_MAIN_FILE) return;
-      entries.push({ name, ...value });
+      const resolvedEntry = resolveFileEntry(name, value);
+      if (resolvedEntry) {
+        entries.push({ name, ...resolvedEntry });
+      }
     });
     return entries.sort((a, b) => a.name.localeCompare(b.name));
   };
@@ -1229,10 +1430,8 @@ export function initCollaboration(options = {}) {
     }
     validateFileEntry(entry);
 
-    let normalizedContent = entry.content;
-    let size = 0;
     if (entry.type === 'binary') {
-      normalizedContent =
+      const normalizedContent =
         entry.content instanceof Uint8Array
           ? entry.content
           : new Uint8Array(
@@ -1243,25 +1442,56 @@ export function initCollaboration(options = {}) {
                     entry.content.byteOffset + entry.content.byteLength
                   )
             );
-      size = normalizedContent.byteLength;
-    } else {
-      normalizedContent = String(entry.content ?? '');
-      size = new TextEncoder().encode(normalizedContent).byteLength;
+      const size = normalizedContent.byteLength;
+      const prev = filesMap.get(name);
+      ydoc.transact(() => {
+        if (prev?.type === 'text') {
+          const oldText = ydoc.getText(`${FILE_TEXT_PREFIX}${name}`);
+          if (oldText.length > 0) {
+            oldText.delete(0, oldText.length);
+          }
+        }
+        filesMap.set(name, {
+          type: 'binary',
+          content: normalizedContent,
+          mimeType: entry.mimeType || 'application/octet-stream',
+          size,
+          updatedAt: Date.now(),
+        });
+      });
+      disposeFileUndoManager(name);
+      return;
     }
 
-    filesMap.set(name, {
-      type: entry.type,
-      content: normalizedContent,
-      mimeType:
-        entry.mimeType || (entry.type === 'text' ? 'text/plain' : 'application/octet-stream'),
-      size,
-      updatedAt: Date.now(),
+    const normalizedContent = String(entry.content ?? '');
+    const size = textEncoder.encode(normalizedContent).byteLength;
+    ydoc.transact(() => {
+      const ytext = ydoc.getText(`${FILE_TEXT_PREFIX}${name}`);
+      syncYTextContent(ytext, normalizedContent);
+      filesMap.set(name, {
+        type: 'text',
+        content: normalizedContent,
+        ytextBacked: true,
+        mimeType: entry.mimeType || 'text/plain',
+        size,
+        updatedAt: Date.now(),
+      });
     });
   };
 
   const deleteFile = (name) => {
     if (!name || name === DEFAULT_MAIN_FILE) return;
-    filesMap.delete(name);
+    const existing = filesMap.get(name);
+    ydoc.transact(() => {
+      if (existing?.type === 'text') {
+        const ytext = ydoc.getText(`${FILE_TEXT_PREFIX}${name}`);
+        if (ytext.length > 0) {
+          ytext.delete(0, ytext.length);
+        }
+      }
+      filesMap.delete(name);
+    });
+    disposeFileUndoManager(name);
   };
 
   const renameFile = (oldName, rawNewName) => {
@@ -1277,12 +1507,33 @@ export function initCollaboration(options = {}) {
     const existing = filesMap.get(oldName);
     if (!existing) return;
     ydoc.transact(() => {
-      filesMap.set(newName, { ...existing, updatedAt: Date.now() });
+      if (existing.type === 'text') {
+        const oldYText = ydoc.getText(`${FILE_TEXT_PREFIX}${oldName}`);
+        const content =
+          existing.ytextBacked || oldYText.length > 0
+            ? oldYText.toString()
+            : String(existing.content ?? '');
+        const newYText = ydoc.getText(`${FILE_TEXT_PREFIX}${newName}`);
+        syncYTextContent(newYText, content);
+        if (oldYText.length > 0) {
+          oldYText.delete(0, oldYText.length);
+        }
+        filesMap.set(newName, {
+          ...existing,
+          content,
+          ytextBacked: true,
+          size: textEncoder.encode(content).byteLength,
+          updatedAt: Date.now(),
+        });
+      } else {
+        filesMap.set(newName, { ...existing, updatedAt: Date.now() });
+      }
       filesMap.delete(oldName);
     });
+    disposeFileUndoManager(oldName);
   };
 
-  const getFile = (name) => filesMap.get(name);
+  const getFile = (name) => resolveFileEntry(name, filesMap.get(name));
 
   const getSnapshot = () => {
     /** @type {Record<string, { type: ProjectFileType, content: string | Uint8Array }>} */
@@ -1304,9 +1555,10 @@ export function initCollaboration(options = {}) {
           content: bytes,
         };
       } else {
+        const resolvedEntry = resolveFileEntry(name, entry);
         snapshot[name] = {
           type: 'text',
-          content: String(entry.content ?? ''),
+          content: String(resolvedEntry?.content ?? ''),
         };
       }
     });
@@ -1337,6 +1589,8 @@ export function initCollaboration(options = {}) {
   let seedTimer = null;
   let receivedRemoteUpdate = false;
   let wsRoomHasPeers = false;
+  let persistenceReady = !persistence || !persistence.isAvailable;
+  let pendingSeedAfterPersistence = false;
 
   const clearSeedTimer = () => {
     if (seedTimer !== null) {
@@ -1348,6 +1602,10 @@ export function initCollaboration(options = {}) {
   const trySeedStarterDocument = () => {
     if (destroyed) return;
     if (!starterTemplate) return;
+    if (!isNewRoom && !persistenceReady) {
+      pendingSeedAfterPersistence = true;
+      return;
+    }
     if (mainText.length > 0 || metaMap.get('seeded') === true) return;
 
     // If multiple peers are simultaneously in an empty room, only let the
@@ -1365,6 +1623,20 @@ export function initCollaboration(options = {}) {
       }
     }, 'seed');
   };
+
+  if (persistence && persistence.isAvailable) {
+    persistence.whenSynced.then(({ restored }) => {
+      persistenceReady = true;
+      if (destroyed) return;
+      if (restored || mainText.length > 0 || metaMap.get('seeded') === true) {
+        clearSeedTimer();
+        pendingSeedAfterPersistence = false;
+      } else if (pendingSeedAfterPersistence) {
+        pendingSeedAfterPersistence = false;
+        trySeedStarterDocument();
+      }
+    });
+  }
 
   const onDocUpdate = (_update, origin) => {
     if (origin !== 'seed' && origin !== null) {
@@ -1537,6 +1809,7 @@ export function initCollaboration(options = {}) {
     undoManager,
     provider: primaryProvider,
     wsProvider,
+    persistence,
     awareness,
     get localUser() {
       return { ...localUser };
@@ -1546,6 +1819,8 @@ export function initCollaboration(options = {}) {
     deleteFile,
     renameFile,
     getFile,
+    getFileText,
+    getFileUndoManager,
     listFiles,
     getSnapshot,
     getPeers,
@@ -1557,6 +1832,7 @@ export function initCollaboration(options = {}) {
       destroyed = true;
       clearSeedTimer();
       clearTimeout(initialConnectCheck);
+      filesMap.unobserve(onFilesMapCleanup);
       ydoc.off('update', onDocUpdate);
       awareness.off('change', onAwarenessChange);
       if (wsProvider) {
@@ -1571,7 +1847,14 @@ export function initCollaboration(options = {}) {
       }
       for (const unsub of unsubs) unsub();
       connectionListeners.clear();
+      for (const manager of fileUndoManagers.values()) {
+        manager.destroy();
+      }
+      fileUndoManagers.clear();
       undoManager.destroy();
+      if (persistence) {
+        persistence.destroy();
+      }
       if (wsProvider) {
         wsProvider.destroy();
       }
