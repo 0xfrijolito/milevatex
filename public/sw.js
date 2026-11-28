@@ -74,10 +74,12 @@ async function handleWasmFetch(request) {
 
   const response = await fetch(request);
 
-  // Only cache complete non-opaque 200 OK non-range responses.
+  // Only cache complete non-opaque 200 OK non-range, non-HTML responses (never cache SPA index.html fallbacks).
   // Materialize the body via arrayBuffer() rather than response.clone() so large chunked/gzipped
   // /wasm/* payloads (30–105 MB) never hit Chromium's ReadableStream tee backpressure NetworkError.
-  if (cache && response.status === 200 && response.type !== 'opaque' && !isRangeRequest) {
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  const isHtmlFallback = contentType.includes('text/html');
+  if (cache && response.status === 200 && response.type !== 'opaque' && !isRangeRequest && !isHtmlFallback) {
     try {
       const buffer = await response.arrayBuffer();
       const headers = new Headers(response.headers);

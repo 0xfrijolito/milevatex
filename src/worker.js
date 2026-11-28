@@ -167,6 +167,14 @@ async function fetchAsset(url) {
     httpErr.errorType = 'NETWORK';
     throw httpErr;
   }
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('text/html')) {
+    const htmlErr = new Error(
+      `WASM asset not found at ${url} (server returned HTML fallback). Place the 5 BusyTeX files in public/wasm/ or set VITE_WASM_BASE_URL in .env.local.`
+    );
+    htmlErr.errorType = 'NETWORK';
+    throw htmlErr;
+  }
   return response;
 }
 
