@@ -28,6 +28,7 @@ describe('parseLatexLog (src/worker.js)', () => {
       missingPackages: [],
       hasErrors: false,
       needsRerun: false,
+      pageCount: null,
     });
 
     assert.deepEqual(parseLatexLog(null), {
@@ -35,6 +36,7 @@ describe('parseLatexLog (src/worker.js)', () => {
       missingPackages: [],
       hasErrors: false,
       needsRerun: false,
+      pageCount: null,
     });
 
     const cleanLog = `This is pdfTeX, Version 3.141592653-2.6-1.40.25
@@ -46,6 +48,7 @@ Output written on main.pdf (1 page, 12345 bytes).`;
     const res = parseLatexLog(cleanLog);
     assert.equal(res.hasErrors, false);
     assert.equal(res.needsRerun, false);
+    assert.equal(res.pageCount, 1);
     assert.deepEqual(res.diagnostics, []);
     assert.deepEqual(res.missingPackages, []);
   });
