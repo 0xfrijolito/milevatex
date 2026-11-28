@@ -92,8 +92,16 @@ export function createDrawerController({ elements, onJumpToLine }) {
       li.append(sev, loc, msg);
 
       if (hasLine) {
+        li.tabIndex = 0;
+        li.setAttribute('role', 'button');
         li.title = `Jump to ${fileLabel} line ${diag.line}`;
         li.addEventListener('click', () => onJumpToLine(fileLabel, diag.line));
+        li.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onJumpToLine(fileLabel, diag.line);
+          }
+        });
       }
 
       diagnosticsListEl.appendChild(li);

@@ -1,4 +1,4 @@
-import { DEFAULT_MAIN_FILE, MAX_BINARY_FILE_BYTES } from '../collaboration.js';
+import { DEFAULT_MAIN_FILE, MAX_BINARY_FILE_BYTES, normalizeFileName } from '../collaboration.js';
 import { formatBytes, isTextUpload } from './utils.js';
 
 export function createExplorerController({
@@ -7,6 +7,8 @@ export function createExplorerController({
   onOpenFile,
   onCloseTab,
   onRenderTabs,
+  onRenameFile,
+  onDeleteFile,
   showToast,
 }) {
   const {
@@ -40,6 +42,7 @@ export function createExplorerController({
       const li = document.createElement('li');
       li.className = `file-row${file.name === session.activeFile ? ' is-active' : ''}`;
       li.role = 'option';
+      li.tabIndex = 0;
       li.setAttribute('aria-selected', String(file.name === session.activeFile));
 
       const mainWrap = document.createElement('div');
@@ -64,16 +67,25 @@ export function createExplorerController({
         input.className = 'file-rename-input';
         input.value = file.name;
         input.addEventListener('click', (e) => e.stopPropagation());
+        let finished = false;
         const commitRename = () => {
+          if (finished) return;
+          finished = true;
           if (getActiveSession() !== session) return;
-          const nextName = input.value.trim();
+          const rawNext = input.value.trim();
           session.renamingFile = null;
-          if (nextName && nextName !== file.name) {
+          if (rawNext) {
             try {
+              const nextName = normalizeFileName(rawNext);
+              if (nextName === file.name) {
+                renderFileList(session.collab.listFiles());
+                return;
+              }
               const wasActive = session.activeFile === file.name;
               const tabIdx = session.openTabs.indexOf(file.name);
               session.collab.renameFile(file.name, nextName);
               if (tabIdx !== -1) session.openTabs[tabIdx] = nextName;
+              onRenameFile?.(file.name, nextName);
               if (wasActive) {
                 session.activeFile = nextName;
                 onOpenFile(nextName);
@@ -95,6 +107,9 @@ export function createExplorerController({
             e.preventDefault();
             commitRename();
           } else if (e.key === 'Escape') {
+            e.preventDefault();
+            if (finished) return;
+            finished = true;
             session.renamingFile = null;
             renderFileList(session.collab.listFiles());
           }
@@ -130,6 +145,7 @@ export function createExplorerController({
         renameBtn.type = 'button';
         renameBtn.className = 'file-action-btn';
         renameBtn.title = `Rename ${file.name}`;
+        renameBtn.setAttribute('aria-label', `Rename ${file.name}`);
         renameBtn.textContent = '✎';
         renameBtn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -141,10 +157,42 @@ export function createExplorerController({
         deleteBtn.type = 'button';
         deleteBtn.className = 'file-action-btn file-action-btn--delete';
         deleteBtn.title = `Delete ${file.name}`;
+        deleteBtn.setAttribute('aria-label', `Delete ${file.name}`);
         deleteBtn.textContent = '×';
+
+        let confirmPending = false;
+        let confirmTimer = null;
+        const resetDeleteConfirm = () => {
+          if (confirmTimer !== null) {
+            clearTimeout(confirmTimer);
+            confirmTimer = null;
+          }
+          if (!confirmPending) return;
+          confirmPending = false;
+          deleteBtn.classList.remove('is-confirming');
+          deleteBtn.textContent = '×';
+          deleteBtn.title = `Delete ${file.name}`;
+          deleteBtn.setAttribute('aria-label', `Delete ${file.name}`);
+          li.classList.remove('is-confirming-delete');
+        };
+
+        deleteBtn.addEventListener('blur', resetDeleteConfirm);
+        li.addEventListener('mouseleave', resetDeleteConfirm);
         deleteBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (!confirmPending) {
+            confirmPending = true;
+            deleteBtn.classList.add('is-confirming');
+            deleteBtn.textContent = 'DEL?';
+            deleteBtn.title = `Click again to delete ${file.name}`;
+            deleteBtn.setAttribute('aria-label', `Confirm delete ${file.name}`);
+            li.classList.add('is-confirming-delete');
+            confirmTimer = setTimeout(resetDeleteConfirm, 3000);
+            return;
+          }
+          resetDeleteConfirm();
           session.collab.deleteFile(file.name);
+          onDeleteFile?.(file.name);
           onCloseTab(file.name);
           showToast(`Deleted ${file.name}`, 'info');
         });
@@ -158,6 +206,15 @@ export function createExplorerController({
         onOpenFile(file.name);
       });
 
+      li.addEventListener('keydown', (e) => {
+        if (e.target !== li) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if (session.renamingFile) return;
+          onOpenFile(file.name);
+        }
+      });
+
       fileListEl.appendChild(li);
     }
   }
@@ -169,6 +226,15 @@ export function createExplorerController({
 
     for (const file of Array.from(fileList)) {
       if (getActiveSession() !== session) return;
+
+      if (file.size > MAX_BINARY_FILE_BYTES) {
+        showToast(
+          `Skipped "${file.name}": exceeds 2MB file size limit (${formatBytes(file.size)}).`,
+          'error',
+          4500
+        );
+        continue;
+      }
 
       if (file.name === DEFAULT_MAIN_FILE) {
         const text = await file.text();
@@ -193,14 +259,6 @@ export function createExplorerController({
           });
           addedCount += 1;
         } else {
-          if (file.size > MAX_BINARY_FILE_BYTES) {
-            showToast(
-              `Skipped "${file.name}": exceeds 2MB binary limit (${formatBytes(file.size)}).`,
-              'error',
-              4500
-            );
-            continue;
-          }
           const buf = await file.arrayBuffer();
           if (getActiveSession() !== session) return;
           session.collab.setFile(file.name, {
@@ -248,23 +306,24 @@ export function createExplorerController({
     const rawName = newFileInput?.value.trim() || '';
     if (!rawName) return;
     try {
-      if (session.collab.getFile(rawName)) {
-        showToast(`"${rawName}" already exists.`, 'warn');
+      const normalizedName = normalizeFileName(rawName);
+      if (normalizedName === DEFAULT_MAIN_FILE || session.collab.getFile(normalizedName)) {
+        showToast(`"${normalizedName}" already exists.`, 'warn');
         return;
       }
-      const starter = rawName.endsWith('.bib')
+      const starter = normalizedName.endsWith('.bib')
         ? '@article{example2026,\n  author  = {Author, A.},\n  title   = {Sample Reference},\n  journal = {Journal of LaTeX},\n  year    = {2026}\n}\n'
-        : rawName.endsWith('.tex')
-        ? `% ${rawName}\n`
+        : normalizedName.endsWith('.tex')
+        ? `% ${normalizedName}\n`
         : '';
-      session.collab.setFile(rawName, {
+      session.collab.setFile(normalizedName, {
         type: 'text',
         content: starter,
         mimeType: 'text/plain',
       });
       newFileForm.hidden = true;
-      onOpenFile(rawName);
-      showToast(`Created ${rawName}`, 'success');
+      onOpenFile(normalizedName);
+      showToast(`Created ${normalizedName}`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Invalid filename', 'error');
     }

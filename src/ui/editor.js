@@ -534,8 +534,16 @@ export function createEditorController({
       const tab = document.createElement('div');
       tab.className = `editor-tab${tabName === session.activeFile ? ' is-active' : ''}`;
       tab.role = 'tab';
+      tab.tabIndex = 0;
       tab.setAttribute('aria-selected', String(tabName === session.activeFile));
       tab.addEventListener('click', () => openFile(tabName));
+      tab.addEventListener('keydown', (e) => {
+        if (e.target !== tab) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openFile(tabName);
+        }
+      });
 
       const label = document.createElement('span');
       label.textContent = tabName;
