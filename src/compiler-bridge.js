@@ -26,6 +26,9 @@
  * @property {boolean} ok
  * @property {string | null} pdfUrl
  * @property {Uint8Array | null} pdfBytes
+ * @property {number | null} pageCount
+ * @property {boolean} cancelled
+ * @property {boolean} timedOut
  * @property {string} log
  * @property {CompilerDiagnostic[]} diagnostics
  * @property {number} durationMs
@@ -40,14 +43,21 @@
  * @property {(status: CompilerStatusEvent) => void} [onStatusChange]
  * @property {(telemetry: CompilerTelemetryEvent) => void} [onTelemetry]
  *
+ * @typedef {object} CompileOptions
+ * @property {string} [mainFile='main.tex']
+ * @property {number | null} [timeoutMs=45000]
+ *
  * @typedef {object} CompilerBridge
  * @property {() => Promise<void>} init
- * @property {(filesSnapshot: FilesSnapshot, opts?: { mainFile?: string }) => Promise<CompileResult>} compile
+ * @property {(filesSnapshot: FilesSnapshot, opts?: CompileOptions) => Promise<CompileResult>} compile
+ * @property {() => boolean} cancel
  * @property {() => Uint8Array | null} getLastPdfBytes
  * @property {() => string | null} getLastPdfUrl
  * @property {() => boolean} isCompiling
  * @property {() => void} destroy
  */
+
+const DEFAULT_COMPILE_TIMEOUT_MS = 45000;
 
 /**
  * Resolve `wasmBaseUrl` against the document location so the worker fetches
@@ -189,7 +199,7 @@ export function createCompilerBridge(options = {}) {
   /** @type {((err: Error) => void) | null} */
   let rejectInitWait = null;
 
-  /** @type {Map<string, { resolve: (res: CompileResult) => void, reject: (err: Error) => void }>} */
+  /** @type {Map<string, { resolve: (res: CompileResult) => void, reject: (err: Error) => void, mainFile: string, startedAt: number, timer: ReturnType<typeof setTimeout> | null }>} */
   const pending = new Map();
 
   function revokePreviousPdfUrl() {
@@ -231,15 +241,88 @@ export function createCompilerBridge(options = {}) {
     }
   }
 
+  function terminateAndResetWorker(reason) {
+    activeCompiles = 0;
+    isReady = false;
+    settleInitFailure(reason);
+    if (worker) {
+      worker.terminate();
+      worker = null;
+    }
+  }
+
+  /**
+   * Abort all in-flight compiles (via user cancel or timeout), terminate the stuck
+   * worker, reset readiness/init state so the next compile spawns a fresh worker,
+   * and resolve pending promises cleanly with `cancelled` / `timedOut` flags.
+   *
+   * @param {{ cancelled: boolean, timedOut: boolean, message: string, statusStage: 'idle' | 'error', emitTelemetry: boolean }} opts
+   */
+  function abortPendingCompiles({ cancelled, timedOut, message, statusStage, emitTelemetry }) {
+    const entries = Array.from(pending.entries());
+    pending.clear();
+    for (const [, entry] of entries) {
+      if (entry.timer !== null) {
+        clearTimeout(entry.timer);
+      }
+    }
+
+    terminateAndResetWorker(message);
+    emitStatus(statusStage, lastKnownCached, message);
+
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    /** @type {CompilerErrorType} */
+    const errorType = timedOut ? 'SYSTEM_WASM' : null;
+    const severity = timedOut ? 'error' : 'info';
+
+    for (const [, entry] of entries) {
+      const durationMs = Math.max(0, Math.round(now - entry.startedAt));
+      /** @type {CompilerTelemetryEvent} */
+      const telemetry = {
+        status: 'error',
+        durationMs,
+        missingPackages: [],
+        errorType,
+      };
+      if (emitTelemetry) {
+        onTelemetry(telemetry);
+      }
+      entry.resolve({
+        ok: false,
+        pdfUrl: lastPdfUrl,
+        pdfBytes: null,
+        pageCount: null,
+        cancelled,
+        timedOut,
+        log: message,
+        diagnostics: [
+          {
+            severity,
+            file: entry.mainFile,
+            line: null,
+            message,
+            raw: message,
+          },
+        ],
+        durationMs,
+        missingPackages: [],
+        errorType,
+        telemetry,
+      });
+    }
+  }
+
   function ensureWorker() {
     if (destroyed) {
       throw new Error('Compiler bridge has been destroyed');
     }
     if (worker) return worker;
 
-    worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    const currentWorker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    worker = currentWorker;
 
-    worker.addEventListener('message', (event) => {
+    currentWorker.addEventListener('message', (event) => {
+      if (worker !== currentWorker) return;
       const msg = event.data;
       if (!msg || typeof msg !== 'object') return;
 
@@ -256,13 +339,18 @@ export function createCompilerBridge(options = {}) {
       }
 
       if (msg.type === 'RESULT') {
-        activeCompiles = Math.max(0, activeCompiles - 1);
         const entry = pending.get(msg.requestId);
         if (!entry) return;
         pending.delete(msg.requestId);
+        if (entry.timer !== null) {
+          clearTimeout(entry.timer);
+        }
+        activeCompiles = Math.max(0, activeCompiles - 1);
 
         const ok = Boolean(msg.ok);
         const incomingPdfBytes = msg.pdfBytes instanceof Uint8Array ? msg.pdfBytes : null;
+        const pageCount =
+          typeof msg.pageCount === 'number' && Number.isFinite(msg.pageCount) ? msg.pageCount : null;
         let pdfUrl = lastPdfUrl;
 
         if (ok && incomingPdfBytes && incomingPdfBytes.byteLength > 0) {
@@ -303,6 +391,9 @@ export function createCompilerBridge(options = {}) {
           ok,
           pdfUrl,
           pdfBytes: ok ? lastPdfBytes : null,
+          pageCount,
+          cancelled: false,
+          timedOut: false,
           log: String(msg.log ?? ''),
           diagnostics: Array.isArray(msg.diagnostics) ? msg.diagnostics : [],
           durationMs: telemetry.durationMs,
@@ -313,27 +404,26 @@ export function createCompilerBridge(options = {}) {
       }
     });
 
-    worker.addEventListener('error', (err) => {
-      activeCompiles = 0;
+    currentWorker.addEventListener('error', (err) => {
+      if (worker !== currentWorker) return;
       const message = err?.message || 'Worker runtime error';
       emitStatus('error', lastKnownCached, message);
-      settleInitFailure(message);
 
       const error = new Error(message);
-      for (const [id, entry] of pending.entries()) {
-        pending.delete(id);
+      const entries = Array.from(pending.entries());
+      pending.clear();
+      for (const [, entry] of entries) {
+        if (entry.timer !== null) {
+          clearTimeout(entry.timer);
+        }
         entry.reject(error);
       }
 
       // Terminate crashed worker so next call can recreate cleanly
-      if (worker) {
-        worker.terminate();
-        worker = null;
-      }
-      isReady = false;
+      terminateAndResetWorker(message);
     });
 
-    return worker;
+    return currentWorker;
   }
 
   return {
@@ -368,6 +458,11 @@ export function createCompilerBridge(options = {}) {
       const w = ensureWorker();
       const requestId = `compile-${++requestCounter}-${Date.now()}`;
       const mainFile = opts.mainFile || 'main.tex';
+      const rawTimeout = opts.timeoutMs === undefined ? DEFAULT_COMPILE_TIMEOUT_MS : opts.timeoutMs;
+      const effectiveTimeoutMs =
+        typeof rawTimeout === 'number' && Number.isFinite(rawTimeout) && rawTimeout > 0
+          ? rawTimeout
+          : null;
 
       // Ensure worker has the resolved wasmBaseUrl even if compile() is called before init()
       if (!isReady && !initWaitPromise) {
@@ -378,9 +473,28 @@ export function createCompilerBridge(options = {}) {
       emitStatus('compiling', lastKnownCached, `Compiling ${mainFile}...`);
 
       const safeFiles = cloneFilesSnapshot(filesSnapshot);
+      const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
       return new Promise((resolve, reject) => {
-        pending.set(requestId, { resolve, reject });
+        let timer = null;
+        if (effectiveTimeoutMs !== null) {
+          timer = setTimeout(() => {
+            if (!pending.has(requestId)) return;
+            const seconds =
+              effectiveTimeoutMs >= 1000
+                ? `${Math.round(effectiveTimeoutMs / 100) / 10}s`
+                : `${effectiveTimeoutMs}ms`;
+            abortPendingCompiles({
+              cancelled: false,
+              timedOut: true,
+              message: `Compilation timed out after ${seconds}`,
+              statusStage: 'error',
+              emitTelemetry: true,
+            });
+          }, effectiveTimeoutMs);
+        }
+
+        pending.set(requestId, { resolve, reject, mainFile, startedAt, timer });
         w.postMessage({
           type: 'COMPILE',
           requestId,
@@ -388,6 +502,20 @@ export function createCompilerBridge(options = {}) {
           files: safeFiles,
         });
       });
+    },
+
+    cancel() {
+      if (activeCompiles === 0 && pending.size === 0) {
+        return false;
+      }
+      abortPendingCompiles({
+        cancelled: true,
+        timedOut: false,
+        message: 'Compilation cancelled',
+        statusStage: 'idle',
+        emitTelemetry: false,
+      });
+      return true;
     },
 
     getLastPdfBytes() {
@@ -404,19 +532,17 @@ export function createCompilerBridge(options = {}) {
 
     destroy() {
       destroyed = true;
-      activeCompiles = 0;
-      isReady = false;
       revokePreviousPdfUrl();
       lastPdfBytes = null;
-      settleInitFailure('Compiler bridge destroyed');
-      if (worker) {
-        worker.terminate();
-        worker = null;
-      }
-      for (const [id, entry] of pending.entries()) {
-        pending.delete(id);
+      const entries = Array.from(pending.entries());
+      pending.clear();
+      for (const [, entry] of entries) {
+        if (entry.timer !== null) {
+          clearTimeout(entry.timer);
+        }
         entry.reject(new Error('Compiler bridge destroyed'));
       }
+      terminateAndResetWorker('Compiler bridge destroyed');
     },
   };
 }
