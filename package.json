@@ -3,11 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Collaborative client-side LaTeX editor with Yjs P2P sync and WebAssembly pdflatex",
+  "description": "Collaborative client-side LaTeX editor with Yjs real-time sync and WebAssembly pdflatex",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test scripts/test-unit.mjs",
+    "test:fixtures": "node scripts/test-latex-fixtures.mjs",
+    "deploy": "wrangler deploy",
+    "upload:wasm": "node scripts/upload-wasm-r2.mjs"
   },
   "devDependencies": {
     "vite": "^8.4.0"
