@@ -15,6 +15,7 @@
  *         requestId: string,
  *         ok: boolean,
  *         pdfBytes: Uint8Array | null,       // transferred via [pdfBytes.buffer] when non-null
+ *         pageCount: number | null,
  *         log: string,
  *         diagnostics: Array<{ severity: 'error' | 'warning' | 'info', file: string, line: number | null, message: string, raw?: string }>,
  *         durationMs: number,
@@ -873,7 +874,8 @@ function runSinglePdflatexPass(state, args) {
 }
 
 /**
- * Parse a `pdflatex` `.log` file into structured diagnostics and missing package names.
+ * Parse a `pdflatex` `.log` file into structured diagnostics, missing package names,
+ * and output page count.
  *
  * @param {string} logText
  * @param {string} [defaultFile='main.tex']
@@ -881,45 +883,120 @@ function runSinglePdflatexPass(state, args) {
  *   diagnostics: Array<{ severity: 'error' | 'warning' | 'info', file: string, line: number | null, message: string, raw?: string }>,
  *   missingPackages: string[],
  *   hasErrors: boolean,
- *   needsRerun: boolean
+ *   needsRerun: boolean,
+ *   pageCount: number | null
  * }}
  */
 export function parseLatexLog(logText, defaultFile = 'main.tex') {
   const diagnostics = [];
   const missingPackages = new Set();
   let needsRerun = false;
+  let pageCount = null;
 
   if (!logText || typeof logText !== 'string') {
-    return { diagnostics, missingPackages: [], hasErrors: false, needsRerun: false };
+    return { diagnostics, missingPackages: [], hasErrors: false, needsRerun: false, pageCount: null };
+  }
+
+  const pageCountMatch = logText.match(/Output written on [\s\S]{0,200}?\((\d+)\s+pages?(?:,|\s|\))/i);
+  if (pageCountMatch) {
+    const parsedCount = Number.parseInt(pageCountMatch[1], 10);
+    if (Number.isFinite(parsedCount) && parsedCount >= 0) {
+      pageCount = parsedCount;
+    }
   }
 
   const lines = logText.replace(/\r\n/g, '\n').split('\n');
+  /** @type {Array<string | null>} */
   const fileStack = [defaultFile];
 
+  const TEX_FILE_EXT_RE =
+    /\.(?:tex|sty|cls|bib|bbl|aux|toc|lof|lot|out|def|clo|cfg|fd|enc|ldf|nav|snm|vrb|idx|ind|ilg|glo|gls|blg)$/i;
+  const GENERATED_AUX_EXT_RE = /\.(?:aux|toc|lof|lot|out|nav|snm|vrb|idx|ilg|glo|blg)$/i;
+
+  const normalizeLogFilePath = (rawPath) => {
+    let cleaned = rawPath.trim();
+    if (cleaned.startsWith('"') && cleaned.endsWith('"') && cleaned.length >= 2) {
+      cleaned = cleaned.slice(1, -1);
+    }
+    cleaned = cleaned.replace(/\\/g, '/');
+    if (cleaned.startsWith(`${PROJECT_DIR}/`)) {
+      cleaned = cleaned.slice(PROJECT_DIR.length + 1);
+    }
+    cleaned = cleaned.replace(/^\.\//, '');
+    return cleaned;
+  };
+
+  const isSystemTexPath = (p) => p.startsWith('/texlive/') || p.startsWith('/texmf/');
+
   const getCurrentProjectFile = () => {
+    // Prefer editable user source files (.tex, .bib, .sty, .cls, .bbl) over generated aux files
     for (let idx = fileStack.length - 1; idx >= 0; idx--) {
       const f = fileStack[idx];
-      if (f && !f.startsWith('/texlive/') && !f.startsWith('/texmf/')) {
+      if (f && !isSystemTexPath(f) && !GENERATED_AUX_EXT_RE.test(f)) {
+        return f;
+      }
+    }
+    for (let idx = fileStack.length - 1; idx >= 0; idx--) {
+      const f = fileStack[idx];
+      if (f && !isSystemTexPath(f)) {
         return f;
       }
     }
     return defaultFile;
   };
 
-  const updateFileStack = (line) => {
-    // Track TeX parenthesized file opens like `(./main.tex` or `(./sections/ch1.tex`
+  const updateFileStack = (line, nextLine = '') => {
+    // Track TeX parenthesized file opens like `(./main.tex`, `(./sections/ch1.tex`,
+    // `("/project/sections/my chapter.tex"`, and balanced non-file parentheses `(Font)` / `Label(s)`
+    // so ordinary parenthesized text never pops an active project file off the stack.
     let pos = 0;
     while (pos < line.length) {
       const ch = line[pos];
       if (ch === '(') {
         const rest = line.slice(pos + 1);
-        const match = rest.match(/^(\.?\/?[^\s()<>"]+\.(?:tex|sty|cls|bib|bbl|aux|toc|lof|lot|def|clo|cfg))\b/i);
-        if (match) {
-          const cleaned = match[1].replace(/^\.\//, '');
-          fileStack.push(cleaned);
-          pos += 1 + match[1].length;
+
+        // 1. Double-quoted path (handles spaces in filenames)
+        const quotedMatch = rest.match(/^"([^"\r\n]+)"/);
+        if (quotedMatch) {
+          const candidate = normalizeLogFilePath(quotedMatch[1]);
+          if (TEX_FILE_EXT_RE.test(candidate) || isSystemTexPath(candidate)) {
+            fileStack.push(candidate);
+            pos += 1 + quotedMatch[0].length;
+            continue;
+          }
+        }
+
+        // 2. Standard unquoted TeX file path
+        const unquotedMatch = rest.match(
+          /^(\.?\/?[^\s()<>"]+\.(?:tex|sty|cls|bib|bbl|aux|toc|lof|lot|out|def|clo|cfg|fd|enc|ldf|nav|snm|vrb|idx|ind|ilg|glo|gls|blg))(?=$|[\s()[\]<>"])/i
+        );
+        if (unquotedMatch) {
+          fileStack.push(normalizeLogFilePath(unquotedMatch[1]));
+          pos += 1 + unquotedMatch[1].length;
           continue;
         }
+
+        // 3. TeX 79-column line-wrapped path continuation onto the next line
+        if (
+          line.length >= 79 &&
+          nextLine &&
+          rest.length > 0 &&
+          !/[\s()<>"]/.test(rest) &&
+          (rest.startsWith('./') || rest.startsWith('/') || rest.includes('/'))
+        ) {
+          const contMatch = nextLine.match(/^([^\s()<>"]+)/);
+          if (contMatch) {
+            const joined = normalizeLogFilePath(`${rest}${contMatch[1]}`);
+            if (TEX_FILE_EXT_RE.test(joined)) {
+              fileStack.push(joined);
+              pos = line.length;
+              continue;
+            }
+          }
+        }
+
+        // 4. Non-file parenthesis — push null marker so its matching `)` pops this marker, not a file
+        fileStack.push(null);
       } else if (ch === ')' && fileStack.length > 1) {
         fileStack.pop();
       }
@@ -1020,7 +1097,7 @@ export function parseLatexLog(logText, defaultFile = 'main.tex') {
     // 2. File-line-error style (`./main.tex:12: Undefined control sequence.`)
     const fleMatch = line.match(/^(?:\.\/)?([^:\s]+\.tex):(\d+):\s*(.+)$/);
     if (fleMatch) {
-      const file = fleMatch[1];
+      const file = normalizeLogFilePath(fleMatch[1]);
       const lineNum = Number.parseInt(fleMatch[2], 10);
       const msg = fleMatch[3].trim();
       extractMissingFile(msg);
@@ -1087,7 +1164,7 @@ export function parseLatexLog(logText, defaultFile = 'main.tex') {
       continue;
     }
 
-    updateFileStack(line);
+    updateFileStack(line, lines[i + 1] || '');
   }
 
   const hasErrors = diagnostics.some((d) => d.severity === 'error');
@@ -1096,6 +1173,7 @@ export function parseLatexLog(logText, defaultFile = 'main.tex') {
     missingPackages: Array.from(missingPackages),
     hasErrors,
     needsRerun,
+    pageCount,
   };
 }
 
@@ -1107,6 +1185,7 @@ export function parseLatexLog(logText, defaultFile = 'main.tex') {
  * @returns {Promise<{
  *   ok: boolean,
  *   pdfBytes: Uint8Array | null,
+ *   pageCount: number | null,
  *   log: string,
  *   diagnostics: Array<{ severity: 'error' | 'warning' | 'info', file: string, line: number | null, message: string, raw?: string }>,
  *   durationMs: number,
@@ -1128,6 +1207,7 @@ async function executeCompile(files, mainFile = 'main.tex') {
     return {
       ok: false,
       pdfBytes: null,
+      pageCount: null,
       log: message,
       diagnostics: [
         {
@@ -1152,6 +1232,13 @@ async function executeCompile(files, mainFile = 'main.tex') {
   const workDir = mainSubdir ? `${PROJECT_DIR}/${mainSubdir}` : PROJECT_DIR;
   const pdfPath = `${workDir}/${stem}.pdf`;
   const logPath = `${workDir}/${stem}.log`;
+  const auxPath = `${workDir}/${stem}.aux`;
+  const blgPath = `${workDir}/${stem}.blg`;
+
+  const hasBibFile = Object.keys(files || {}).some((name) => {
+    const safe = sanitizeProjectPath(name);
+    return Boolean(safe && /\.bib$/i.test(safe));
+  });
 
   postStatus('compiling', {
     cached: state.cached,
@@ -1169,6 +1256,7 @@ async function executeCompile(files, mainFile = 'main.tex') {
       return {
         ok: false,
         pdfBytes: null,
+        pageCount: null,
         log: msg,
         diagnostics: [{ severity: 'error', file: safeMainRel, line: null, message: msg, raw: msg }],
         durationMs,
@@ -1234,8 +1322,63 @@ async function executeCompile(files, mainFile = 'main.tex') {
       parsed = parseLatexLog(logText, safeMainRel);
     }
 
-    // Automatic second pass when cross-references / TOC need stabilization
-    if (passResult.exitCode === 0 && !parsed.hasErrors && parsed.needsRerun && MAX_RERUN_PASSES > 1) {
+    // Safe BibTeX pass when the project includes .bib files and .aux references \bibdata{...}
+    /** @type {Array<{ severity: 'error' | 'warning' | 'info', file: string, line: number | null, message: string, raw?: string }>} */
+    const bibDiagnostics = [];
+    let ranBibtex = false;
+    if (passResult.exitCode === 0 && !parsed.hasErrors && hasBibFile) {
+      const auxText = readTextIfExists(auxPath);
+      if (auxText.includes('\\bibdata{')) {
+        try {
+          FS.chdir(workDir);
+          const bibResult = runSinglePdflatexPass(state, ['bibtex', stem]);
+          const bibLog = readTextIfExists(blgPath) || bibResult.stdout || bibResult.stderr || '';
+          if (bibResult.exitCode === 0) {
+            ranBibtex = true;
+          } else {
+            const firstDetail =
+              bibResult.stderr.trim() ||
+              bibResult.stdout
+                .split('\n')
+                .map((l) => l.trim())
+                .find((l) => /error|warning|couldn't|not found|unknown/i.test(l)) ||
+              `BibTeX exited with code ${bibResult.exitCode}; citations may be unresolved.`;
+            bibDiagnostics.push({
+              severity: 'warning',
+              file: safeMainRel,
+              line: null,
+              message: `BibTeX pass failed: ${firstDetail}`,
+              raw: bibLog || firstDetail,
+            });
+          }
+        } catch (bibErr) {
+          const bibMsg = bibErr?.message || 'BibTeX is unavailable in this WASM build';
+          bibDiagnostics.push({
+            severity: 'info',
+            file: safeMainRel,
+            line: null,
+            message: `BibTeX pass skipped: ${bibMsg}`,
+            raw: bibMsg,
+          });
+        }
+      }
+    }
+
+    // After a successful BibTeX pass, run pdflatex to incorporate the generated .bbl
+    if (ranBibtex) {
+      FS.chdir(workDir);
+      passResult = runSinglePdflatexPass(state, pdflatexArgs);
+      logText = readTextIfExists(logPath) || passResult.stdout || passResult.stderr || '';
+      parsed = parseLatexLog(logText, safeMainRel);
+    }
+
+    // Automatic follow-up pass when cross-references / TOC / citations need stabilization
+    if (
+      passResult.exitCode === 0 &&
+      !parsed.hasErrors &&
+      (parsed.needsRerun || ranBibtex) &&
+      MAX_RERUN_PASSES > 1
+    ) {
       FS.chdir(workDir);
       passResult = runSinglePdflatexPass(state, pdflatexArgs);
       logText = readTextIfExists(logPath) || passResult.stdout || passResult.stderr || '';
@@ -1269,7 +1412,7 @@ async function executeCompile(files, mainFile = 'main.tex') {
     const ok = passResult.exitCode === 0 && !parsed.hasErrors && pdfBytes !== null;
     const durationMs = Math.round(performance.now() - start);
 
-    const diagnostics = [...parsed.diagnostics];
+    const diagnostics = [...parsed.diagnostics, ...bibDiagnostics];
     if (!ok && diagnostics.filter((d) => d.severity === 'error').length === 0) {
       const fallbackMessage =
         passResult.stderr.trim() ||
@@ -1293,6 +1436,7 @@ async function executeCompile(files, mainFile = 'main.tex') {
     return {
       ok,
       pdfBytes,
+      pageCount: parsed.pageCount,
       log: logText,
       diagnostics,
       durationMs,
@@ -1340,6 +1484,7 @@ async function executeCompile(files, mainFile = 'main.tex') {
     return {
       ok: false,
       pdfBytes: null,
+      pageCount: null,
       log: `${message}\n${err?.stack || ''}`.trim(),
       diagnostics: [
         {
@@ -1387,6 +1532,7 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
             requestId,
             ok: result.ok,
             pdfBytes: result.pdfBytes,
+            pageCount: result.pageCount ?? null,
             log: result.log,
             diagnostics: result.diagnostics,
             durationMs: result.durationMs,
@@ -1407,6 +1553,7 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
             requestId,
             ok: false,
             pdfBytes: null,
+            pageCount: null,
             log: message,
             diagnostics: [{ severity: 'error', file: mainFile, line: null, message, raw: message }],
             durationMs: 0,

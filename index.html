@@ -142,6 +142,17 @@
                   room URL.
                 </p>
               </form>
+
+              <div id="recent-rooms-section" class="fp-recent-section" hidden>
+                <div class="fp-divider" role="separator">
+                  <span>RECENT ROOMS</span>
+                </div>
+                <ul
+                  id="recent-rooms-list"
+                  class="fp-recent-list"
+                  aria-label="Recent collaborative rooms"
+                ></ul>
+              </div>
             </div>
           </div>
         </section>
@@ -274,6 +285,29 @@
         </div>
 
         <div class="top-bar-actions">
+          <div
+            id="mobile-view-toggle"
+            class="mobile-view-toggle"
+            role="group"
+            aria-label="Toggle Editor or PDF view"
+          >
+            <button
+              id="btn-mobile-editor"
+              class="mobile-toggle-btn is-active"
+              type="button"
+              aria-pressed="true"
+            >
+              EDITOR
+            </button>
+            <button
+              id="btn-mobile-pdf"
+              class="mobile-toggle-btn"
+              type="button"
+              aria-pressed="false"
+            >
+              PDF
+            </button>
+          </div>
           <button
             id="btn-compile"
             class="btn btn-compile"
@@ -281,6 +315,15 @@
             title="Compile LaTeX locally (Ctrl+Enter)"
           >
             COMPILE (Ctrl+Enter)
+          </button>
+          <button
+            id="btn-cancel-compile"
+            class="btn btn-cancel"
+            type="button"
+            title="Cancel running compilation"
+            hidden
+          >
+            CANCEL
           </button>
           <button
             id="btn-invite"
@@ -484,6 +527,22 @@
             </div>
           </div>
         </section>
+
+        <!-- DRAGGABLE SPLIT-PANE RESIZER HANDLE -->
+        <div
+          id="pane-resizer"
+          class="pane-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize editor and PDF preview"
+          aria-valuemin="20"
+          aria-valuemax="80"
+          aria-valuenow="50"
+          tabindex="0"
+          title="Drag to resize panes (double-click to reset)"
+        >
+          <span class="pane-resizer-grip" aria-hidden="true"></span>
+        </div>
 
         <!-- PDF PREVIEW PANE (flex: 1) -->
         <section class="preview-pane" aria-label="PDF Preview">

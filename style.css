@@ -271,6 +271,55 @@ input {
   color: #fdf6e3;
 }
 
+.btn-cancel {
+  background: var(--accent-red);
+  color: #fdf6e3;
+}
+
+.btn-cancel:hover:not(:disabled) {
+  background: var(--border-ink);
+  color: #fdf6e3;
+}
+
+.mobile-view-toggle {
+  display: none;
+  align-items: stretch;
+  height: 32px;
+  border: var(--border-width) solid var(--border-ink);
+  border-radius: var(--border-radius);
+  overflow: hidden;
+  background: var(--bg-elevated);
+}
+
+.mobile-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 0;
+  border-right: var(--border-width) solid var(--border-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.mobile-toggle-btn:last-child {
+  border-right: 0;
+}
+
+.mobile-toggle-btn:hover {
+  background: var(--bg-hover);
+}
+
+.mobile-toggle-btn.is-active {
+  background: var(--border-ink);
+  color: #fdf6e3;
+}
+
 .btn-invite {
   background: var(--accent-orange);
   color: #fdf6e3;
@@ -358,18 +407,74 @@ input {
 }
 
 /* ============================================================================
- * WORKSPACE 4-COLUMN GRID
+ * WORKSPACE 5-COLUMN GRID (Activity + Sidebar + Editor + Resizer + Preview)
  * ============================================================================ */
 .workspace {
+  position: relative;
   display: grid;
-  grid-template-columns: 44px 230px minmax(280px, 1fr) minmax(240px, 1fr);
+  grid-template-columns:
+    44px
+    230px
+    minmax(220px, var(--editor-fr, 1fr))
+    10px
+    minmax(200px, var(--preview-fr, 1fr));
   min-height: 0;
   min-width: 0;
   overflow: hidden;
 }
 
 .workspace.is-sidebar-collapsed {
-  grid-template-columns: 44px 0px minmax(280px, 1fr) minmax(240px, 1fr);
+  grid-template-columns:
+    44px
+    0px
+    minmax(220px, var(--editor-fr, 1fr))
+    10px
+    minmax(200px, var(--preview-fr, 1fr));
+}
+
+/* Draggable Split-Pane Resizer Handle */
+.pane-resizer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-panel);
+  border-left: var(--border-width) solid var(--border-ink);
+  border-right: var(--border-width) solid var(--border-ink);
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.pane-resizer:hover,
+.pane-resizer:focus-visible {
+  background: var(--accent-blue);
+  outline: none;
+}
+
+.pane-resizer.is-dragging {
+  background: var(--accent-orange);
+}
+
+.pane-resizer-grip {
+  width: 2px;
+  height: 36px;
+  background: var(--border-ink);
+  pointer-events: none;
+}
+
+.pane-resizer:hover .pane-resizer-grip,
+.pane-resizer:focus-visible .pane-resizer-grip,
+.pane-resizer.is-dragging .pane-resizer-grip {
+  background: #fdf6e3;
+}
+
+body.is-resizing-panes {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body.is-resizing-panes .pdf-iframe {
+  pointer-events: none;
 }
 
 /* ============================================================================
@@ -789,7 +894,6 @@ input {
   min-width: 0;
   min-height: 0;
   background: var(--bg-app);
-  border-right: var(--border-width) solid var(--border-ink);
 }
 
 .editor-tabs {
@@ -903,6 +1007,52 @@ input {
 
 .editor-host .cm-activeLine {
   background: rgba(238, 232, 213, 0.55);
+}
+
+/* Inline CodeMirror 6 Compile Diagnostic Line Tints & Gutter Markers */
+.editor-host .cm-diag-gutter {
+  width: 18px;
+  min-width: 18px;
+  background: var(--bg-panel);
+}
+
+.editor-host .cm-diag-gutter .cm-gutterElement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2px;
+}
+
+.editor-host .cm-diag-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border-ink);
+  border-radius: var(--border-radius);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fdf6e3;
+  cursor: help;
+}
+
+.editor-host .cm-diag-marker--error {
+  background: var(--accent-red);
+}
+
+.editor-host .cm-diag-marker--warning {
+  background: var(--accent-yellow);
+}
+
+.editor-host .cm-diag-line--error {
+  background: rgba(220, 50, 47, 0.14);
+}
+
+.editor-host .cm-diag-line--warning {
+  background: rgba(181, 137, 0, 0.14);
 }
 
 /* Remote Yjs Peer Cursors — Flat Colored Flags with 1px solid #073642 border */
@@ -1659,6 +1809,88 @@ input {
   font-weight: 600;
 }
 
+/* Recent Rooms List */
+.fp-recent-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fp-recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fp-recent-item {
+  display: flex;
+  align-items: stretch;
+  border: var(--border-width) solid var(--border-ink);
+  border-radius: var(--border-radius);
+  background: var(--bg-app);
+  overflow: hidden;
+}
+
+.fp-recent-join {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--text-primary);
+  border: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+
+.fp-recent-join:hover {
+  background: var(--bg-panel);
+}
+
+.fp-recent-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fp-recent-time {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.fp-recent-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  padding: 0;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  border: 0;
+  border-left: var(--border-width) solid var(--border-ink);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.fp-recent-remove:hover {
+  background: var(--accent-red);
+  color: #fdf6e3;
+}
+
 /* Feature Pillars Section */
 .fp-section {
   display: flex;
@@ -1899,5 +2131,66 @@ input {
 
   .fp-spec-cell:last-child {
     border-bottom: 0;
+  }
+}
+
+/* ============================================================================
+ * RESPONSIVE EDITOR LAYOUT (<= 900px)
+ * ============================================================================ */
+@media (max-width: 900px) {
+  .top-bar {
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .room-badge,
+  .peers-strip,
+  .btn-github--icon {
+    display: none;
+  }
+
+  .mobile-view-toggle {
+    display: inline-flex;
+  }
+
+  .top-bar-actions .btn {
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .workspace,
+  .workspace.is-sidebar-collapsed {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+
+  .explorer-sidebar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 44px;
+    width: min(260px, calc(100vw - 44px));
+    z-index: 30;
+    border-right: var(--border-width) solid var(--border-ink);
+  }
+
+  .workspace.is-sidebar-collapsed .explorer-sidebar {
+    display: none;
+  }
+
+  .pane-resizer {
+    display: none;
+  }
+
+  .workspace[data-mobile-pane='editor'] .preview-pane {
+    display: none;
+  }
+
+  .workspace[data-mobile-pane='pdf'] .editor-group {
+    display: none;
+  }
+
+  .status-bar {
+    padding: 0 8px;
+    font-size: 10.5px;
   }
 }
