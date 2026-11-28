@@ -7,7 +7,7 @@
  */
 
 const CACHE_PREFIX = 'web-latex-wasm-';
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
 
 /**
  * Determine whether a fetch request targets a cacheable `/wasm/` asset.
@@ -65,7 +65,12 @@ async function handleWasmFetch(request) {
     try {
       const cached = await cache.match(cacheKey, { ignoreVary: true });
       if (cached) {
-        return cached;
+        const cachedCt = (cached.headers.get('content-type') || '').toLowerCase();
+        if (!cachedCt.includes('text/html')) {
+          return cached;
+        }
+        // Evict any poisoned HTML fallback entry and refetch from network
+        await cache.delete(cacheKey, { ignoreVary: true });
       }
     } catch {
       // Fall through to network fetch if cache lookup fails

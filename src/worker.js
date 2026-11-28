@@ -144,30 +144,57 @@ async function areAssetsInCacheStorage(urls) {
  * @returns {Promise<Response>}
  */
 async function fetchAsset(url) {
-  let response;
-  try {
-    const fetchOpts = isCrossOriginUrl(url)
-      ? { mode: 'cors', credentials: 'omit' }
-      : undefined;
-    response = fetchOpts ? await fetch(url, fetchOpts) : await fetch(url);
-  } catch (err) {
-    const netErr = new Error(`Network error fetching ${url}: ${err?.message || err}`);
-    netErr.errorType = 'NETWORK';
-    throw netErr;
+  const doFetch = async (bypassCache = false) => {
+    let response;
+    try {
+      const fetchOpts = isCrossOriginUrl(url)
+        ? { mode: 'cors', credentials: 'omit', ...(bypassCache ? { cache: 'reload' } : {}) }
+        : bypassCache
+          ? { cache: 'reload' }
+          : undefined;
+      response = fetchOpts ? await fetch(url, fetchOpts) : await fetch(url);
+    } catch (err) {
+      const netErr = new Error(`Network error fetching ${url}: ${err?.message || err}`);
+      netErr.errorType = 'NETWORK';
+      throw netErr;
+    }
+    if (response.type === 'opaque') {
+      const corsErr = new Error(
+        `Opaque CORS response fetching ${url}. Ensure CORS headers are enabled on the WASM host.`
+      );
+      corsErr.errorType = 'NETWORK';
+      throw corsErr;
+    }
+    if (!response.ok) {
+      const httpErr = new Error(`Failed to fetch ${url} (HTTP ${response.status})`);
+      httpErr.errorType = 'NETWORK';
+      throw httpErr;
+    }
+    return response;
+  };
+
+  let response = await doFetch(false);
+  let contentType = (response.headers.get('content-type') || '').toLowerCase();
+
+  // If a stale Service Worker or HTTP cache returned an HTML SPA fallback, evict and retry once
+  if (contentType.includes('text/html')) {
+    if (typeof self !== 'undefined' && 'caches' in self) {
+      try {
+        const keys = await self.caches.keys();
+        await Promise.all(
+          keys.map(async (k) => {
+            const c = await self.caches.open(k);
+            await c.delete(url, { ignoreVary: true });
+          })
+        );
+      } catch {
+        // Ignore cache eviction errors
+      }
+    }
+    response = await doFetch(true);
+    contentType = (response.headers.get('content-type') || '').toLowerCase();
   }
-  if (response.type === 'opaque') {
-    const corsErr = new Error(
-      `Opaque CORS response fetching ${url}. Ensure CORS headers are enabled on the WASM host.`
-    );
-    corsErr.errorType = 'NETWORK';
-    throw corsErr;
-  }
-  if (!response.ok) {
-    const httpErr = new Error(`Failed to fetch ${url} (HTTP ${response.status})`);
-    httpErr.errorType = 'NETWORK';
-    throw httpErr;
-  }
-  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+
   if (contentType.includes('text/html')) {
     const htmlErr = new Error(
       `WASM asset not found at ${url} (server returned HTML fallback). Place the 5 BusyTeX files in public/wasm/ or set VITE_WASM_BASE_URL in .env.local.`
