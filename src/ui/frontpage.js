@@ -1,4 +1,5 @@
 import { normalizeRoomInput } from '../collaboration.js';
+import * as persistenceMod from '../persistence.js';
 import { safeStorageGet, safeStorageSet } from './utils.js';
 
 const RECENT_ROOMS_KEY = 'weblatex:recent-rooms';
@@ -144,6 +145,7 @@ export function createFrontpageController({
   function removeRecentRoom(roomId) {
     const updated = loadRecentRooms().filter((r) => r.roomId !== roomId);
     saveRecentRooms(updated);
+    Promise.resolve(persistenceMod.deletePersistedRoom?.(roomId)).catch(() => {});
     renderRecentRooms();
   }
 

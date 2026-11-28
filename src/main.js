@@ -50,6 +50,13 @@ function formatTransportMode(mode) {
   return TRANSPORT_MODE_LABELS[mode] || mode;
 }
 
+function getPdfFilename(texFile = DEFAULT_MAIN_FILE) {
+  const raw = typeof texFile === 'string' && texFile.trim() ? texFile.trim() : DEFAULT_MAIN_FILE;
+  const base = raw.split('/').pop() || DEFAULT_MAIN_FILE;
+  const stem = base.replace(/\.tex$/i, '') || 'main';
+  return `${stem}.pdf`;
+}
+
 function bootstrap() {
   // --- DOM References ---
   const frontpageEl = document.getElementById('frontpage');
@@ -60,12 +67,18 @@ function bootstrap() {
   const peersStatusDotEl = document.getElementById('peers-status-dot');
   const peersAvatarsEl = document.getElementById('peers-avatars');
   const compileBtn = document.getElementById('btn-compile');
+  const compileBtnLabelEl = document.getElementById('btn-compile-label');
   const cancelCompileBtn = document.getElementById('btn-cancel-compile');
   const placeholderCompileBtn = document.getElementById('btn-placeholder-compile');
   const inviteBtn = document.getElementById('btn-invite');
   const exportBtn = document.getElementById('btn-export');
   const settingsRoomIdEl = document.getElementById('settings-room-id');
   const settingsCopyBtn = document.getElementById('btn-settings-copy');
+  const compileTargetSelectEl = document.getElementById('compile-target-select');
+  const pdfStatusLabelEl = document.getElementById('pdf-status-label');
+  const placeholderPdfNameEl = document.getElementById('placeholder-pdf-name');
+  const downloadPdfBtn = document.getElementById('btn-download-pdf');
+  const openPdfBtn = document.getElementById('btn-open-pdf');
   const pdfPlaceholderEl = document.getElementById('pdf-placeholder');
   const pdfFrameEl = document.getElementById('pdf-preview');
   const statusP2pEl = document.getElementById('status-p2p');
@@ -164,6 +177,22 @@ function bootstrap() {
     onOpenFile: (filename) => editor.openFile(filename),
     onCloseTab: (filename) => editor.closeTab(filename),
     onRenderTabs: () => editor.renderTabs(),
+    onRenameFile: (oldName, newName) => {
+      const session = activeSession;
+      if (!session) return;
+      if (session.compileTarget === oldName) {
+        session.compileTarget = /\.tex$/i.test(newName) ? newName : DEFAULT_MAIN_FILE;
+      }
+      syncCompileTargetOptions(session);
+    },
+    onDeleteFile: (deletedName) => {
+      const session = activeSession;
+      if (!session) return;
+      if (session.compileTarget === deletedName) {
+        session.compileTarget = DEFAULT_MAIN_FILE;
+      }
+      syncCompileTargetOptions(session);
+    },
     showToast,
   });
 
@@ -202,6 +231,16 @@ function bootstrap() {
       renderWasmStatus();
       if (wasmStage === 'ready') {
         settings.queryServiceWorkerCache();
+      }
+    },
+    onTelemetry(telemetry) {
+      if (typeof window !== 'undefined') {
+        window.__webLatexLastTelemetry = {
+          ...telemetry,
+          timestamp: Date.now(),
+          roomId: activeSession?.roomId || null,
+          mainFile: activeSession?.compileTarget || DEFAULT_MAIN_FILE,
+        };
       }
     },
   });
@@ -296,11 +335,96 @@ function bootstrap() {
   }
 
   // --- Compile Controls & Manual Build ---
+  function updatePdfToolbar(session = activeSession) {
+    const targetTex = session?.compileTarget || DEFAULT_MAIN_FILE;
+    const targetPdfName = getPdfFilename(targetTex);
+    const builtPdfName = getPdfFilename(session?.pdfTargetFile || targetTex);
+    const hasPdf = Boolean(
+      session && (session.pdfUrl || (session.pdfBytes && session.pdfBytes.byteLength > 0))
+    );
+
+    if (placeholderPdfNameEl) {
+      placeholderPdfNameEl.textContent = targetPdfName;
+    }
+
+    if (downloadPdfBtn) {
+      downloadPdfBtn.disabled = !hasPdf;
+      downloadPdfBtn.title = hasPdf ? `Download ${builtPdfName}` : 'Compile a PDF first';
+    }
+
+    if (openPdfBtn) {
+      openPdfBtn.disabled = !hasPdf;
+      openPdfBtn.title = hasPdf ? `Open ${builtPdfName} in a new tab` : 'Compile a PDF first';
+    }
+
+    if (pdfStatusLabelEl) {
+      if (hasPdf) {
+        const pageSuffix =
+          typeof session.pdfPageCount === 'number' && session.pdfPageCount > 0
+            ? ` · ${session.pdfPageCount} ${session.pdfPageCount === 1 ? 'page' : 'pages'}`
+            : '';
+        pdfStatusLabelEl.textContent = `${builtPdfName}${pageSuffix}`;
+        pdfStatusLabelEl.title = `${builtPdfName}${pageSuffix}`;
+      } else {
+        pdfStatusLabelEl.textContent = `${targetPdfName} · Not built`;
+        pdfStatusLabelEl.title = `${targetPdfName} · Not built`;
+      }
+    }
+  }
+
+  function syncCompileTargetOptions(session = activeSession, files = null) {
+    if (!session) {
+      if (compileTargetSelectEl) {
+        compileTargetSelectEl.textContent = '';
+        const opt = document.createElement('option');
+        opt.value = DEFAULT_MAIN_FILE;
+        opt.textContent = DEFAULT_MAIN_FILE;
+        compileTargetSelectEl.appendChild(opt);
+        compileTargetSelectEl.value = DEFAULT_MAIN_FILE;
+      }
+      updatePdfToolbar(null);
+      return;
+    }
+
+    const fileList = Array.isArray(files) ? files : session.collab.listFiles();
+    const texFiles = [
+      DEFAULT_MAIN_FILE,
+      ...fileList
+        .filter((f) => f && f.type !== 'binary' && /\.tex$/i.test(f.name) && f.name !== DEFAULT_MAIN_FILE)
+        .map((f) => f.name),
+    ];
+
+    if (!texFiles.includes(session.compileTarget)) {
+      session.compileTarget = DEFAULT_MAIN_FILE;
+    }
+
+    if (compileTargetSelectEl) {
+      compileTargetSelectEl.textContent = '';
+      for (const texName of texFiles) {
+        const opt = document.createElement('option');
+        opt.value = texName;
+        opt.textContent = texName;
+        compileTargetSelectEl.appendChild(opt);
+      }
+      compileTargetSelectEl.value = session.compileTarget;
+    }
+
+    updatePdfToolbar(session);
+  }
+
   function setCompilingUiState(compiling) {
     if (compileBtn) {
       compileBtn.disabled = compiling;
       compileBtn.classList.toggle('is-compiling', compiling);
-      compileBtn.textContent = compiling ? 'COMPILING...' : 'COMPILE (Ctrl+Enter)';
+      if (compileBtnLabelEl) {
+        compileBtnLabelEl.textContent = compiling ? 'COMPILING...' : 'COMPILE';
+      } else {
+        compileBtn.textContent = compiling ? 'COMPILING...' : 'COMPILE';
+      }
+      const shortcutEl = compileBtn.querySelector('.compile-shortcut');
+      if (shortcutEl) {
+        shortcutEl.hidden = compiling;
+      }
     }
     if (cancelCompileBtn) {
       cancelCompileBtn.hidden = !compiling;
@@ -320,6 +444,13 @@ function bootstrap() {
     if (pdfPlaceholderEl) {
       pdfPlaceholderEl.hidden = false;
     }
+    if (activeSession) {
+      activeSession.pdfUrl = null;
+      activeSession.pdfBytes = null;
+      activeSession.pdfPageCount = null;
+      activeSession.pdfTargetFile = null;
+    }
+    updatePdfToolbar(activeSession);
   }
 
   function handleLocalSave() {
@@ -345,13 +476,16 @@ function bootstrap() {
     const session = activeSession;
     if (!session || compiler.isCompiling()) return;
 
+    const targetFile = session.compileTarget || DEFAULT_MAIN_FILE;
+    const targetPdfName = getPdfFilename(targetFile);
+
     editor.flushAuxEditorSave(session);
     setCompilingUiState(true);
-    drawer.setSummary('warn', 'BUILD', 'Compiling main.tex in Web Worker...');
+    drawer.setSummary('warn', 'BUILD', `Compiling ${targetFile} in Web Worker...`);
 
     try {
       const snapshot = session.collab.getSnapshot();
-      const result = await compiler.compile(snapshot, { mainFile: DEFAULT_MAIN_FILE });
+      const result = await compiler.compile(snapshot, { mainFile: targetFile });
 
       if (activeSession !== session) return;
 
@@ -365,12 +499,16 @@ function bootstrap() {
       editor.applyDiagnostics(session, diagnostics);
 
       if (result.ok && result.pdfUrl) {
+        session.pdfUrl = result.pdfUrl;
         session.pdfBytes = result.pdfBytes || compiler.getLastPdfBytes();
+        session.pdfPageCount = typeof result.pageCount === 'number' ? result.pageCount : null;
+        session.pdfTargetFile = targetFile;
         if (pdfPlaceholderEl) pdfPlaceholderEl.hidden = true;
         if (pdfFrameEl) {
           pdfFrameEl.hidden = false;
           pdfFrameEl.src = result.pdfUrl;
         }
+        updatePdfToolbar(session);
         const warnCount = diagnostics.filter((d) => d.severity === 'warning').length;
         const duration = Math.round(result.durationMs || 0);
         const pagePart =
@@ -380,7 +518,7 @@ function bootstrap() {
         drawer.setSummary(
           warnCount > 0 ? 'warn' : 'ok',
           'OK',
-          `main.pdf built in ${duration}ms (${pagePart}0 errors, ${warnCount} warning${warnCount === 1 ? '' : 's'})`
+          `${targetPdfName} built in ${duration}ms (${pagePart}0 errors, ${warnCount} warning${warnCount === 1 ? '' : 's'})`
         );
       } else if (result?.timedOut) {
         drawer.setSummary('error', 'TIME', 'Compilation timed out — worker restarted');
@@ -405,7 +543,7 @@ function bootstrap() {
       }
       const msg = err instanceof Error ? err.message : String(err);
       const isTimeout = Boolean(err && typeof err === 'object' && err.timedOut);
-      const errorDiag = [{ severity: 'error', file: DEFAULT_MAIN_FILE, line: null, message: msg }];
+      const errorDiag = [{ severity: 'error', file: targetFile, line: null, message: msg }];
       drawer.setSummary('error', isTimeout ? 'TIME' : 'ERR', `Compiler error: ${msg}`);
       drawer.renderDiagnostics({ ok: false, log: msg, diagnostics: errorDiag });
       editor.applyDiagnostics(session, errorDiag);
@@ -443,7 +581,9 @@ function bootstrap() {
     explorer.cleanupDom();
     if (peersAvatarsEl) peersAvatarsEl.textContent = '';
 
+    compiler.clearLastPdf?.();
     resetPdfPreview();
+    syncCompileTargetOptions(null);
     drawer.reset();
     if (!compiler.isCompiling()) {
       setCompilingUiState(false);
@@ -501,8 +641,12 @@ function bootstrap() {
       binaryPreviewUrl: null,
       openTabs: [DEFAULT_MAIN_FILE],
       activeFile: DEFAULT_MAIN_FILE,
+      compileTarget: DEFAULT_MAIN_FILE,
       renamingFile: null,
+      pdfUrl: null,
       pdfBytes: null,
+      pdfPageCount: null,
+      pdfTargetFile: null,
       unsubFiles: null,
       unsubPeers: null,
       unsubConnection: null,
@@ -530,6 +674,8 @@ function bootstrap() {
         session.openTabs.unshift(DEFAULT_MAIN_FILE);
       }
 
+      syncCompileTargetOptions(session, files);
+
       if (!existingNames.has(session.activeFile)) {
         editor.openFile(DEFAULT_MAIN_FILE);
         return;
@@ -554,9 +700,11 @@ function bootstrap() {
       renderConnectionStatus(status);
     });
 
+    const initialFiles = collab.listFiles();
     settings.renderUserControls();
     editor.renderTabs();
-    explorer.renderFileList(collab.listFiles());
+    explorer.renderFileList(initialFiles);
+    syncCompileTargetOptions(session, initialFiles);
     renderPeers(collab.getPeers());
     renderConnectionStatus(collab.getConnectionStatus());
     renderWasmStatus();
@@ -614,6 +762,51 @@ function bootstrap() {
   cancelCompileBtn?.addEventListener('click', handleCancelCompile);
   placeholderCompileBtn?.addEventListener('click', runManualCompile);
 
+  compileTargetSelectEl?.addEventListener('change', () => {
+    const session = activeSession;
+    if (!session) return;
+    session.compileTarget = compileTargetSelectEl.value || DEFAULT_MAIN_FILE;
+    updatePdfToolbar(session);
+  });
+
+  downloadPdfBtn?.addEventListener('click', () => {
+    const session = activeSession;
+    if (!session) return;
+    const pdfName = getPdfFilename(session.pdfTargetFile || session.compileTarget);
+    const url = session.pdfUrl || compiler.getLastPdfUrl();
+    if (url) {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = pdfName;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      return;
+    }
+    if (session.pdfBytes && session.pdfBytes.byteLength > 0) {
+      const blob = new Blob([session.pdfBytes], { type: 'application/pdf' });
+      const tmpUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = tmpUrl;
+      link.download = pdfName;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(tmpUrl), 1000);
+    }
+  });
+
+  openPdfBtn?.addEventListener('click', () => {
+    const session = activeSession;
+    if (!session) return;
+    const url = session.pdfUrl || compiler.getLastPdfUrl();
+    if (url) {
+      window.open(url, '_blank');
+    }
+  });
+
   window.addEventListener('keydown', (e) => {
     if (!activeSession) return;
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -631,7 +824,7 @@ function bootstrap() {
     editor.flushAuxEditorSave(session);
     try {
       const result = await exportProjectZip({
-        filesMap: session.collab.filesMap,
+        filesMap: session.collab.getSnapshot(),
         mainTex: session.collab.mainText.toString(),
         pdfBytes: session.pdfBytes,
         filename: 'project.zip',

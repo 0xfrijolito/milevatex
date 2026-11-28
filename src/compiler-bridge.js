@@ -51,6 +51,7 @@
  * @property {() => Promise<void>} init
  * @property {(filesSnapshot: FilesSnapshot, opts?: CompileOptions) => Promise<CompileResult>} compile
  * @property {() => boolean} cancel
+ * @property {() => void} clearLastPdf
  * @property {() => Uint8Array | null} getLastPdfBytes
  * @property {() => string | null} getLastPdfUrl
  * @property {() => boolean} isCompiling
@@ -222,6 +223,7 @@ export function createCompilerBridge(options = {}) {
 
   function settleInitSuccess() {
     isReady = true;
+    initWaitPromise = null;
     if (resolveInitWait) {
       const resolve = resolveInitWait;
       resolveInitWait = null;
@@ -230,14 +232,18 @@ export function createCompilerBridge(options = {}) {
     }
   }
 
-  function settleInitFailure(message) {
+  function settleInitFailure(message, errorType) {
     isReady = false;
     initWaitPromise = null;
     if (rejectInitWait) {
       const reject = rejectInitWait;
       resolveInitWait = null;
       rejectInitWait = null;
-      reject(new Error(message || 'Compiler initialization failed'));
+      const err = new Error(message || 'Compiler initialization failed');
+      if (errorType) {
+        err.errorType = errorType;
+      }
+      reject(err);
     }
   }
 
@@ -333,7 +339,7 @@ export function createCompilerBridge(options = {}) {
         if (msg.stage === 'ready') {
           settleInitSuccess();
         } else if (msg.stage === 'error' && !isReady) {
-          settleInitFailure(msg.message);
+          settleInitFailure(msg.message, msg.errorType);
         }
         return;
       }
@@ -426,36 +432,49 @@ export function createCompilerBridge(options = {}) {
     return currentWorker;
   }
 
-  return {
-    async init() {
-      if (isReady && worker) return;
+  const bridge = {
+    init() {
+      if (isReady && worker) return Promise.resolve();
       if (initWaitPromise) return initWaitPromise;
+      if (destroyed) return Promise.reject(new Error('Compiler bridge has been destroyed'));
 
-      const swStatus = await queryServiceWorkerCacheStatus(wasmBaseUrl);
-      if (swStatus && typeof swStatus.cached === 'boolean') {
-        lastKnownCached = swStatus.cached;
-      }
-
-      const w = ensureWorker();
-      initWaitPromise = new Promise((resolve, reject) => {
+      const p = new Promise((resolve, reject) => {
         resolveInitWait = resolve;
         rejectInitWait = reject;
       });
+      initWaitPromise = p;
 
-      emitStatus(
-        'loading',
-        lastKnownCached,
-        lastKnownCached
-          ? 'Loading WASM pdflatex from cache...'
-          : 'Loading WASM pdflatex engine...'
-      );
-      w.postMessage({ type: 'INIT', wasmBaseUrl });
+      queryServiceWorkerCacheStatus(wasmBaseUrl)
+        .then((swStatus) => {
+          if (destroyed || initWaitPromise !== p) return;
+          if (swStatus && typeof swStatus.cached === 'boolean') {
+            lastKnownCached = swStatus.cached;
+          }
+
+          const w = ensureWorker();
+          emitStatus(
+            'loading',
+            lastKnownCached,
+            lastKnownCached
+              ? 'Loading WASM pdflatex from cache...'
+              : 'Loading WASM pdflatex engine...'
+          );
+          w.postMessage({ type: 'INIT', wasmBaseUrl });
+        })
+        .catch((err) => {
+          if (initWaitPromise === p) {
+            settleInitFailure(err?.message || 'Compiler initialization failed', err?.errorType);
+          }
+        });
 
       return initWaitPromise;
     },
 
     compile(filesSnapshot, opts = {}) {
-      const w = ensureWorker();
+      if (destroyed) {
+        throw new Error('Compiler bridge has been destroyed');
+      }
+
       const requestId = `compile-${++requestCounter}-${Date.now()}`;
       const mainFile = opts.mainFile || 'main.tex';
       const rawTimeout = opts.timeoutMs === undefined ? DEFAULT_COMPILE_TIMEOUT_MS : opts.timeoutMs;
@@ -464,43 +483,121 @@ export function createCompilerBridge(options = {}) {
           ? rawTimeout
           : null;
 
-      // Ensure worker has the resolved wasmBaseUrl even if compile() is called before init()
-      if (!isReady && !initWaitPromise) {
-        w.postMessage({ type: 'INIT', wasmBaseUrl });
-      }
-
-      activeCompiles += 1;
-      emitStatus('compiling', lastKnownCached, `Compiling ${mainFile}...`);
-
       const safeFiles = cloneFilesSnapshot(filesSnapshot);
       const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      activeCompiles += 1;
 
       return new Promise((resolve, reject) => {
-        let timer = null;
-        if (effectiveTimeoutMs !== null) {
-          timer = setTimeout(() => {
-            if (!pending.has(requestId)) return;
-            const seconds =
-              effectiveTimeoutMs >= 1000
-                ? `${Math.round(effectiveTimeoutMs / 100) / 10}s`
-                : `${effectiveTimeoutMs}ms`;
-            abortPendingCompiles({
-              cancelled: false,
-              timedOut: true,
-              message: `Compilation timed out after ${seconds}`,
-              statusStage: 'error',
-              emitTelemetry: true,
-            });
-          }, effectiveTimeoutMs);
-        }
-
-        pending.set(requestId, { resolve, reject, mainFile, startedAt, timer });
-        w.postMessage({
-          type: 'COMPILE',
-          requestId,
+        const entry = {
+          resolve,
+          reject,
           mainFile,
-          files: safeFiles,
-        });
+          startedAt,
+          timer: null,
+        };
+        pending.set(requestId, entry);
+
+        const dispatchCompile = () => {
+          // Entry may have been cancelled, errored, or bridge destroyed while awaiting init()
+          if (destroyed || !pending.has(requestId)) {
+            return;
+          }
+
+          let w;
+          try {
+            w = ensureWorker();
+          } catch (err) {
+            pending.delete(requestId);
+            activeCompiles = Math.max(0, activeCompiles - 1);
+            reject(err instanceof Error ? err : new Error(String(err)));
+            return;
+          }
+
+          entry.startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          emitStatus('compiling', lastKnownCached, `Compiling ${mainFile}...`);
+
+          // Start compile timeout strictly for the actual compilation execution (not WASM download/init)
+          if (effectiveTimeoutMs !== null) {
+            entry.timer = setTimeout(() => {
+              if (!pending.has(requestId)) return;
+              const seconds =
+                effectiveTimeoutMs >= 1000
+                  ? `${Math.round(effectiveTimeoutMs / 100) / 10}s`
+                  : `${effectiveTimeoutMs}ms`;
+              abortPendingCompiles({
+                cancelled: false,
+                timedOut: true,
+                message: `Compilation timed out after ${seconds}`,
+                statusStage: 'error',
+                emitTelemetry: true,
+              });
+            }, effectiveTimeoutMs);
+          }
+
+          w.postMessage({
+            type: 'COMPILE',
+            requestId,
+            mainFile,
+            files: safeFiles,
+          });
+        };
+
+        if (isReady && worker) {
+          dispatchCompile();
+        } else {
+          // Wait for download/initialization without running the compile timeout;
+          // pending entry + activeCompiles remain active so isCompiling() is true and cancel() aborts cleanly.
+          bridge.init().then(
+            () => {
+              dispatchCompile();
+            },
+            (initErr) => {
+              if (!pending.has(requestId)) return;
+              pending.delete(requestId);
+              activeCompiles = Math.max(0, activeCompiles - 1);
+
+              const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+              const durationMs = Math.max(0, Math.round(now - entry.startedAt));
+              const message = initErr?.message || 'Failed to initialize WASM compiler';
+              /** @type {CompilerErrorType} */
+              const errorType =
+                initErr?.errorType === 'NETWORK' ||
+                /network|fetch|http|cors|html fallback/i.test(message)
+                  ? 'NETWORK'
+                  : 'SYSTEM_WASM';
+              /** @type {CompilerTelemetryEvent} */
+              const telemetry = {
+                status: 'error',
+                durationMs,
+                missingPackages: [],
+                errorType,
+              };
+              onTelemetry(telemetry);
+              resolve({
+                ok: false,
+                pdfUrl: lastPdfUrl,
+                pdfBytes: null,
+                pageCount: null,
+                cancelled: false,
+                timedOut: false,
+                log: message,
+                diagnostics: [
+                  {
+                    severity: 'error',
+                    file: mainFile,
+                    line: null,
+                    message,
+                    raw: message,
+                  },
+                ],
+                durationMs,
+                missingPackages: [],
+                errorType,
+                telemetry,
+              });
+            }
+          );
+        }
       });
     },
 
@@ -516,6 +613,11 @@ export function createCompilerBridge(options = {}) {
         emitTelemetry: false,
       });
       return true;
+    },
+
+    clearLastPdf() {
+      revokePreviousPdfUrl();
+      lastPdfBytes = null;
     },
 
     getLastPdfBytes() {
@@ -545,4 +647,6 @@ export function createCompilerBridge(options = {}) {
       terminateAndResetWorker('Compiler bridge destroyed');
     },
   };
+
+  return bridge;
 }

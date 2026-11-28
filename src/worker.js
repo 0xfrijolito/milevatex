@@ -27,7 +27,7 @@
 const PROJECT_DIR = '/project';
 const PDFLATEX_FMT = '/texlive/texmf-dist/texmf-var/web2c/pdftex/pdflatex.fmt';
 const BUSYTEX_MEM_HEADER_SIZE = 2 ** 26; // 64 MiB static data segment snapshot
-const MAX_RERUN_PASSES = 2;
+const MAX_RERUN_PASSES = 3;
 
 const TEX_ENV = Object.freeze({
   TEXMFDIST: '/texlive/texmf-dist:/texmf/texmf-dist',
@@ -488,7 +488,7 @@ async function instantiateBusytexModule(bundle) {
   const initializedModule = await busytexFactory(Module);
   mountTexliveExtraOverlay(initializedModule.FS, texliveExtraEntries);
   installLatinModernFontMapFallbacks(initializedModule.FS);
-  const memHeader = Uint8Array.from(initializedModule.HEAPU8.slice(0, BUSYTEX_MEM_HEADER_SIZE));
+  const memHeader = initializedModule.HEAPU8.slice(0, BUSYTEX_MEM_HEADER_SIZE);
   return { Module: initializedModule, memHeader };
 }
 
@@ -646,38 +646,45 @@ async function ensureEngineInitialized(wasmBaseUrl) {
         : 'Downloading WASM pdflatex & TeX Live bundle...',
     });
 
-    const [busytexJsResp, wasmResp, texliveJsResp, texliveDataResp, texliveExtraResp] = await Promise.all([
+    // Stage 1: Fetch and process the small assets in parallel first so large binary
+    // payloads (busytex.wasm + texlive-basic.data) are not held in RAM simultaneously
+    // across the Service Worker and Web Worker.
+    const [busytexJsResp, texliveJsResp, texliveExtraResp] = await Promise.all([
       fetchAsset(assetUrls.busytexJs),
-      fetchAsset(assetUrls.busytexWasm),
       fetchAsset(assetUrls.texliveJs),
-      fetchAsset(assetUrls.texliveData),
       fetchAsset(assetUrls.texliveExtraTar),
     ]);
 
-    const wasmCompilePromise = (async () => {
+    const [busytexJsSource, texliveJsSource, texliveExtraEntries] = await Promise.all([
+      busytexJsResp.text(),
+      texliveJsResp.text(),
+      texliveExtraResp
+        .arrayBuffer()
+        .then((buf) => decompressGzipIfNeeded(buf))
+        .then((tarBytes) => parseUstarTar(tarBytes)),
+    ]);
+
+    // Stage 2: Fetch and compile busytex.wasm (29 MB) before fetching the 100 MB data bundle
+    let wasmModule;
+    {
+      const wasmResp = await fetchAsset(assetUrls.busytexWasm);
       if (typeof WebAssembly.compileStreaming === 'function') {
         try {
-          return await WebAssembly.compileStreaming(wasmResp.clone());
+          wasmModule = await WebAssembly.compileStreaming(wasmResp.clone());
+          wasmResp.body?.cancel?.().catch?.(() => {});
         } catch {
           // Fallback if server omits application/wasm MIME type
         }
       }
-      const bytes = await wasmResp.arrayBuffer();
-      return WebAssembly.compile(bytes);
-    })();
+      if (!wasmModule) {
+        const bytes = await wasmResp.arrayBuffer();
+        wasmModule = await WebAssembly.compile(bytes);
+      }
+    }
 
-    const texliveExtraEntriesPromise = texliveExtraResp
-      .arrayBuffer()
-      .then((buf) => decompressGzipIfNeeded(buf))
-      .then((tarBytes) => parseUstarTar(tarBytes));
-
-    const [busytexJsSource, wasmModule, texliveJsSource, texliveDataBuffer, texliveExtraEntries] = await Promise.all([
-      busytexJsResp.text(),
-      wasmCompilePromise,
-      texliveJsResp.text(),
-      texliveDataResp.arrayBuffer(),
-      texliveExtraEntriesPromise,
-    ]);
+    // Stage 3: Fetch and read texlive-basic.data (100 MB) as ArrayBuffer
+    const texliveDataResp = await fetchAsset(assetUrls.texliveData);
+    const texliveDataBuffer = await texliveDataResp.arrayBuffer();
 
     let busytexFactory;
     try {
@@ -730,6 +737,7 @@ async function ensureEngineInitialized(wasmBaseUrl) {
     postStatus('error', {
       cached: false,
       message: err?.message || 'Failed to initialize WASM LaTeX compiler',
+      errorType: err?.errorType === 'NETWORK' ? 'NETWORK' : 'SYSTEM_WASM',
     });
     throw err;
   });
@@ -1057,7 +1065,11 @@ export function parseLatexLog(logText, defaultFile = 'main.tex') {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    if (/Rerun to get (?:cross-references|outlines|citations) right|Label\(s\) may have changed/i.test(line)) {
+    if (
+      /Rerun to get (?:cross-references|outlines|citations) right|Rerun to get \/PageLabels|Label\(s\) may have changed|Table widths have changed|Rerun LaTeX/i.test(
+        line
+      )
+    ) {
       needsRerun = true;
     }
 
@@ -1130,7 +1142,7 @@ export function parseLatexLog(logText, defaultFile = 'main.tex') {
     }
 
     // 2. File-line-error style (`./main.tex:12: Undefined control sequence.`)
-    const fleMatch = line.match(/^(?:\.\/)?([^:\s]+\.tex):(\d+):\s*(.+)$/);
+    const fleMatch = line.match(/^(?:\.\/)?([^:\s]+\.(?:tex|sty|cls|bib|def|clo)):(\d+):\s*(.+)$/i);
     if (fleMatch) {
       const file = normalizeLogFilePath(fleMatch[1]);
       const lineNum = Number.parseInt(fleMatch[2], 10);
@@ -1407,13 +1419,17 @@ async function executeCompile(files, mainFile = 'main.tex') {
       parsed = parseLatexLog(logText, safeMainRel);
     }
 
-    // Automatic follow-up pass when cross-references / TOC / citations need stabilization
-    if (
+    // Automatic follow-up passes when cross-references / TOC / hyperref / longtable / citations need stabilization
+    let passCount = 1;
+    let needsPostBibtexPass = ranBibtex;
+    while (
       passResult.exitCode === 0 &&
       !parsed.hasErrors &&
-      (parsed.needsRerun || ranBibtex) &&
-      MAX_RERUN_PASSES > 1
+      (parsed.needsRerun || needsPostBibtexPass) &&
+      passCount < MAX_RERUN_PASSES
     ) {
+      needsPostBibtexPass = false;
+      passCount++;
       FS.chdir(workDir);
       passResult = runSinglePdflatexPass(state, pdflatexArgs);
       logText = readTextIfExists(logPath) || passResult.stdout || passResult.stderr || '';

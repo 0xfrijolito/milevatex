@@ -1,4 +1,8 @@
 import { SOLARIZED_PEER_COLORS } from '../collaboration.js';
+import { safeStorageGet, safeStorageSet } from './utils.js';
+
+const BORDER_WIDTH_KEY = 'weblatex:border-width';
+const ALLOWED_BORDER_WIDTHS = new Set(['1px', '2px', '3px']);
 
 export function createSettingsController({
   elements,
@@ -168,7 +172,7 @@ export function createSettingsController({
   function registerServiceWorker() {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker
-        .register('/sw.js')
+        .register('./sw.js')
         .then(() => queryServiceWorkerCache())
         .catch(() => {
           if (settingsCacheInfoEl) settingsCacheInfoEl.textContent = 'SW registration skipped';
@@ -176,6 +180,17 @@ export function createSettingsController({
         });
     } else {
       onFrontpageCacheLabel('Unavailable');
+    }
+  }
+
+  function applyBorderWidth(width, { persist = false } = {}) {
+    const normalized = ALLOWED_BORDER_WIDTHS.has(width) ? width : '2px';
+    document.documentElement.style.setProperty('--border-width', normalized);
+    borderWeightControlsEl?.querySelectorAll('.seg-btn').forEach((el) => {
+      el.classList.toggle('is-active', el.dataset.border === normalized);
+    });
+    if (persist) {
+      safeStorageSet(BORDER_WIDTH_KEY, normalized);
     }
   }
 
@@ -200,15 +215,16 @@ export function createSettingsController({
   borderWeightControlsEl?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-border]');
     if (!btn) return;
-    const width = btn.dataset.border;
-    document.documentElement.style.setProperty('--border-width', width);
-    borderWeightControlsEl.querySelectorAll('.seg-btn').forEach((el) => {
-      el.classList.toggle('is-active', el === btn);
-    });
+    applyBorderWidth(btn.dataset.border, { persist: true });
   });
 
   refreshCacheBtn?.addEventListener('click', () => queryServiceWorkerCache());
   clearCacheBtn?.addEventListener('click', () => clearServiceWorkerCache());
+
+  const savedBorderWidth = safeStorageGet(BORDER_WIDTH_KEY);
+  if (savedBorderWidth && ALLOWED_BORDER_WIDTHS.has(savedBorderWidth)) {
+    applyBorderWidth(savedBorderWidth, { persist: false });
+  }
 
   applySidebarClasses();
 
