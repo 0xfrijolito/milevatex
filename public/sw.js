@@ -44,7 +44,7 @@ function isWasmAssetRequest(request) {
  * - On cache miss, fetches from network and materializes non-opaque `200 OK`
  *   responses via `arrayBuffer()`, stripping `content-encoding`/`transfer-encoding`,
  *   setting exact `content-length`, preserving `content-type` & CORS headers,
- *   caching under `request.url` in `web-latex-wasm-v1`, and returning a fresh Response.
+ *   caching under `request.url` in `web-latex-wasm-v2`, and returning a fresh Response.
  * - Passes Range requests safely through without attempting to cache 206 responses.
  *
  * @param {Request} request
@@ -85,29 +85,26 @@ async function handleWasmFetch(request) {
   const contentType = (response.headers.get('content-type') || '').toLowerCase();
   const isHtmlFallback = contentType.includes('text/html');
   if (cache && response.status === 200 && response.type !== 'opaque' && !isRangeRequest && !isHtmlFallback) {
+    // Let body-read failures propagate cleanly instead of returning a disturbed Response
+    const buffer = await response.arrayBuffer();
+    const headers = new Headers(response.headers);
+    headers.delete('content-encoding');
+    headers.delete('transfer-encoding');
+    headers.set('content-length', String(buffer.byteLength));
+
+    const responseInit = {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    };
+
     try {
-      const buffer = await response.arrayBuffer();
-      const headers = new Headers(response.headers);
-      headers.delete('content-encoding');
-      headers.delete('transfer-encoding');
-      headers.set('content-length', String(buffer.byteLength));
-
-      const responseInit = {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-      };
-
-      try {
-        await cache.put(cacheKey, new Response(buffer, responseInit));
-      } catch {
-        // Ignore cache write errors (e.g. storage quota exceeded) so the response still returns
-      }
-
-      return new Response(buffer, responseInit);
+      await cache.put(cacheKey, new Response(buffer, responseInit));
     } catch {
-      // If reading the response body failed, fall through to return or rethrow
+      // Ignore cache write errors (e.g. storage quota exceeded) so the response still returns
     }
+
+    return new Response(buffer, responseInit);
   }
 
   return response;
