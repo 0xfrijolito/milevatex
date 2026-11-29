@@ -1509,10 +1509,36 @@ export function initCollaboration(options = {}) {
   let synced = false;
   let destroyed = false;
 
+  /** @type {Set<(peers: PeerInfo[]) => void>} */
+  const peerListeners = new Set();
   /** @type {Set<(status: ConnectionStatus) => void>} */
   const connectionListeners = new Set();
   /** @type {Set<(error: CollaborationErrorEvent) => void>} */
   const errorListeners = new Set();
+
+  /**
+   * Computes a lightweight signature over peer metadata (ignoring cursor/selection state)
+   * so `observePeers` callbacks only fire when peer membership or metadata actually changes.
+   * @param {PeerInfo[]} peers
+   * @returns {string}
+   */
+  const computePeersSignature = (peers) => {
+    let sig = '';
+    for (let i = 0; i < peers.length; i++) {
+      const p = peers[i];
+      sig += `${p.clientId}\0${p.name}\0${p.initials}\0${p.color}\0${p.isLocal ? '1' : '0'}\0${p.status}\0${p.activeFile ?? ''}\n`;
+    }
+    return sig;
+  };
+
+  /**
+   * Computes a lightweight signature over connection status fields so `observeConnection`
+   * callbacks only fire when connectivity state, peer count, provider, or transport mode changes.
+   * @param {ConnectionStatus} status
+   * @returns {string}
+   */
+  const computeConnectionSignature = (status) =>
+    `${status.state}|${status.peerCount}|${status.provider}|${status.transportMode}`;
 
   const getPeers = () => {
     /** @type {PeerInfo[]} */
@@ -1591,8 +1617,8 @@ export function initCollaboration(options = {}) {
     return 'offline';
   };
 
-  const getConnectionStatus = () => {
-    const peerCount = getPeers().length;
+  const buildConnectionStatus = (peersOverride) => {
+    const peerCount = Array.isArray(peersOverride) ? peersOverride.length : getPeers().length;
     return {
       state: transportState,
       peerCount,
@@ -1601,11 +1627,38 @@ export function initCollaboration(options = {}) {
     };
   };
 
-  const emitConnectionStatus = () => {
-    const status = getConnectionStatus();
+  const getConnectionStatus = () => buildConnectionStatus();
+
+  const initialPeersSnapshot = getPeers();
+  let lastPeersSignature = computePeersSignature(initialPeersSnapshot);
+  let lastConnectionSignature = computeConnectionSignature(
+    buildConnectionStatus(initialPeersSnapshot)
+  );
+
+  const emitPeersIfChanged = (peersOverride) => {
+    const peers = Array.isArray(peersOverride) ? peersOverride : getPeers();
+    const signature = computePeersSignature(peers);
+    if (signature === lastPeersSignature) return;
+    lastPeersSignature = signature;
+    for (const cb of peerListeners) {
+      cb(peers);
+    }
+  };
+
+  const emitConnectionStatus = (peersOverride) => {
+    const status = buildConnectionStatus(peersOverride);
+    const signature = computeConnectionSignature(status);
+    if (signature === lastConnectionSignature) return;
+    lastConnectionSignature = signature;
     for (const cb of connectionListeners) {
       cb(status);
     }
+  };
+
+  const emitPeersAndConnectionIfChanged = () => {
+    const peers = getPeers();
+    emitPeersIfChanged(peers);
+    emitConnectionStatus(peers);
   };
 
   const recomputeTransportState = () => {
@@ -2096,9 +2149,8 @@ export function initCollaboration(options = {}) {
   };
 
   const observePeers = (callback) => {
-    const handler = () => callback(getPeers());
-    awareness.on('change', handler);
-    return () => awareness.off('change', handler);
+    peerListeners.add(callback);
+    return () => peerListeners.delete(callback);
   };
 
   const observeConnection = (callback) => {
@@ -2220,7 +2272,7 @@ export function initCollaboration(options = {}) {
       synced = false;
     }
     recomputeTransportState();
-    emitConnectionStatus();
+    emitPeersAndConnectionIfChanged();
   };
 
   const onWsRoomStatus = (ev) => {
@@ -2240,7 +2292,7 @@ export function initCollaboration(options = {}) {
   const onWsSynced = (ev) => {
     synced = Boolean(ev?.synced ?? true);
     recomputeTransportState();
-    emitConnectionStatus();
+    emitPeersAndConnectionIfChanged();
     if (synced && mainText.length === 0 && metaMap.get('seeded') !== true) {
       clearSeedTimer();
       seedTimer = setTimeout(() => {
@@ -2262,7 +2314,7 @@ export function initCollaboration(options = {}) {
     } else {
       transportState = ev?.connected ? 'connected' : 'disconnected';
     }
-    emitConnectionStatus();
+    emitPeersAndConnectionIfChanged();
   };
 
   const onSecondarySynced = (ev) => {
@@ -2276,7 +2328,7 @@ export function initCollaboration(options = {}) {
       } else {
         transportState = 'connected';
       }
-      emitConnectionStatus();
+      emitPeersAndConnectionIfChanged();
       // If synced with peers without WS and still genuinely empty, check after short tick
       if (!wsProvider && seedTimer !== null) {
         clearSeedTimer();
@@ -2294,14 +2346,14 @@ export function initCollaboration(options = {}) {
     } else if (primaryProvider.connected !== false) {
       transportState = 'connected';
     }
-    emitConnectionStatus();
+    emitPeersAndConnectionIfChanged();
   };
 
   const onAwarenessChange = () => {
     if (wsProvider) {
       recomputeTransportState();
     }
-    emitConnectionStatus();
+    emitPeersAndConnectionIfChanged();
   };
 
   if (wsProvider) {
@@ -2325,10 +2377,10 @@ export function initCollaboration(options = {}) {
     if (destroyed) return;
     if (wsProvider) {
       recomputeTransportState();
-      emitConnectionStatus();
+      emitPeersAndConnectionIfChanged();
     } else if (primaryProvider.connected && transportState === 'connecting') {
       transportState = 'connected';
-      emitConnectionStatus();
+      emitPeersAndConnectionIfChanged();
     }
   }, 150);
 
@@ -2403,6 +2455,7 @@ export function initCollaboration(options = {}) {
         secondaryProvider.off('peers', onSecondaryPeers);
       }
       for (const unsub of unsubs) unsub();
+      peerListeners.clear();
       connectionListeners.clear();
       errorListeners.clear();
       for (const manager of fileUndoManagers.values()) {
