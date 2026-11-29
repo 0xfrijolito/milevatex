@@ -61,6 +61,7 @@
  * @property {() => Promise<void>} init
  * @property {(filesSnapshot: FilesSnapshot, opts?: CompileOptions) => Promise<CompileResult>} compile
  * @property {() => boolean} cancel
+ * @property {() => boolean} clearPackageCache
  * @property {() => void} clearLastPdf
  * @property {() => Uint8Array | null} getLastPdfBytes
  * @property {() => string | null} getLastPdfUrl
@@ -606,6 +607,18 @@ export function createCompilerBridge(options = {}) {
         emitTelemetry: false,
       });
       return true;
+    },
+
+    clearPackageCache() {
+      if (destroyed || !worker) {
+        return false;
+      }
+      try {
+        worker.postMessage({ type: 'CLEAR_PKG_CACHE' });
+        return true;
+      } catch {
+        return false;
+      }
     },
 
     clearLastPdf() {

@@ -35,7 +35,11 @@ export const MAX_WS_MESSAGES_PER_SECOND = 120;
 export const MAX_WS_BYTES_PER_SECOND = 4 * 1024 * 1024; // 4 MiB/s per socket
 const WS_RATE_WINDOW_MS = 1000;
 
-const SECURITY_HEADERS = Object.freeze({
+export const CONTENT_SECURITY_POLICY =
+  "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss: https:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
+
+export const SECURITY_HEADERS = Object.freeze({
+  'Content-Security-Policy': CONTENT_SECURITY_POLICY,
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
   'Referrer-Policy': 'strict-origin-when-cross-origin',

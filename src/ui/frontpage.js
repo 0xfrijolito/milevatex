@@ -1,5 +1,6 @@
 import { parseRoomLink } from '../collaboration.js';
 import * as persistenceMod from '../persistence.js';
+import * as snapshotsMod from '../snapshots.js';
 import { safeStorageGet, safeStorageSet } from './utils.js';
 
 const RECENT_ROOMS_KEY = 'weblatex:recent-rooms';
@@ -157,6 +158,7 @@ export function createFrontpageController({
     saveRecentRooms(kept);
     for (const item of evicted) {
       Promise.resolve(persistenceMod.deletePersistedRoom?.(item.roomId)).catch(() => {});
+      Promise.resolve(snapshotsMod.clearRoomSnapshots?.(item.roomId)).catch(() => {});
     }
     renderRecentRooms();
   }
@@ -165,6 +167,7 @@ export function createFrontpageController({
     const updated = loadRecentRooms().filter((r) => r.roomId !== roomId);
     saveRecentRooms(updated);
     Promise.resolve(persistenceMod.deletePersistedRoom?.(roomId)).catch(() => {});
+    Promise.resolve(snapshotsMod.clearRoomSnapshots?.(roomId)).catch(() => {});
     renderRecentRooms();
   }
 

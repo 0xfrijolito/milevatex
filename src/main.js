@@ -273,6 +273,9 @@ function bootstrap() {
     onClearLocalRooms: () => {
       frontpage.clearAllRecentRooms?.();
     },
+    onClearPackageCache: () => {
+      compiler.clearPackageCache?.();
+    },
     onCitationsPanelOpen: () => {
       citations?.refreshLocalBibliography(activeSession);
     },

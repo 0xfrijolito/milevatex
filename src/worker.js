@@ -7,6 +7,7 @@
  * Message Protocol:
  *   Incoming:
  *     - { type: 'INIT', wasmBaseUrl?: string, texmfCdnUrl?: string }
+ *     - { type: 'CLEAR_PKG_CACHE' }
  *     - {
  *         type: 'COMPILE',
  *         requestId: string,
@@ -77,6 +78,15 @@ let configuredTexmfCdnUrl = '';
 /** @type {ReturnType<typeof createPackageResolver> | null} */
 let cachedPackageResolver = null;
 let cachedPackageResolverUrl = '';
+
+/**
+ * Clear the worker's in-memory dynamic TeX package resolver instance so cached
+ * `ls-R` index promises are discarded when the user clears the package cache.
+ */
+export function resetPackageResolverCache() {
+  cachedPackageResolver = null;
+  cachedPackageResolverUrl = '';
+}
 
 /**
  * Retrieve (or lazily build) a `createPackageResolver` for the active `texmfCdnUrl`.
@@ -1982,6 +1992,11 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
       ensureEngineInitialized(configuredWasmBaseUrl).catch(() => {
         // Error STATUS already posted by ensureEngineInitialized
       });
+      return;
+    }
+
+    if (msg.type === 'CLEAR_PKG_CACHE') {
+      resetPackageResolverCache();
       return;
     }
 

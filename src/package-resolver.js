@@ -10,8 +10,36 @@ export const TEXMF_CACHE_DB = 'web-latex-texmf-cache';
 export const TEXMF_CACHE_STORE = 'packages';
 
 const META_KEY_PREFIX = '__meta__:';
+const CDN_KEY_SEPARATOR = '::';
 const TEXMF_TOP_DIRS_RE = /^(?:tex|fonts|bibtex|makeindex|metafont|dvips|web2c)\//i;
 const LOW_PRIORITY_DIRS_RE = /^(?:doc|source)\//i;
+
+/**
+ * Build a CDN-scoped IndexedDB cache key for a TeX package filename so switching
+ * CDN URLs never serves stale files cached from a different CDN origin/path.
+ *
+ * @param {string} normalizedBase
+ * @param {string} safePkg
+ * @returns {string}
+ */
+function buildScopedCacheKey(normalizedBase, safePkg) {
+  return normalizedBase ? `${normalizedBase}${CDN_KEY_SEPARATOR}${safePkg}` : safePkg;
+}
+
+/**
+ * Extract the clean package filename from a CDN-scoped (or legacy unscoped) cache key.
+ * Uses `lastIndexOf` so IPv6 literals (e.g. `http://[::1]:8080/...`) are handled safely.
+ *
+ * @param {string} cacheKey
+ * @returns {string}
+ */
+function extractPackageNameFromCacheKey(cacheKey) {
+  const sepIdx = cacheKey.lastIndexOf(CDN_KEY_SEPARATOR);
+  if (sepIdx !== -1) {
+    return cacheKey.slice(sepIdx + CDN_KEY_SEPARATOR.length);
+  }
+  return cacheKey;
+}
 
 /**
  * Resolve an `IDBFactory` instance from explicit options or `globalThis`.
@@ -358,7 +386,14 @@ export async function getPackageCacheStats({ indexedDB } = {}) {
   try {
     db = await openCacheDb(idbFactory);
     const allKeys = await idbGetAllKeys(db);
-    const packages = allKeys.filter((k) => !k.startsWith(META_KEY_PREFIX)).sort();
+    const packages = Array.from(
+      new Set(
+        allKeys
+          .filter((k) => !k.startsWith(META_KEY_PREFIX))
+          .map(extractPackageNameFromCacheKey)
+          .filter(Boolean)
+      )
+    ).sort();
     return { count: packages.length, packages };
   } catch {
     return { count: 0, packages: [] };
@@ -511,8 +546,9 @@ export function createPackageResolver({ cdnBaseUrl = '', fetchFn, indexedDB } = 
           return null;
         }
 
-        // 1. Check IndexedDB cache first
-        const cached = await readCacheRecord(safePkg);
+        // 1. Check CDN-scoped IndexedDB cache first
+        const cacheKey = buildScopedCacheKey(normalizedBase, safePkg);
+        const cached = await readCacheRecord(cacheKey);
         if (cached && typeof cached === 'object') {
           const bytes = toUint8Array(cached.bytes);
           if (bytes) {
@@ -554,10 +590,12 @@ export function createPackageResolver({ cdnBaseUrl = '', fetchFn, indexedDB } = 
           return null;
         }
 
-        // 5. Persist in IndexedDB cache
-        await writeCacheRecord(safePkg, {
+        // 5. Persist in CDN-scoped IndexedDB cache
+        await writeCacheRecord(cacheKey, {
           bytes,
           relDir,
+          cdnBaseUrl: normalizedBase,
+          packageName: safePkg,
           updatedAt: Date.now(),
         });
 
