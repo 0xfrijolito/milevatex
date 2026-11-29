@@ -5,6 +5,7 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import { createIndexedDbPersistence } from './persistence.js';
+import { deriveAesKey, encryptFrame, decryptFrame, parseRoomHashWithKey } from './crypto.js';
 
 /**
  * Maximum allowed byte size per binary asset stored in `ydoc.getMap('files')` (2MB).
@@ -37,6 +38,7 @@ export const WS_MSG_ROOM_STATUS = 4;
 export const WS_MSG_REGISTER_CLIENT = 5;
 export const WS_MSG_PEER_LEFT = 6;
 export const WS_MSG_CHUNK = 7;
+export const WS_MSG_ENCRYPTED = 8;
 export const WS_MSG_PING = 9;
 export const WS_MSG_PONG = 10;
 
@@ -215,6 +217,7 @@ export class CloudflareWsProvider {
    *   awareness?: awarenessProtocol.Awareness,
    *   WebSocket?: typeof WebSocket,
    *   autoConnect?: boolean,
+   *   encryptionKey?: string | null,
    * }} [options]
    */
   constructor(url, ydoc, options = {}) {
@@ -223,6 +226,25 @@ export class CloudflareWsProvider {
     this.awareness = options.awareness || new awarenessProtocol.Awareness(ydoc);
     this._ownsAwareness = !options.awareness;
     this._WebSocketCtor = options.WebSocket || (typeof WebSocket !== 'undefined' ? WebSocket : null);
+
+    this._encryptionKeyStr =
+      typeof options.encryptionKey === 'string' && options.encryptionKey.length > 0
+        ? options.encryptionKey
+        : null;
+    this.isEncrypted = Boolean(this._encryptionKeyStr);
+    /** @type {CryptoKey | null} */
+    this._cryptoKey = null;
+    /** @type {Promise<CryptoKey | null> | null} */
+    this._cryptoKeyPromise = null;
+    /** @type {Uint8Array[]} */
+    this._pendingEncryptedSends = [];
+    /** @type {Uint8Array[]} */
+    this._pendingEncryptedReceives = [];
+    /** @type {Promise<void>} */
+    this._sendChain = Promise.resolve();
+    /** @type {Promise<void>} */
+    this._receiveChain = Promise.resolve();
+    this._decryptErrorEmitted = false;
 
     this.connected = false;
     this.synced = false;
@@ -251,12 +273,28 @@ export class CloudflareWsProvider {
     }
     this._nextMsgId = seed[0] >>> 0;
 
+    if (this._encryptionKeyStr) {
+      this._cryptoKeyPromise = deriveAesKey(this._encryptionKeyStr)
+        .then((key) => {
+          if (this.destroyed) return null;
+          this._cryptoKey = key;
+          this._flushPendingEncrypted();
+          return key;
+        })
+        .catch(() => {
+          if (!this.destroyed) {
+            this._emitDecryptErrorOnce();
+          }
+          return null;
+        });
+    }
+
     this._onDocUpdate = (update, origin) => {
       if (origin === this || this.destroyed) return;
       const encoder = encoding.createEncoder();
       encoding.writeVarUint(encoder, WS_MSG_SYNC);
       syncProtocol.writeUpdate(encoder, update);
-      this._sendRaw(encoding.toUint8Array(encoder));
+      this._sendPayload(encoding.toUint8Array(encoder));
     };
 
     this._onAwarenessUpdate = ({ added, updated, removed }, origin) => {
@@ -269,7 +307,7 @@ export class CloudflareWsProvider {
         encoder,
         awarenessProtocol.encodeAwarenessUpdate(this.awareness, changedClients)
       );
-      this._sendRaw(encoding.toUint8Array(encoder));
+      this._sendPayload(encoding.toUint8Array(encoder));
     };
 
     this.ydoc.on('update', this._onDocUpdate);
@@ -376,11 +414,110 @@ export class CloudflareWsProvider {
     }
   }
 
+  _emitDecryptErrorOnce() {
+    if (this._decryptErrorEmitted || this.destroyed) return;
+    this._decryptErrorEmitted = true;
+    this._emit('error', {
+      code: 'DECRYPT_FAILED',
+      message: 'Cannot decrypt room updates — verify the room encryption key.',
+      fatal: false,
+    });
+  }
+
+  /**
+   * Sends a sync or awareness payload, encrypting as `WS_MSG_ENCRYPTED` when room
+   * encryption is enabled (queuing briefly until key derivation resolves).
+   * @param {Uint8Array} payload
+   * @returns {boolean}
+   */
+  _sendPayload(payload) {
+    if (!this.isEncrypted || (payload[0] !== WS_MSG_SYNC && payload[0] !== WS_MSG_AWARENESS)) {
+      return this._sendRaw(payload);
+    }
+    const ws = this.ws;
+    if (!ws || ws.readyState !== 1 || this.destroyed) return false;
+    if (!this._cryptoKey) {
+      if (this._pendingEncryptedSends.length < 256) {
+        this._pendingEncryptedSends.push(payload);
+      }
+      return true;
+    }
+    this._encryptAndSend(payload);
+    return true;
+  }
+
+  /**
+   * Encrypts a single frame and transmits it via `_sendRaw` (preserving automatic chunking).
+   * @param {Uint8Array} plaintext
+   */
+  _encryptAndSend(plaintext) {
+    const key = this._cryptoKey;
+    if (!key || this.destroyed) return;
+    this._sendChain = this._sendChain
+      .then(async () => {
+        if (this.destroyed || !this._cryptoKey) return;
+        const encrypted = await encryptFrame(key, plaintext);
+        if (this.destroyed) return;
+        const frame = new Uint8Array(1 + encrypted.byteLength);
+        frame[0] = WS_MSG_ENCRYPTED;
+        frame.set(encrypted, 1);
+        this._sendRaw(frame);
+      })
+      .catch(() => {
+        // Ignore transient encryption/send failures
+      });
+  }
+
+  /**
+   * Decrypts an incoming `WS_MSG_ENCRYPTED` body (without the leading type byte)
+   * and dispatches the decrypted frame to `_handleMessage`.
+   * @param {Uint8Array} encryptedPayload
+   */
+  _decryptAndDispatch(encryptedPayload) {
+    const key = this._cryptoKey;
+    if (!key || this.destroyed) return;
+    this._receiveChain = this._receiveChain
+      .then(async () => {
+        if (this.destroyed || !this._cryptoKey) return;
+        const decrypted = await decryptFrame(key, encryptedPayload);
+        if (this.destroyed) return;
+        if (!decrypted || decrypted.byteLength === 0) {
+          this._emitDecryptErrorOnce();
+          return;
+        }
+        if (decrypted[0] === WS_MSG_ENCRYPTED) {
+          return;
+        }
+        this._handleMessage(decrypted, true, true);
+      })
+      .catch(() => {
+        if (!this.destroyed) {
+          this._emitDecryptErrorOnce();
+        }
+      });
+  }
+
+  _flushPendingEncrypted() {
+    if (!this._cryptoKey || this.destroyed) return;
+    if (this._pendingEncryptedSends.length > 0) {
+      const queuedSends = this._pendingEncryptedSends.splice(0);
+      for (const payload of queuedSends) {
+        this._encryptAndSend(payload);
+      }
+    }
+    if (this._pendingEncryptedReceives.length > 0) {
+      const queuedReceives = this._pendingEncryptedReceives.splice(0);
+      for (const encryptedPayload of queuedReceives) {
+        this._decryptAndDispatch(encryptedPayload);
+      }
+    }
+  }
+
   _sendSyncStep1() {
     const encoder = encoding.createEncoder();
     encoding.writeVarUint(encoder, WS_MSG_SYNC);
     syncProtocol.writeSyncStep1(encoder, this.ydoc);
-    this._sendRaw(encoding.toUint8Array(encoder));
+    this._sendPayload(encoding.toUint8Array(encoder));
   }
 
   _sendLocalAwareness() {
@@ -391,7 +528,7 @@ export class CloudflareWsProvider {
       encoder,
       awarenessProtocol.encodeAwarenessUpdate(this.awareness, [this.awareness.clientID])
     );
-    this._sendRaw(encoding.toUint8Array(encoder));
+    this._sendPayload(encoding.toUint8Array(encoder));
   }
 
   _sendRegisterClient() {
@@ -487,20 +624,25 @@ export class CloudflareWsProvider {
    * Handles a decoded binary WebSocket message.
    * @param {Uint8Array} data
    * @param {boolean} [fromChunk]
+   * @param {boolean} [fromDecrypt]
    */
-  _handleMessage(data, fromChunk = false) {
+  _handleMessage(data, fromChunk = false, fromDecrypt = false) {
     if (!data || data.byteLength === 0 || this.destroyed) return;
 
     const msgType = data[0];
     switch (msgType) {
       case WS_MSG_SYNC: {
+        if (this.isEncrypted && !fromDecrypt) {
+          this._emitDecryptErrorOnce();
+          break;
+        }
         const decoder = decoding.createDecoder(data);
         decoding.readVarUint(decoder);
         const encoder = encoding.createEncoder();
         encoding.writeVarUint(encoder, WS_MSG_SYNC);
         const syncMessageType = syncProtocol.readSyncMessage(decoder, encoder, this.ydoc, this);
         if (encoding.length(encoder) > 1) {
-          this._sendRaw(encoding.toUint8Array(encoder));
+          this._sendPayload(encoding.toUint8Array(encoder));
         }
         if (syncMessageType === syncProtocol.messageYjsSyncStep2 && !this.synced) {
           this.synced = true;
@@ -510,10 +652,31 @@ export class CloudflareWsProvider {
       }
 
       case WS_MSG_AWARENESS: {
+        if (this.isEncrypted && !fromDecrypt) {
+          this._emitDecryptErrorOnce();
+          break;
+        }
         const decoder = decoding.createDecoder(data);
         decoding.readVarUint(decoder);
         const update = decoding.readVarUint8Array(decoder);
         awarenessProtocol.applyAwarenessUpdate(this.awareness, update, this);
+        break;
+      }
+
+      case WS_MSG_ENCRYPTED: {
+        if (fromDecrypt) break;
+        if (!this.isEncrypted) {
+          this._emitDecryptErrorOnce();
+          break;
+        }
+        const encryptedPayload = data.subarray(1);
+        if (!this._cryptoKey) {
+          if (this._pendingEncryptedReceives.length < 256) {
+            this._pendingEncryptedReceives.push(new Uint8Array(encryptedPayload));
+          }
+        } else {
+          this._decryptAndDispatch(encryptedPayload);
+        }
         break;
       }
 
@@ -666,6 +829,8 @@ export class CloudflareWsProvider {
       this.ws = null;
       this._stopPingLoop();
       this._incomingChunks.clear();
+      this._pendingEncryptedSends.length = 0;
+      this._pendingEncryptedReceives.length = 0;
       const wasConnected = this.connected;
       this.connected = false;
       this.synced = false;
@@ -735,6 +900,9 @@ export class CloudflareWsProvider {
       this._reconnectTimer = null;
     }
     this._incomingChunks.clear();
+    this._pendingEncryptedSends.length = 0;
+    this._pendingEncryptedReceives.length = 0;
+    this._cryptoKey = null;
     this.ydoc.off('update', this._onDocUpdate);
     this.awareness.off('update', this._onAwarenessUpdate);
 
@@ -832,7 +1000,6 @@ $\\int_{0}^{\\infty} e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}$ render natively in
 \\end{document}
 `;
 
-const ROOM_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{2,63}$/;
 const SESSION_USER_KEY = 'web-latex:local-user:v1';
 const LOCAL_USER_PREFS_KEY = 'web-latex:user-prefs:v1';
 const FILE_TEXT_PREFIX = 'file:';
@@ -913,9 +1080,21 @@ function syncYTextContent(ytext, nextContent) {
  * @property {(event: string, cb: (...args: any[]) => void) => void} [off]
  * @property {boolean} [connected]
  *
+ * @typedef {object} CommentEntry
+ * @property {string} id
+ * @property {string} text
+ * @property {string | null} file
+ * @property {number | null} line
+ * @property {string} author
+ * @property {string} initials
+ * @property {string} color
+ * @property {number} createdAt
+ * @property {boolean} resolved
+ *
  * @typedef {object} CollaborationOptions
  * @property {string} [roomId] - Override room ID; otherwise resolved from window.location.hash
  * @property {boolean} [isNewRoom] - Set true when creating a brand-new room ID so starter content seeds immediately
+ * @property {string | null} [encryptionKey] - Optional E2E room secret/key (AES-256-GCM over WS + y-webrtc password)
  * @property {string[]} [signaling] - Optional custom WebRTC signaling server URLs
  * @property {string | false} [wsBaseUrl] - Override WebSocket base URL (or `false` to disable Cloudflare WS)
  * @property {boolean} [enableWebrtc] - Enable BroadcastChannel/WebRTC provider alongside WS (default `true`)
@@ -923,7 +1102,7 @@ function syncYTextContent(ytext, nextContent) {
  * @property {import('./persistence.js').IndexedDbPersistenceOptions} [persistence] - Optional IndexedDB persistence overrides
  * @property {typeof WebSocket} [WebSocket] - Optional WebSocket constructor override (useful for testing)
  * @property {string} [initialMainTex] - Default LaTeX template seeded only when room is empty
- * @property {(ctx: { roomId: string, ydoc: Y.Doc, signaling?: string[] }) => ProviderAdapter} [providerFactory]
+ * @property {(ctx: { roomId: string, ydoc: Y.Doc, signaling?: string[], encryptionKey?: string | null }) => ProviderAdapter} [providerFactory]
  *   Phase 3 extensibility hook: supply a custom provider (e.g., y-websocket) without modifying consumers.
  * @property {(files: Array<{ name: string } & ProjectFileEntry>) => void} [onFilesChange]
  * @property {(peers: PeerInfo[]) => void} [onPeersChange]
@@ -932,9 +1111,12 @@ function syncYTextContent(ytext, nextContent) {
  *
  * @typedef {object} CollaborationHandle
  * @property {string} roomId
+ * @property {boolean} isEncrypted
+ * @property {string | null} encryptionKey
  * @property {Y.Doc} ydoc
  * @property {Y.Text} mainText
  * @property {Y.Map<ProjectFileEntry>} filesMap
+ * @property {Y.Array<CommentEntry>} commentsArray
  * @property {Y.UndoManager} undoManager
  * @property {ProviderAdapter} provider
  * @property {CloudflareWsProvider | null} wsProvider
@@ -954,6 +1136,11 @@ function syncYTextContent(ytext, nextContent) {
  * @property {() => Record<string, { type: ProjectFileType, content: string | Uint8Array }>} getSnapshot
  * @property {() => PeerInfo[]} getPeers
  * @property {() => ConnectionStatus} getConnectionStatus
+ * @property {(input: { text: string, file?: string | null, line?: number | null }) => CommentEntry} addComment
+ * @property {(id: string) => CommentEntry | null} toggleResolveComment
+ * @property {(id: string) => boolean} deleteComment
+ * @property {() => CommentEntry[]} listComments
+ * @property {(cb: (comments: CommentEntry[], event?: Y.YArrayEvent<CommentEntry>) => void) => () => void} observeComments
  * @property {(cb: (files: Array<{ name: string } & ProjectFileEntry>, event: Y.YMapEvent<ProjectFileEntry>) => void) => () => void} observeFiles
  * @property {(cb: (peers: PeerInfo[]) => void) => () => void} observePeers
  * @property {(cb: (status: ConnectionStatus) => void) => () => void} observeConnection
@@ -992,7 +1179,8 @@ export function generateRoomId() {
 }
 
 /**
- * Extracts and validates a room ID from a URL hash string (e.g. `#room-a1b2c3d4`).
+ * Extracts and validates a room ID from a URL hash string (e.g. `#room-a1b2c3d4` or `#room-a1b2c3d4!k=...`).
+ * Strips any optional `!k=...` encryption key suffix cleanly.
  * Returns `null` if the hash is empty or invalid.
  * @param {string} [hash]
  * @returns {string | null}
@@ -1000,35 +1188,42 @@ export function generateRoomId() {
 export function parseRoomIdFromHash(
   hash = typeof window !== 'undefined' ? window.location.hash : ''
 ) {
-  const cleaned = String(hash || '').replace(/^#/, '').trim();
-  if (!cleaned || !ROOM_ID_PATTERN.test(cleaned)) {
-    return null;
-  }
-  return cleaned;
+  return parseRoomHashWithKey(hash).roomId;
 }
 
 /**
- * Normalizes and validates user-entered room input from the Join Room control.
- * Accepts `room-xxxxxxxx`, `#room-xxxxxxxx`, or a full invite URL containing `#room-xxxxxxxx`.
- * Returns the normalized room ID (without `#`) or `null` if empty/invalid.
+ * Parses a raw room ID, `#room-id`, `#room-id!k=...`, or full invite URL containing `#room-id[!k=...]`
+ * into `{ roomId, key }`.
  * @param {string} raw
- * @returns {string | null}
+ * @returns {{ roomId: string | null, key: string | null }}
  */
-export function normalizeRoomInput(raw) {
+export function parseRoomLink(raw) {
   const trimmed = String(raw || '').trim();
-  if (!trimmed) return null;
+  if (!trimmed) return { roomId: null, key: null };
 
-  if (trimmed.includes('#')) {
-    const hashPart = trimmed.slice(trimmed.lastIndexOf('#') + 1).trim();
-    return parseRoomIdFromHash(hashPart);
+  const hashIdx = trimmed.indexOf('#');
+  if (hashIdx !== -1) {
+    const hashPart = trimmed.slice(hashIdx + 1).trim();
+    return parseRoomHashWithKey(hashPart);
   }
 
   // Reject full URLs that do not include a room hash fragment
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
-    return null;
+    return { roomId: null, key: null };
   }
 
-  return parseRoomIdFromHash(trimmed);
+  return parseRoomHashWithKey(trimmed);
+}
+
+/**
+ * Normalizes and validates user-entered room input from the Join Room control.
+ * Accepts `room-xxxxxxxx`, `#room-xxxxxxxx`, `#room-xxxxxxxx!k=...`, or a full invite URL.
+ * Returns the normalized room ID (without `#` or `!k=...`) or `null` if empty/invalid.
+ * @param {string} raw
+ * @returns {string | null}
+ */
+export function normalizeRoomInput(raw) {
+  return parseRoomLink(raw).roomId;
 }
 
 /**
@@ -1203,9 +1398,16 @@ export function initCollaboration(options = {}) {
     : resolveRoomIdWithMeta();
   const { roomId, isNewRoom } = resolved;
 
+  const encryptionKey =
+    typeof options.encryptionKey === 'string' && options.encryptionKey.length > 0
+      ? options.encryptionKey
+      : null;
+  const isEncrypted = Boolean(encryptionKey);
+
   const ydoc = new Y.Doc();
   const mainText = ydoc.getText(DEFAULT_MAIN_FILE);
   const filesMap = ydoc.getMap('files');
+  const commentsArray = ydoc.getArray('comments');
   const metaMap = ydoc.getMap('_meta');
   const undoManager = new Y.UndoManager(mainText);
   /** @type {Map<string, Y.UndoManager>} */
@@ -1252,7 +1454,7 @@ export function initCollaboration(options = {}) {
   let ownsSharedAwareness = false;
 
   if (isCustomProvider) {
-    customProvider = options.providerFactory({ roomId, ydoc, signaling });
+    customProvider = options.providerFactory({ roomId, ydoc, signaling, encryptionKey });
     awareness = customProvider.awareness;
   } else {
     awareness = new awarenessProtocol.Awareness(ydoc);
@@ -1263,6 +1465,7 @@ export function initCollaboration(options = {}) {
         signaling,
         awareness,
         filterBcConns: true,
+        ...(encryptionKey ? { password: encryptionKey } : {}),
       });
     }
 
@@ -1270,6 +1473,7 @@ export function initCollaboration(options = {}) {
       wsProvider = new CloudflareWsProvider(buildWsRoomUrl(wsBaseUrl, roomId), ydoc, {
         awareness,
         autoConnect: false,
+        ...(encryptionKey ? { encryptionKey } : {}),
         ...(options.WebSocket ? { WebSocket: options.WebSocket } : {}),
       });
     }
@@ -1798,6 +2002,93 @@ export function initCollaboration(options = {}) {
     return snapshot;
   };
 
+  const generateCommentId = () => {
+    const rand = new Uint8Array(6);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(rand);
+    } else {
+      for (let i = 0; i < rand.length; i++) {
+        rand[i] = Math.floor(Math.random() * 256);
+      }
+    }
+    let hex = '';
+    for (let i = 0; i < rand.length; i++) {
+      hex += rand[i].toString(16).padStart(2, '0');
+    }
+    return `c-${Date.now().toString(36)}-${hex}`;
+  };
+
+  const listComments = () => {
+    return commentsArray
+      .toArray()
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => ({ ...item }));
+  };
+
+  const addComment = ({ text, file = null, line = null } = {}) => {
+    const trimmedText = String(text ?? '').trim();
+    if (!trimmedText) {
+      throw new Error('Comment text cannot be empty.');
+    }
+    const normalizedFile = typeof file === 'string' && file.trim() ? file.trim() : null;
+    const normalizedLine =
+      typeof line === 'number' && Number.isFinite(line) && line >= 1 ? Math.floor(line) : null;
+
+    /** @type {CommentEntry} */
+    const comment = {
+      id: generateCommentId(),
+      text: trimmedText,
+      file: normalizedFile,
+      line: normalizedLine,
+      author: localUser.name,
+      initials: localUser.initials,
+      color: localUser.color,
+      createdAt: Date.now(),
+      resolved: false,
+    };
+
+    ydoc.transact(() => {
+      commentsArray.push([comment]);
+    }, 'comments');
+
+    return { ...comment };
+  };
+
+  const toggleResolveComment = (id) => {
+    if (!id || typeof id !== 'string') return null;
+    /** @type {CommentEntry | null} */
+    let updated = null;
+    ydoc.transact(() => {
+      const items = commentsArray.toArray();
+      const idx = items.findIndex((item) => item && item.id === id);
+      if (idx === -1) return;
+      const current = items[idx];
+      updated = { ...current, resolved: !current.resolved };
+      commentsArray.delete(idx, 1);
+      commentsArray.insert(idx, [updated]);
+    }, 'comments');
+    return updated ? { ...updated } : null;
+  };
+
+  const deleteComment = (id) => {
+    if (!id || typeof id !== 'string') return false;
+    let deleted = false;
+    ydoc.transact(() => {
+      const items = commentsArray.toArray();
+      const idx = items.findIndex((item) => item && item.id === id);
+      if (idx === -1) return;
+      commentsArray.delete(idx, 1);
+      deleted = true;
+    }, 'comments');
+    return deleted;
+  };
+
+  const observeComments = (callback) => {
+    const handler = (event) => callback(listComments(), event);
+    commentsArray.observe(handler);
+    return () => commentsArray.unobserve(handler);
+  };
+
   const observeFiles = (callback) => {
     const handler = (event) => callback(listFiles(), event);
     filesMap.observe(handler);
@@ -2057,9 +2348,12 @@ export function initCollaboration(options = {}) {
 
   return {
     roomId,
+    isEncrypted,
+    encryptionKey,
     ydoc,
     mainText,
     filesMap,
+    commentsArray,
     undoManager,
     provider: primaryProvider,
     wsProvider,
@@ -2081,6 +2375,11 @@ export function initCollaboration(options = {}) {
     getSnapshot,
     getPeers,
     getConnectionStatus,
+    addComment,
+    toggleResolveComment,
+    deleteComment,
+    listComments,
+    observeComments,
     observeFiles,
     observePeers,
     observeConnection,

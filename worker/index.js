@@ -12,6 +12,7 @@ import { DurableObject } from 'cloudflare:workers';
  * - 5 (MSG_REGISTER_CLIENT): Client -> DO: [5, uint32BE clientId] (stored in WS attachment)
  * - 6 (MSG_PEER_LEFT):       DO -> peers on close/error: [6, uint32BE clientId]
  * - 7 (MSG_CHUNK):           Chunked frame <= 512 KiB: [7, u32BE msgId, u16BE idx, u16BE total, ...data] (relayed)
+ * - 8 (MSG_ENCRYPTED):       E2E encrypted sync/awareness frame: [8, 12-byte IV, ...AES-GCM ciphertext] (relayed)
  * - 9 (MSG_PING):            Client -> DO keepalive: [9]
  * - 10 (MSG_PONG):           DO -> client keepalive reply: [10]
  */
@@ -22,6 +23,7 @@ const MSG_ROOM_STATUS = 4;
 const MSG_REGISTER_CLIENT = 5;
 const MSG_PEER_LEFT = 6;
 const MSG_CHUNK = 7;
+const MSG_ENCRYPTED = 8;
 const MSG_PING = 9;
 const MSG_PONG = 10;
 
@@ -324,7 +326,8 @@ export class CollabRoom extends DurableObject {
       case MSG_SYNC:
       case MSG_AWARENESS:
       case MSG_QUERY_AWARENESS:
-      case MSG_CHUNK: {
+      case MSG_CHUNK:
+      case MSG_ENCRYPTED: {
         this.relayToOthers(ws, data);
         break;
       }
