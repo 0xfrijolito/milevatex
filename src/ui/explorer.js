@@ -1,9 +1,18 @@
 import * as collabMod from '../collaboration.js';
+import { parseDocumentOutline } from '../latex-intel.js';
 import { formatBytes, isTextUpload } from './utils.js';
 
 const { DEFAULT_MAIN_FILE, MAX_BINARY_FILE_BYTES, normalizeFileName } = collabMod;
 const FALLBACK_MAX_ROOM_TOTAL_BYTES = 6 * 1024 * 1024;
 const textEncoder = new TextEncoder();
+
+const OUTLINE_COMMAND_TAGS = {
+  part: 'PT',
+  chapter: 'CH',
+  section: 'SEC',
+  subsection: 'SUB',
+  subsubsection: 'SS',
+};
 
 function getMaxRoomTotalBytes() {
   return typeof collabMod.MAX_ROOM_TOTAL_BYTES === 'number'
@@ -178,6 +187,7 @@ export function createExplorerController({
   onRenderTabs,
   onRenameFile,
   onDeleteFile,
+  onJumpToLine,
   onMobileFileOpen,
   showToast,
 }) {
@@ -191,9 +201,139 @@ export function createExplorerController({
     cancelNewFileBtn,
     fileCountBadgeEl,
     fileListEl,
+    outlineToggleBtn,
+    outlineCountEl,
+    outlineListEl,
+    outlineBodyEl,
   } = elements;
 
   const activeDeleteTimers = new Set();
+  let outlineCollapsed = Boolean(
+    outlineBodyEl?.hidden || outlineToggleBtn?.getAttribute('aria-expanded') === 'false'
+  );
+
+  function syncOutlineCollapseUi() {
+    if (outlineBodyEl) {
+      outlineBodyEl.hidden = outlineCollapsed;
+    } else if (outlineListEl) {
+      outlineListEl.hidden = outlineCollapsed;
+    }
+    if (outlineToggleBtn) {
+      outlineToggleBtn.setAttribute('aria-expanded', String(!outlineCollapsed));
+      outlineToggleBtn.classList.toggle('is-collapsed', outlineCollapsed);
+      const chevronEl = outlineToggleBtn.querySelector('.outline-chevron, .folder-chevron');
+      if (chevronEl) {
+        chevronEl.textContent = outlineCollapsed ? '>' : 'v';
+      } else {
+        const labelEl = outlineToggleBtn.querySelector('.project-section-label');
+        if (labelEl && typeof labelEl.textContent === 'string') {
+          const stripped = labelEl.textContent.replace(/^[v>]\s*/i, '');
+          labelEl.textContent = `${outlineCollapsed ? '>' : 'v'} ${stripped}`;
+        }
+      }
+    }
+  }
+
+  function downloadProjectFile(session, filename) {
+    if (!session?.collab || !filename) return;
+    let blob;
+    if (filename === DEFAULT_MAIN_FILE) {
+      const content = session.collab.mainText?.toString?.() ?? '';
+      blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    } else {
+      const entry = session.collab.getFile(filename);
+      if (!entry) {
+        showToast?.(`File "${filename}" could not be found.`, 'error');
+        return;
+      }
+      if (entry.type === 'binary') {
+        const bytes = entry.content instanceof Uint8Array ? entry.content : new Uint8Array(0);
+        blob = new Blob([bytes], { type: entry.mimeType || 'application/octet-stream' });
+      } else {
+        blob = new Blob([String(entry.content ?? '')], { type: 'text/plain;charset=utf-8' });
+      }
+    }
+
+    const baseName = filename.split('/').pop() || filename;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = baseName;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function renderOutline(text, filename = DEFAULT_MAIN_FILE, activeLine = null) {
+    const items = parseDocumentOutline(
+      typeof text === 'string' ? text : '',
+      filename || DEFAULT_MAIN_FILE
+    );
+
+    if (outlineCountEl) {
+      outlineCountEl.textContent = String(items.length);
+    }
+
+    if (!outlineListEl) return;
+    outlineListEl.textContent = '';
+
+    if (items.length === 0) {
+      const emptyLi = document.createElement('li');
+      emptyLi.className = 'outline-empty';
+      emptyLi.textContent = 'No sections found';
+      outlineListEl.appendChild(emptyLi);
+      return;
+    }
+
+    let activeIndex = -1;
+    if (typeof activeLine === 'number' && Number.isFinite(activeLine) && activeLine >= 1) {
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].line <= activeLine) {
+          activeIndex = i;
+        } else {
+          break;
+        }
+      }
+    }
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const isActive = i === activeIndex;
+      const li = document.createElement('li');
+      li.className = `outline-item outline-item--lvl-${item.level}`;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `outline-btn${isActive ? ' is-active' : ''}`;
+      btn.title = `${item.title} (${item.file}:${item.line})`;
+      if (isActive) {
+        btn.setAttribute('aria-current', 'location');
+      }
+
+      const tag = document.createElement('span');
+      tag.className = 'outline-tag';
+      tag.textContent = OUTLINE_COMMAND_TAGS[item.command] || 'SEC';
+
+      const title = document.createElement('span');
+      title.className = 'outline-title';
+      title.textContent = item.title;
+
+      const lineSpan = document.createElement('span');
+      lineSpan.className = 'outline-line';
+      lineSpan.textContent = `:${item.line}`;
+
+      btn.append(tag, title, lineSpan);
+      btn.addEventListener('click', () => {
+        onJumpToLine?.(item.file, item.line);
+        onMobileFileOpen?.(item.file);
+      });
+
+      li.appendChild(btn);
+      outlineListEl.appendChild(li);
+    }
+  }
 
   function clearPendingDeleteTimers() {
     for (const timerId of activeDeleteTimers) {
@@ -410,10 +550,22 @@ export function createExplorerController({
 
         li.appendChild(selectBtn);
 
-        if (!file.isMain) {
-          const actions = document.createElement('div');
-          actions.className = 'file-row-actions';
+        const actions = document.createElement('div');
+        actions.className = 'file-row-actions';
 
+        const downloadBtn = document.createElement('button');
+        downloadBtn.type = 'button';
+        downloadBtn.className = 'file-action-btn';
+        downloadBtn.title = `Download ${file.name}`;
+        downloadBtn.setAttribute('aria-label', `Download ${file.name}`);
+        downloadBtn.textContent = '↓';
+        downloadBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          downloadProjectFile(session, file.name);
+        });
+        actions.appendChild(downloadBtn);
+
+        if (!file.isMain) {
           const renameBtn = document.createElement('button');
           renameBtn.type = 'button';
           renameBtn.className = 'file-action-btn';
@@ -482,8 +634,9 @@ export function createExplorerController({
           });
 
           actions.append(renameBtn, deleteBtn);
-          li.appendChild(actions);
         }
+
+        li.appendChild(actions);
       }
 
       fileListEl.appendChild(li);
@@ -895,7 +1048,15 @@ export function createExplorerController({
     clearPendingDeleteTimers();
     if (fileListEl) fileListEl.textContent = '';
     if (newFileForm) newFileForm.hidden = true;
+    if (outlineListEl) outlineListEl.textContent = '';
+    if (outlineCountEl) outlineCountEl.textContent = '0';
   }
+
+  outlineToggleBtn?.addEventListener('click', () => {
+    outlineCollapsed = !outlineCollapsed;
+    syncOutlineCollapseUi();
+  });
+  syncOutlineCollapseUi();
 
   // Keyboard navigation across explorer rows (ArrowUp/ArrowDown/Home/End)
   fileListEl?.addEventListener('keydown', (e) => {
@@ -1003,6 +1164,7 @@ export function createExplorerController({
 
   return {
     renderFileList,
+    renderOutline,
     handleFileUploads,
     cleanupDom,
   };
