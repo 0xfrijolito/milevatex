@@ -30,7 +30,35 @@ const MAX_REGISTERED_CLIENTS_PER_SOCKET = 16;
 export const MAX_PEERS_PER_ROOM = 32;
 export const MAX_WS_PAYLOAD_BYTES = 600 * 1024; // 600 KiB (client chunks frames at 512 KiB)
 export const MAX_WS_MESSAGES_PER_SECOND = 120;
+export const MAX_WS_BYTES_PER_SECOND = 4 * 1024 * 1024; // 4 MiB/s per socket
 const WS_RATE_WINDOW_MS = 1000;
+
+const SECURITY_HEADERS = Object.freeze({
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+});
+
+/**
+ * Clones a Response to attach baseline security headers without overwriting any already set.
+ * @param {Response} response
+ * @returns {Response}
+ */
+function withSecurityHeaders(response) {
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    if (!headers.has(name)) {
+      headers.set(name, value);
+    }
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 /**
  * Parses a comma-separated `ALLOWED_ORIGINS` env var into normalized lowercase origins.
@@ -90,7 +118,7 @@ export class CollabRoom extends DurableObject {
    */
   constructor(ctx, env) {
     super(ctx, env);
-    /** @type {WeakMap<WebSocket, { count: number, windowStart: number }>} */
+    /** @type {WeakMap<WebSocket, { count: number, bytes: number, windowStart: number }>} */
     this._messageRates = new WeakMap();
   }
 
@@ -153,10 +181,27 @@ export class CollabRoom extends DurableObject {
 
   /**
    * Records a Yjs awareness clientID on a socket's hibernation-safe attachment.
+   * Refuses registration if another connected socket already owns `clientId` (prevents spoofing).
    * @param {WebSocket} ws
    * @param {number} clientId
+   * @returns {boolean}
    */
   registerClientId(ws, clientId) {
+    const sockets = this.ctx.getWebSockets();
+    for (const other of sockets) {
+      if (other === ws) continue;
+      let otherAttachment = null;
+      try {
+        otherAttachment = other.deserializeAttachment();
+      } catch {
+        otherAttachment = null;
+      }
+      const otherIds = Array.isArray(otherAttachment?.clientIds) ? otherAttachment.clientIds : [];
+      if (otherIds.includes(clientId)) {
+        return false;
+      }
+    }
+
     let attachment = null;
     try {
       attachment = ws.deserializeAttachment();
@@ -171,7 +216,9 @@ export class CollabRoom extends DurableObject {
       } catch {
         // Ignore attachment serialization error if socket already closed
       }
+      return true;
     }
+    return existing.includes(clientId);
   }
 
   /**
@@ -201,21 +248,25 @@ export class CollabRoom extends DurableObject {
   }
 
   /**
-   * Checks and updates the per-socket message rate window.
-   * Returns `false` when the socket exceeds `MAX_WS_MESSAGES_PER_SECOND` frames per second.
+   * Checks and updates the per-socket message and byte rate window.
+   * Returns `false` when the socket exceeds `MAX_WS_MESSAGES_PER_SECOND` frames/sec
+   * or `MAX_WS_BYTES_PER_SECOND` bytes/sec.
    * @param {WebSocket} ws
+   * @param {number} [byteLength]
    * @param {number} [now]
    * @returns {boolean}
    */
-  checkRateLimit(ws, now = Date.now()) {
+  checkRateLimit(ws, byteLength = 0, now = Date.now()) {
+    const size = typeof byteLength === 'number' && byteLength > 0 ? byteLength : 0;
     let bucket = this._messageRates.get(ws);
     if (!bucket || now - bucket.windowStart >= WS_RATE_WINDOW_MS) {
-      bucket = { count: 1, windowStart: now };
+      bucket = { count: 1, bytes: size, windowStart: now };
       this._messageRates.set(ws, bucket);
-      return true;
+      return bucket.count <= MAX_WS_MESSAGES_PER_SECOND && bucket.bytes <= MAX_WS_BYTES_PER_SECOND;
     }
     bucket.count += 1;
-    return bucket.count <= MAX_WS_MESSAGES_PER_SECOND;
+    bucket.bytes += size;
+    return bucket.count <= MAX_WS_MESSAGES_PER_SECOND && bucket.bytes <= MAX_WS_BYTES_PER_SECOND;
   }
 
   /**
@@ -224,7 +275,19 @@ export class CollabRoom extends DurableObject {
    * @param {string | ArrayBuffer | ArrayBufferView} message
    */
   webSocketMessage(ws, message) {
-    if (!this.checkRateLimit(ws)) {
+    const data = toBinaryPayload(message);
+    if (data && data.byteLength > MAX_WS_PAYLOAD_BYTES) {
+      this.broadcastPeerLeft(ws);
+      try {
+        ws.close(1009, 'Message Too Big');
+      } catch {
+        // Socket may already be closed
+      }
+      return;
+    }
+
+    const byteLength = data ? data.byteLength : typeof message === 'string' ? message.length : 0;
+    if (!this.checkRateLimit(ws, byteLength)) {
       this.broadcastPeerLeft(ws);
       try {
         ws.close(1008, 'Rate limit exceeded');
@@ -234,18 +297,7 @@ export class CollabRoom extends DurableObject {
       return;
     }
 
-    const data = toBinaryPayload(message);
     if (!data || data.byteLength === 0) return;
-
-    if (data.byteLength > MAX_WS_PAYLOAD_BYTES) {
-      this.broadcastPeerLeft(ws);
-      try {
-        ws.close(1009, 'Message Too Big');
-      } catch {
-        // Socket may already be closed
-      }
-      return;
-    }
 
     const msgType = data[0];
     switch (msgType) {
@@ -375,6 +427,7 @@ export default {
       return stub.fetch(request);
     }
 
-    return env.ASSETS.fetch(request);
+    const assetResponse = await env.ASSETS.fetch(request);
+    return withSecurityHeaders(assetResponse);
   },
 };

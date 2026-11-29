@@ -17,6 +17,12 @@ export const MAX_BINARY_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_TEXT_FILE_BYTES = 2 * 1024 * 1024;
 
 /**
+ * Maximum allowed combined byte size across all project files in a room (6 MiB),
+ * keeping full-doc `SyncStep2` payloads safely under `WS_MAX_REASSEMBLED_BYTES` (8 MiB).
+ */
+export const MAX_ROOM_TOTAL_BYTES = 6 * 1024 * 1024;
+
+/**
  * Default primary LaTeX source document key stored in `ydoc.getText('main.tex')`.
  */
 export const DEFAULT_MAIN_FILE = 'main.tex';
@@ -331,11 +337,21 @@ export class CloudflareWsProvider {
       }
 
       if (payload.byteLength > WS_MAX_REASSEMBLED_BYTES) {
+        this._emit('error', {
+          code: 'PAYLOAD_TOO_LARGE',
+          message: 'Sync payload exceeds 8MB transport limit.',
+          fatal: false,
+        });
         return false;
       }
 
       const total = Math.ceil(payload.byteLength / WS_CHUNK_PAYLOAD_BYTES);
       if (total > WS_MAX_CHUNKS) {
+        this._emit('error', {
+          code: 'PAYLOAD_TOO_LARGE',
+          message: 'Sync payload exceeds 8MB transport limit.',
+          fatal: false,
+        });
         return false;
       }
 
@@ -502,10 +518,24 @@ export class CloudflareWsProvider {
       }
 
       case WS_MSG_QUERY_AWARENESS: {
-        // Reply with our awareness state and our Yjs state vector so a newly joined
-        // or reconnecting peer also sends us any edits it made while offline.
+        // Reply with our awareness state, and only let the lowest-clientID peer send
+        // SyncStep1 so N peers do not trigger an O(N^2) sync storm on join
+        // (CollabRoom broadcasts the joining peer's SyncStep2 to the whole room).
         this._sendLocalAwareness();
-        this._sendSyncStep1();
+        const states = this.awareness.getStates();
+        if (states.size <= 1) {
+          this._sendSyncStep1();
+        } else {
+          let minClientId = Infinity;
+          for (const clientId of states.keys()) {
+            if (clientId < minClientId) {
+              minClientId = clientId;
+            }
+          }
+          if (this.awareness.clientID === minClientId) {
+            this._sendSyncStep1();
+          }
+        }
         break;
       }
 
@@ -565,12 +595,13 @@ export class CloudflareWsProvider {
     }
   }
 
-  _scheduleReconnect() {
+  _scheduleReconnect(minDelayMs = 0) {
     if (this.destroyed || this._reconnectTimer !== null) return;
-    const delay = Math.min(
+    const backoff = Math.min(
       WS_RECONNECT_BASE_MS * Math.pow(2, this._reconnectAttempts),
       WS_RECONNECT_MAX_MS
     );
+    const delay = Math.max(backoff, minDelayMs);
     this._reconnectAttempts += 1;
     this._reconnectTimer = setTimeout(() => {
       this._reconnectTimer = null;
@@ -630,18 +661,37 @@ export class CloudflareWsProvider {
       }
     };
 
-    const handleDisconnect = () => {
+    const handleDisconnect = (event) => {
       if (this.ws !== ws) return;
       this.ws = null;
       this._stopPingLoop();
       this._incomingChunks.clear();
       const wasConnected = this.connected;
       this.connected = false;
+      this.synced = false;
       if (wasConnected) {
         this._emit('status', { connected: false });
       }
+
+      const code = typeof event?.code === 'number' ? event.code : null;
+      const reason = typeof event?.reason === 'string' && event.reason ? event.reason : '';
+      const isRelayRejection =
+        code === 1008 || code === 1009 || (code !== null && code >= 4000 && code <= 4999);
+
+      if (isRelayRejection) {
+        this._emit('error', {
+          code: String(code),
+          message: reason || 'Connection rejected by relay',
+          fatal: code === 1009,
+        });
+      }
+
       if (!this.destroyed) {
-        this._scheduleReconnect();
+        if (code === 1009) {
+          return;
+        }
+        const minDelayMs = code === 1008 ? 5000 : 0;
+        this._scheduleReconnect(minDelayMs);
       }
     };
 
@@ -678,6 +728,7 @@ export class CloudflareWsProvider {
     if (this.destroyed) return;
     this.destroyed = true;
     this.connected = false;
+    this.synced = false;
     this._stopPingLoop();
     if (this._reconnectTimer !== null) {
       clearTimeout(this._reconnectTimer);
@@ -783,6 +834,7 @@ $\\int_{0}^{\\infty} e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}$ render natively in
 
 const ROOM_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{2,63}$/;
 const SESSION_USER_KEY = 'web-latex:local-user:v1';
+const LOCAL_USER_PREFS_KEY = 'web-latex:user-prefs:v1';
 const FILE_TEXT_PREFIX = 'file:';
 const textEncoder = new TextEncoder();
 
@@ -839,6 +891,12 @@ function syncYTextContent(ytext, nextContent) {
  * @property {string} color
  * @property {boolean} isLocal
  * @property {'online' | 'syncing'} status
+ * @property {string | null} activeFile
+ *
+ * @typedef {object} CollaborationErrorEvent
+ * @property {string} code
+ * @property {string} message
+ * @property {boolean} fatal
  *
  * @typedef {'ws+p2p' | 'ws' | 'p2p-local' | 'offline'} TransportMode
  *
@@ -870,6 +928,7 @@ function syncYTextContent(ytext, nextContent) {
  * @property {(files: Array<{ name: string } & ProjectFileEntry>) => void} [onFilesChange]
  * @property {(peers: PeerInfo[]) => void} [onPeersChange]
  * @property {(status: ConnectionStatus) => void} [onConnectionChange]
+ * @property {(error: CollaborationErrorEvent) => void} [onError]
  *
  * @typedef {object} CollaborationHandle
  * @property {string} roomId
@@ -883,12 +942,14 @@ function syncYTextContent(ytext, nextContent) {
  * @property {import('y-protocols/awareness').Awareness} awareness
  * @property {{ name: string, initials: string, color: string, colorLight: string }} localUser
  * @property {(patch: { name?: string, color?: string }) => { name: string, initials: string, color: string, colorLight: string }} setLocalUser
+ * @property {(filename: string | null | undefined) => void} setActiveFile
  * @property {(name: string, entry: ProjectFileEntry) => string} setFile
  * @property {(name: string) => void} deleteFile
  * @property {(oldName: string, newName: string) => string | undefined} renameFile
  * @property {(name: string) => ProjectFileEntry | undefined} getFile
  * @property {(name: string) => Y.Text | null} getFileText
  * @property {(name: string) => Y.UndoManager | null} getFileUndoManager
+ * @property {() => number} getTotalProjectBytes
  * @property {() => Array<{ name: string } & ProjectFileEntry>} listFiles
  * @property {() => Record<string, { type: ProjectFileType, content: string | Uint8Array }>} getSnapshot
  * @property {() => PeerInfo[]} getPeers
@@ -896,6 +957,7 @@ function syncYTextContent(ytext, nextContent) {
  * @property {(cb: (files: Array<{ name: string } & ProjectFileEntry>, event: Y.YMapEvent<ProjectFileEntry>) => void) => () => void} observeFiles
  * @property {(cb: (peers: PeerInfo[]) => void) => () => void} observePeers
  * @property {(cb: (status: ConnectionStatus) => void) => () => void} observeConnection
+ * @property {(cb: (error: CollaborationErrorEvent) => void) => () => void} observeError
  * @property {() => void} destroy
  */
 
@@ -1051,24 +1113,54 @@ export function validateFileEntry(entry) {
 }
 
 /**
- * Loads or generates a per-tab local collaborator identity using Solarized accents.
- * Uses `sessionStorage` so two tabs in the same browser get distinct identities by default.
+ * Loads or generates a local collaborator identity using Solarized accents.
+ * Checks `sessionStorage` first (per-tab isolation for multi-tab local dev),
+ * then `localStorage` (`web-latex:user-prefs:v1`, persisted when `setLocalUser` is called),
+ * and falls back to a random Solarized identity stored per-tab in `sessionStorage`.
  * @returns {{ name: string, initials: string, color: string, colorLight: string }}
  */
 function createOrLoadLocalUser() {
+  const parseStoredUser = (raw) => {
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.name === 'string' && typeof parsed.color === 'string') {
+      return {
+        name: parsed.name,
+        initials: computeInitials(parsed.name),
+        color: parsed.color,
+        colorLight: `${parsed.color}33`,
+      };
+    }
+    return null;
+  };
+
   try {
-    const raw =
+    const rawSession =
       typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(SESSION_USER_KEY) : null;
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.name === 'string' && typeof parsed.color === 'string') {
-        return {
-          name: parsed.name,
-          initials: computeInitials(parsed.name),
-          color: parsed.color,
-          colorLight: `${parsed.color}33`,
-        };
+    const sessionUser = parseStoredUser(rawSession);
+    if (sessionUser) {
+      return sessionUser;
+    }
+  } catch {
+    // Ignore storage access errors in private/restricted contexts
+  }
+
+  try {
+    const rawPrefs =
+      typeof localStorage !== 'undefined' ? localStorage.getItem(LOCAL_USER_PREFS_KEY) : null;
+    const prefsUser = parseStoredUser(rawPrefs);
+    if (prefsUser) {
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem(
+            SESSION_USER_KEY,
+            JSON.stringify({ name: prefsUser.name, color: prefsUser.color })
+          );
+        }
+      } catch {
+        // Ignore storage errors
       }
+      return prefsUser;
     }
   } catch {
     // Ignore storage access errors in private/restricted contexts
@@ -1215,6 +1307,8 @@ export function initCollaboration(options = {}) {
 
   /** @type {Set<(status: ConnectionStatus) => void>} */
   const connectionListeners = new Set();
+  /** @type {Set<(error: CollaborationErrorEvent) => void>} */
+  const errorListeners = new Set();
 
   const getPeers = () => {
     /** @type {PeerInfo[]} */
@@ -1232,11 +1326,13 @@ export function initCollaboration(options = {}) {
         color,
         isLocal: clientId === localId,
         status: transportState === 'connected' ? 'online' : 'syncing',
+        activeFile: typeof state.activeFile === 'string' ? state.activeFile : null,
       });
     });
 
     // Ensure local user is always represented even if awareness is initializing
     if (!peers.some((p) => p.isLocal)) {
+      const localState = awareness.getLocalState();
       peers.unshift({
         clientId: localId,
         name: localUser.name,
@@ -1244,6 +1340,7 @@ export function initCollaboration(options = {}) {
         color: localUser.color,
         isLocal: true,
         status: transportState === 'connected' ? 'online' : 'syncing',
+        activeFile: typeof localState?.activeFile === 'string' ? localState.activeFile : null,
       });
     }
 
@@ -1337,17 +1434,29 @@ export function initCollaboration(options = {}) {
       colorLight: `${nextColor}33`,
     };
     awareness.setLocalStateField('user', { ...localUser });
+    const serialized = JSON.stringify({ name: localUser.name, color: localUser.color });
     try {
       if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem(
-          SESSION_USER_KEY,
-          JSON.stringify({ name: localUser.name, color: localUser.color })
-        );
+        sessionStorage.setItem(SESSION_USER_KEY, serialized);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(LOCAL_USER_PREFS_KEY, serialized);
       }
     } catch {
       // Ignore storage errors
     }
     return { ...localUser };
+  };
+
+  const setActiveFile = (filename) => {
+    awareness.setLocalStateField(
+      'activeFile',
+      typeof filename === 'string' && filename ? filename : null
+    );
   };
 
   const disposeFileUndoManager = (name) => {
@@ -1471,12 +1580,52 @@ export function initCollaboration(options = {}) {
     return entries.sort((a, b) => a.name.localeCompare(b.name));
   };
 
+  /**
+   * Computes the UTF-8 or raw binary byte length of a single `filesMap` entry.
+   * @param {string} name
+   * @param {ProjectFileEntry | undefined} entry
+   * @returns {number}
+   */
+  const getEntryByteSize = (name, entry) => {
+    if (!entry) return 0;
+    if (entry.type === 'binary') {
+      if (
+        entry.content instanceof Uint8Array ||
+        entry.content instanceof ArrayBuffer ||
+        ArrayBuffer.isView(entry.content)
+      ) {
+        return entry.content.byteLength;
+      }
+      return typeof entry.size === 'number' && entry.size > 0 ? entry.size : 0;
+    }
+    const ytext = ydoc.getText(`${FILE_TEXT_PREFIX}${name}`);
+    const content =
+      entry.ytextBacked || ytext.length > 0 ? ytext.toString() : String(entry.content ?? '');
+    return textEncoder.encode(content).byteLength;
+  };
+
+  /**
+   * Returns total UTF-8 + binary bytes across `main.tex` and all files in `filesMap`.
+   * @returns {number}
+   */
+  const getTotalProjectBytes = () => {
+    let total = textEncoder.encode(mainText.toString()).byteLength;
+    filesMap.forEach((entry, name) => {
+      if (!entry || name === DEFAULT_MAIN_FILE) return;
+      total += getEntryByteSize(name, entry);
+    });
+    return total;
+  };
+
   const setFile = (rawName, entry) => {
     const name = normalizeFileName(rawName);
     if (name === DEFAULT_MAIN_FILE) {
       throw new Error(`"${DEFAULT_MAIN_FILE}" is managed directly by the primary editor.`);
     }
     validateFileEntry(entry);
+
+    const prev = filesMap.get(name);
+    const prevSize = prev ? getEntryByteSize(name, prev) : 0;
 
     if (entry.type === 'binary') {
       const normalizedContent =
@@ -1491,7 +1640,12 @@ export function initCollaboration(options = {}) {
                   )
             );
       const size = normalizedContent.byteLength;
-      const prev = filesMap.get(name);
+      const nextTotalBytes = getTotalProjectBytes() - prevSize + size;
+      if (nextTotalBytes > MAX_ROOM_TOTAL_BYTES) {
+        throw new Error(
+          `Project files exceed the 6MB room limit (${(nextTotalBytes / (1024 * 1024)).toFixed(2)}MB / ${(MAX_ROOM_TOTAL_BYTES / (1024 * 1024)).toFixed(0)}MB).`
+        );
+      }
       ydoc.transact(() => {
         if (prev?.type === 'text') {
           const oldText = ydoc.getText(`${FILE_TEXT_PREFIX}${name}`);
@@ -1513,6 +1667,12 @@ export function initCollaboration(options = {}) {
 
     const normalizedContent = String(entry.content ?? '');
     const size = textEncoder.encode(normalizedContent).byteLength;
+    const nextTotalBytes = getTotalProjectBytes() - prevSize + size;
+    if (nextTotalBytes > MAX_ROOM_TOTAL_BYTES) {
+      throw new Error(
+        `Project files exceed the 6MB room limit (${(nextTotalBytes / (1024 * 1024)).toFixed(2)}MB / ${(MAX_ROOM_TOTAL_BYTES / (1024 * 1024)).toFixed(0)}MB).`
+      );
+    }
     ydoc.transact(() => {
       const ytext = ydoc.getText(`${FILE_TEXT_PREFIX}${name}`);
       syncYTextContent(ytext, normalizedContent);
@@ -1655,6 +1815,17 @@ export function initCollaboration(options = {}) {
     return () => connectionListeners.delete(callback);
   };
 
+  const observeError = (callback) => {
+    errorListeners.add(callback);
+    return () => errorListeners.delete(callback);
+  };
+
+  const emitError = (error) => {
+    for (const cb of errorListeners) {
+      cb(error);
+    }
+  };
+
   // --- Safe Starter Document Seeding (prevents duplicate text across devices/tabs) ---
   const starterTemplate =
     typeof options.initialMainTex === 'string' ? options.initialMainTex : DEFAULT_STARTER_LATEX;
@@ -1679,6 +1850,8 @@ export function initCollaboration(options = {}) {
       pendingSeedAfterPersistence = true;
       return;
     }
+    // Never seed while peers are present in the WS room and SyncStep2 has not arrived yet.
+    if (wsProvider && wsRoomHasPeers && !synced) return;
     if (mainText.length > 0 || metaMap.get('seeded') === true) return;
 
     // If multiple peers are simultaneously in an empty room, only let the
@@ -1727,12 +1900,12 @@ export function initCollaboration(options = {}) {
   } else if (wsProvider) {
     // When backed by Cloudflare CollabRoom DO, wait for MSG_ROOM_STATUS so we know
     // immediately whether peers are already present (zero duplication even on slow links).
-    // Fallback timeout ensures offline/unreachable WS still seeds cleanly.
+    // Fallback timeout ensures offline/unreachable WS still seeds cleanly when no peers are known.
     seedTimer = setTimeout(() => {
       seedTimer = null;
       if (!wsRoomHasPeers && !receivedRemoteUpdate) {
         trySeedStarterDocument();
-      } else if (mainText.length === 0 && metaMap.get('seeded') !== true) {
+      } else if (!wsRoomHasPeers && synced && mainText.length === 0 && metaMap.get('seeded') !== true) {
         trySeedStarterDocument();
       }
     }, 3500);
@@ -1752,6 +1925,8 @@ export function initCollaboration(options = {}) {
   const onWsStatus = (ev) => {
     if (ev?.connected) {
       wsEverConnected = true;
+    } else {
+      synced = false;
     }
     recomputeTransportState();
     emitConnectionStatus();
@@ -1765,16 +1940,9 @@ export function initCollaboration(options = {}) {
       trySeedStarterDocument();
     } else {
       wsRoomHasPeers = true;
-      // Peers exist in the room: wait for their SyncStep2 instead of seeding duplicate starter text.
+      // Peers exist in the room: do NOT seed on an arbitrary timeout while SyncStep2
+      // may still be in flight. Only seed once onWsSynced fires if the doc is still empty.
       clearSeedTimer();
-      if (mainText.length === 0 && metaMap.get('seeded') !== true) {
-        seedTimer = setTimeout(() => {
-          seedTimer = null;
-          if (mainText.length === 0 && metaMap.get('seeded') !== true) {
-            trySeedStarterDocument();
-          }
-        }, 5000);
-      }
     }
   };
 
@@ -1786,9 +1954,15 @@ export function initCollaboration(options = {}) {
       clearSeedTimer();
       seedTimer = setTimeout(() => {
         seedTimer = null;
-        trySeedStarterDocument();
+        if (synced && mainText.length === 0 && metaMap.get('seeded') !== true) {
+          trySeedStarterDocument();
+        }
       }, 200);
     }
+  };
+
+  const onWsError = (err) => {
+    emitError(err);
   };
 
   const onSecondaryStatus = (ev) => {
@@ -1801,8 +1975,11 @@ export function initCollaboration(options = {}) {
   };
 
   const onSecondarySynced = (ev) => {
-    synced = Boolean(ev?.synced ?? true);
-    if (synced) {
+    const secondarySynced = Boolean(ev?.synced ?? true);
+    if (!wsProvider) {
+      synced = secondarySynced;
+    }
+    if (secondarySynced) {
       if (wsProvider) {
         recomputeTransportState();
       } else {
@@ -1840,6 +2017,7 @@ export function initCollaboration(options = {}) {
     wsProvider.on('status', onWsStatus);
     wsProvider.on('room-status', onWsRoomStatus);
     wsProvider.on('synced', onWsSynced);
+    wsProvider.on('error', onWsError);
     wsProvider.connect();
   }
 
@@ -1873,6 +2051,9 @@ export function initCollaboration(options = {}) {
   if (typeof options.onConnectionChange === 'function') {
     unsubs.push(observeConnection((status) => options.onConnectionChange(status)));
   }
+  if (typeof options.onError === 'function') {
+    unsubs.push(observeError((err) => options.onError(err)));
+  }
 
   return {
     roomId,
@@ -1888,12 +2069,14 @@ export function initCollaboration(options = {}) {
       return { ...localUser };
     },
     setLocalUser,
+    setActiveFile,
     setFile,
     deleteFile,
     renameFile,
     getFile,
     getFileText,
     getFileUndoManager,
+    getTotalProjectBytes,
     listFiles,
     getSnapshot,
     getPeers,
@@ -1901,6 +2084,7 @@ export function initCollaboration(options = {}) {
     observeFiles,
     observePeers,
     observeConnection,
+    observeError,
     destroy() {
       destroyed = true;
       clearSeedTimer();
@@ -1912,6 +2096,7 @@ export function initCollaboration(options = {}) {
         wsProvider.off('status', onWsStatus);
         wsProvider.off('room-status', onWsRoomStatus);
         wsProvider.off('synced', onWsSynced);
+        wsProvider.off('error', onWsError);
       }
       if (secondaryProvider && typeof secondaryProvider.off === 'function') {
         secondaryProvider.off('status', onSecondaryStatus);
@@ -1920,6 +2105,7 @@ export function initCollaboration(options = {}) {
       }
       for (const unsub of unsubs) unsub();
       connectionListeners.clear();
+      errorListeners.clear();
       for (const manager of fileUndoManagers.values()) {
         manager.destroy();
       }

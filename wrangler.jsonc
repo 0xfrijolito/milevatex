@@ -6,6 +6,12 @@
     "directory": "./dist",
     "binding": "ASSETS"
   },
+  // Production hardening: restrict WebSocket upgrades (/ws/<roomId>) to specific
+  // comma-separated origins by setting `ALLOWED_ORIGINS` via `wrangler secret put ALLOWED_ORIGINS`
+  // or uncommenting `vars` below:
+  // "vars": {
+  //   "ALLOWED_ORIGINS": "https://your-domain.example"
+  // },
   "durable_objects": {
     "bindings": [
       { "name": "COLLAB_ROOM", "class_name": "CollabRoom" }

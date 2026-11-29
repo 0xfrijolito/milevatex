@@ -147,6 +147,80 @@ function deleteRoomRecord(db, storeName, roomId) {
 }
 
 /**
+ * Reads all persisted room ID keys from the IndexedDB object store.
+ * @param {IDBDatabase} db
+ * @param {string} storeName
+ * @returns {Promise<string[]>}
+ */
+function readAllRoomKeys(db, storeName) {
+  return new Promise((resolve, reject) => {
+    try {
+      const tx = db.transaction(storeName, 'readonly');
+      const store = tx.objectStore(storeName);
+      if (typeof store.getAllKeys === 'function') {
+        const req = store.getAllKeys();
+        req.onsuccess = () => {
+          const keys = Array.isArray(req.result) ? req.result : [];
+          resolve(keys.filter((k) => typeof k === 'string'));
+        };
+        req.onerror = () => reject(req.error || new Error('Failed to list room keys.'));
+        return;
+      }
+
+      const openCursorFn =
+        typeof store.openKeyCursor === 'function'
+          ? store.openKeyCursor.bind(store)
+          : typeof store.openCursor === 'function'
+          ? store.openCursor.bind(store)
+          : null;
+      if (!openCursorFn) {
+        resolve([]);
+        return;
+      }
+
+      /** @type {string[]} */
+      const keys = [];
+      const req = openCursorFn();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (cursor) {
+          if (typeof cursor.key === 'string') {
+            keys.push(cursor.key);
+          }
+          cursor.continue();
+        } else {
+          resolve(keys);
+        }
+      };
+      req.onerror = () => reject(req.error || new Error('Failed to iterate room keys.'));
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+/**
+ * Clears all room records from the IndexedDB object store.
+ * @param {IDBDatabase} db
+ * @param {string} storeName
+ * @returns {Promise<void>}
+ */
+function clearRoomRecords(db, storeName) {
+  return new Promise((resolve, reject) => {
+    try {
+      const tx = db.transaction(storeName, 'readwrite');
+      const store = tx.objectStore(storeName);
+      store.clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Failed to clear room states.'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB clear transaction aborted.'));
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+/**
  * Lightweight, zero-dependency IndexedDB persistence for a Yjs `Y.Doc` keyed by `roomId`.
  * Restores persisted state on startup via `Y.applyUpdate`, persists subsequent updates
  * via debounced `Y.encodeStateAsUpdate` snapshots, and degrades cleanly when `indexedDB`
@@ -402,6 +476,85 @@ export async function deletePersistedRoom(roomId, options = {}) {
   try {
     db = await openDatabase(idbFactory, dbName, storeName);
     await deleteRoomRecord(db, storeName, roomId);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (db) {
+      try {
+        db.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+}
+
+/**
+ * Lists all persisted room IDs stored in IndexedDB.
+ * Returns `[]` cleanly when IndexedDB is unavailable or fails.
+ *
+ * @param {{ dbName?: string, storeName?: string, indexedDB?: IDBFactory | null }} [options]
+ * @returns {Promise<string[]>}
+ */
+export async function listPersistedRoomIds(options = {}) {
+  const dbName = options.dbName || DEFAULT_DB_NAME;
+  const storeName = options.storeName || DEFAULT_STORE_NAME;
+  const idbFactory =
+    options.indexedDB !== undefined
+      ? options.indexedDB
+      : typeof globalThis !== 'undefined'
+      ? globalThis.indexedDB
+      : null;
+
+  if (!idbFactory || typeof idbFactory.open !== 'function') {
+    return [];
+  }
+
+  /** @type {IDBDatabase | null} */
+  let db = null;
+  try {
+    db = await openDatabase(idbFactory, dbName, storeName);
+    return await readAllRoomKeys(db, storeName);
+  } catch {
+    return [];
+  } finally {
+    if (db) {
+      try {
+        db.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+}
+
+/**
+ * Clears all persisted room records from the IndexedDB object store.
+ * Returns `true` when cleared cleanly, or `false` when IndexedDB is unavailable or fails.
+ *
+ * @param {{ dbName?: string, storeName?: string, indexedDB?: IDBFactory | null }} [options]
+ * @returns {Promise<boolean>}
+ */
+export async function clearAllPersistedRooms(options = {}) {
+  const dbName = options.dbName || DEFAULT_DB_NAME;
+  const storeName = options.storeName || DEFAULT_STORE_NAME;
+  const idbFactory =
+    options.indexedDB !== undefined
+      ? options.indexedDB
+      : typeof globalThis !== 'undefined'
+      ? globalThis.indexedDB
+      : null;
+
+  if (!idbFactory || typeof idbFactory.open !== 'function') {
+    return false;
+  }
+
+  /** @type {IDBDatabase | null} */
+  let db = null;
+  try {
+    db = await openDatabase(idbFactory, dbName, storeName);
+    await clearRoomRecords(db, storeName);
     return true;
   } catch {
     return false;
