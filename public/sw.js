@@ -1,20 +1,37 @@
 /**
- * Service Worker for strict cache-first caching of /wasm/* assets.
- * Supports both same-origin (`/wasm/*`) and cross-origin HTTP(S) WASM hosts
- * (such as Cloudflare R2 `*.r2.dev/wasm/*` or `wasm.yourdomain.com/wasm/*`).
- * Ensures large WebAssembly compiler bundles (~135 MB) are downloaded once
- * per browser and served from CacheStorage on subsequent loads.
+ * Service Worker for:
+ *   1. Strict cache-first caching of /wasm/* assets (same-origin & cross-origin CORS).
+ *      Ensures large WebAssembly compiler bundles (~135 MB) are downloaded once per
+ *      browser and served from CacheStorage on subsequent loads.
+ *   2. Offline-capable App Shell caching (`web-latex-shell-v1`):
+ *      - Navigation requests: network-first with cache fallback so offline reload works.
+ *      - Same-origin production assets (`/assets/*`, `/style.css`, `/manifest.webmanifest`,
+ *        etc., explicitly skipping Vite dev/API/WS paths): stale-while-revalidate.
  */
 
 const CACHE_PREFIX = 'web-latex-wasm-';
 const CACHE_NAME = `${CACHE_PREFIX}v2`;
 
+const SHELL_CACHE_PREFIX = 'web-latex-shell-';
+const SHELL_CACHE_NAME = `${SHELL_CACHE_PREFIX}v1`;
+
+const SKIPPED_SHELL_PATH_PREFIXES = [
+  '/@vite',
+  '/@fs',
+  '/@id/',
+  '/__vite',
+  '/src/',
+  '/node_modules/',
+  '/api/',
+  '/ws/',
+];
+
+const SHELL_ASSET_EXT_RE = /\.(?:js|mjs|css|html|json|webmanifest|svg|png|ico|woff2?|ttf|otf)$/i;
+
 /**
  * Determine whether a fetch request targets a cacheable `/wasm/` asset.
  * Matches `GET` requests whose `url.pathname` contains `/wasm/` for BOTH
  * same-origin and cross-origin `http:`/`https:` URLs.
- * Non-GET requests and non-`/wasm/` paths (app assets, Vite HMR, WebRTC, etc.)
- * are never intercepted.
  *
  * @param {Request} request
  * @returns {boolean}
@@ -36,6 +53,82 @@ function isWasmAssetRequest(request) {
   }
 
   return url.pathname.includes('/wasm/');
+}
+
+/**
+ * Check whether a same-origin pathname belongs to Vite dev tooling, APIs, WebSockets,
+ * or the Service Worker script itself (none of which should be placed in the shell cache).
+ *
+ * @param {string} pathname
+ * @returns {boolean}
+ */
+function isSkippedShellPath(pathname) {
+  if (pathname === '/sw.js' || pathname.endsWith('/sw.js')) {
+    return true;
+  }
+  return SKIPPED_SHELL_PATH_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(prefix) || pathname.includes(prefix)
+  );
+}
+
+/**
+ * Determine whether a request is a same-origin top-level HTML navigation request.
+ *
+ * @param {Request} request
+ * @returns {boolean}
+ */
+function isSameOriginNavigationRequest(request) {
+  if (request.method !== 'GET' || request.mode !== 'navigate') {
+    return false;
+  }
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return false;
+  }
+  if (url.origin !== self.location.origin) {
+    return false;
+  }
+  return !isSkippedShellPath(url.pathname);
+}
+
+/**
+ * Determine whether a request targets a cacheable same-origin production App Shell asset
+ * (`/assets/*`, `/style.css`, `/manifest.webmanifest`, icons, fonts, etc.).
+ * Explicitly skips Vite dev paths (`/@vite`, `/@fs`, `/src/`, `/node_modules/`),
+ * `/api/`, `/ws/`, and `/sw.js`.
+ *
+ * @param {Request} request
+ * @returns {boolean}
+ */
+function isShellAssetRequest(request) {
+  if (request.method !== 'GET' || request.mode === 'navigate') {
+    return false;
+  }
+
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return false;
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return false;
+  }
+  if (url.origin !== self.location.origin) {
+    return false;
+  }
+  if (url.pathname.includes('/wasm/') || isSkippedShellPath(url.pathname)) {
+    return false;
+  }
+
+  return (
+    url.pathname.startsWith('/assets/') ||
+    url.pathname.includes('/assets/') ||
+    SHELL_ASSET_EXT_RE.test(url.pathname)
+  );
 }
 
 /**
@@ -111,6 +204,112 @@ async function handleWasmFetch(request) {
 }
 
 /**
+ * Network-first handler for same-origin navigation requests with App Shell cache fallback.
+ * Caches `200 OK` HTML responses so offline reload works reliably.
+ *
+ * @param {Request} request
+ * @returns {Promise<Response>}
+ */
+async function handleNavigationFetch(request) {
+  let cache = null;
+  try {
+    cache = await caches.open(SHELL_CACHE_NAME);
+  } catch {
+    cache = null;
+  }
+
+  try {
+    const response = await fetch(request);
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    if (
+      cache &&
+      response.status === 200 &&
+      response.type !== 'opaque' &&
+      contentType.includes('text/html')
+    ) {
+      try {
+        await cache.put(request, response.clone());
+      } catch {
+        // Ignore cache write errors (e.g. quota exceeded)
+      }
+    }
+    return response;
+  } catch (networkErr) {
+    if (cache) {
+      try {
+        const directMatch = await cache.match(request);
+        if (directMatch) {
+          return directMatch;
+        }
+        const scopeRoot = self.registration?.scope || `${self.location.origin}/`;
+        const rootMatch =
+          (await cache.match(scopeRoot)) ||
+          (await cache.match(`${self.location.origin}/index.html`)) ||
+          (await cache.match(`${self.location.origin}/`));
+        if (rootMatch) {
+          return rootMatch;
+        }
+      } catch {
+        // Fall through to original network error
+      }
+    }
+    throw networkErr;
+  }
+}
+
+/**
+ * Stale-while-revalidate handler for same-origin production App Shell assets.
+ *
+ * @param {Request} request
+ * @param {FetchEvent} event
+ * @returns {Promise<Response>}
+ */
+async function handleShellAssetFetch(request, event) {
+  let cache = null;
+  try {
+    cache = await caches.open(SHELL_CACHE_NAME);
+  } catch {
+    cache = null;
+  }
+
+  let cached = null;
+  if (cache) {
+    try {
+      cached = await cache.match(request);
+    } catch {
+      cached = null;
+    }
+  }
+
+  const networkPromise = fetch(request).then(async (response) => {
+    if (cache && response.status === 200 && response.type !== 'opaque') {
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      const pathname = new URL(request.url).pathname;
+      const isHtmlAsset = /\.html?$/i.test(pathname);
+      if (!contentType.includes('text/html') || isHtmlAsset) {
+        try {
+          await cache.put(request, response.clone());
+        } catch {
+          // Ignore cache write errors
+        }
+      }
+    }
+    return response;
+  });
+
+  if (cached) {
+    if (typeof event.waitUntil === 'function') {
+      event.waitUntil(networkPromise.catch(() => {}));
+    } else {
+      networkPromise.catch(() => {});
+    }
+    return cached;
+  }
+
+  return networkPromise;
+}
+
+/**
  * Send a reply payload back via MessageChannel port or client source.
  *
  * @param {ExtendableMessageEvent} event
@@ -135,7 +334,11 @@ self.addEventListener('activate', (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .filter(
+            (key) =>
+              (key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME) ||
+              (key.startsWith(SHELL_CACHE_PREFIX) && key !== SHELL_CACHE_NAME)
+          )
           .map((key) => caches.delete(key))
       );
       await self.clients.claim();
@@ -144,11 +347,19 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  if (!isWasmAssetRequest(event.request)) {
+  if (isWasmAssetRequest(event.request)) {
+    event.respondWith(handleWasmFetch(event.request));
     return;
   }
 
-  event.respondWith(handleWasmFetch(event.request));
+  if (isSameOriginNavigationRequest(event.request)) {
+    event.respondWith(handleNavigationFetch(event.request));
+    return;
+  }
+
+  if (isShellAssetRequest(event.request)) {
+    event.respondWith(handleShellAssetFetch(event.request, event));
+  }
 });
 
 self.addEventListener('message', (event) => {
