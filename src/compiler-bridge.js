@@ -27,9 +27,11 @@
  *
  * @typedef {object} CompileResult
  * @property {boolean} ok
+ * @property {boolean} partialPdf
  * @property {string | null} pdfUrl
  * @property {Uint8Array | null} pdfBytes
  * @property {number | null} pageCount
+ * @property {object | null} synctex
  * @property {boolean} cancelled
  * @property {boolean} timedOut
  * @property {string} log
@@ -43,12 +45,17 @@
  *
  * @typedef {object} CompilerBridgeOptions
  * @property {string} [wasmBaseUrl='./wasm/']
+ * @property {string} [texmfCdnUrl='']
  * @property {(status: CompilerStatusEvent) => void} [onStatusChange]
  * @property {(telemetry: CompilerTelemetryEvent) => void} [onTelemetry]
  *
  * @typedef {object} CompileOptions
  * @property {string} [mainFile='main.tex']
  * @property {number | null} [timeoutMs=45000]
+ * @property {boolean} [draft=false]
+ * @property {boolean} [allowPartialPdf=false]
+ * @property {boolean} [synctex=true]
+ * @property {string} [texmfCdnUrl]
  *
  * @typedef {object} CompilerBridge
  * @property {() => Promise<void>} init
@@ -118,6 +125,7 @@ function cloneFilesSnapshot(filesSnapshot) {
  */
 export function createCompilerBridge(options = {}) {
   const wasmBaseUrl = normalizeWasmBaseUrl(options.wasmBaseUrl ?? './wasm/');
+  let texmfCdnUrl = typeof options.texmfCdnUrl === 'string' ? options.texmfCdnUrl.trim() : '';
   const onStatusChange = options.onStatusChange ?? (() => {});
   const onTelemetry = options.onTelemetry ?? (() => {});
 
@@ -247,9 +255,11 @@ export function createCompilerBridge(options = {}) {
       }
       entry.resolve({
         ok: false,
+        partialPdf: false,
         pdfUrl: lastPdfUrl,
         pdfBytes: null,
         pageCount: null,
+        synctex: null,
         cancelled,
         timedOut,
         log: message,
@@ -311,11 +321,14 @@ export function createCompilerBridge(options = {}) {
 
         const ok = Boolean(msg.ok);
         const incomingPdfBytes = msg.pdfBytes instanceof Uint8Array ? msg.pdfBytes : null;
+        const hasIncomingPdf = Boolean(incomingPdfBytes && incomingPdfBytes.byteLength > 0);
+        const partialPdf = !ok && Boolean(msg.partialPdf) && hasIncomingPdf;
         const pageCount =
           typeof msg.pageCount === 'number' && Number.isFinite(msg.pageCount) ? msg.pageCount : null;
+        const synctex = msg.synctex && typeof msg.synctex === 'object' ? msg.synctex : null;
         let pdfUrl = lastPdfUrl;
 
-        if (ok && incomingPdfBytes && incomingPdfBytes.byteLength > 0) {
+        if ((ok || partialPdf) && hasIncomingPdf) {
           // Memory safety: ALWAYS revoke previous Blob URL before creating a new one
           revokePreviousPdfUrl();
           lastPdfBytes = incomingPdfBytes;
@@ -351,9 +364,11 @@ export function createCompilerBridge(options = {}) {
 
         entry.resolve({
           ok,
+          partialPdf,
           pdfUrl,
-          pdfBytes: ok ? lastPdfBytes : null,
+          pdfBytes: ok || partialPdf ? lastPdfBytes : null,
           pageCount,
+          synctex,
           cancelled: false,
           timedOut: false,
           log: String(msg.log ?? ''),
@@ -424,7 +439,7 @@ export function createCompilerBridge(options = {}) {
               ? 'Loading WASM pdflatex from cache...'
               : 'Loading WASM pdflatex engine...'
           );
-          w.postMessage({ type: 'INIT', wasmBaseUrl });
+          w.postMessage({ type: 'INIT', wasmBaseUrl, texmfCdnUrl });
         })
         .catch((err) => {
           if (initWaitPromise === p) {
@@ -442,6 +457,13 @@ export function createCompilerBridge(options = {}) {
 
       const requestId = `compile-${++requestCounter}-${Date.now()}`;
       const mainFile = opts.mainFile || 'main.tex';
+      const draft = Boolean(opts.draft);
+      const allowPartialPdf = Boolean(opts.allowPartialPdf);
+      const synctex = opts.synctex !== false;
+      if (typeof opts.texmfCdnUrl === 'string') {
+        texmfCdnUrl = opts.texmfCdnUrl.trim();
+      }
+      const effectiveTexmfCdnUrl = texmfCdnUrl;
       const rawTimeout = opts.timeoutMs === undefined ? DEFAULT_COMPILE_TIMEOUT_MS : opts.timeoutMs;
       const effectiveTimeoutMs =
         typeof rawTimeout === 'number' && Number.isFinite(rawTimeout) && rawTimeout > 0
@@ -504,6 +526,10 @@ export function createCompilerBridge(options = {}) {
             requestId,
             mainFile,
             files: safeFiles,
+            draft,
+            allowPartialPdf,
+            synctex,
+            texmfCdnUrl: effectiveTexmfCdnUrl,
           });
         };
 
@@ -540,9 +566,11 @@ export function createCompilerBridge(options = {}) {
               onTelemetry(telemetry);
               resolve({
                 ok: false,
+                partialPdf: false,
                 pdfUrl: lastPdfUrl,
                 pdfBytes: null,
                 pageCount: null,
+                synctex: null,
                 cancelled: false,
                 timedOut: false,
                 log: message,

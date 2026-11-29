@@ -6,16 +6,27 @@
  *
  * Message Protocol:
  *   Incoming:
- *     - { type: 'INIT', wasmBaseUrl?: string }
- *     - { type: 'COMPILE', requestId: string, mainFile?: string, files: Record<string, { type: 'text' | 'binary', content: string | Uint8Array }> }
+ *     - { type: 'INIT', wasmBaseUrl?: string, texmfCdnUrl?: string }
+ *     - {
+ *         type: 'COMPILE',
+ *         requestId: string,
+ *         mainFile?: string,
+ *         files: Record<string, { type: 'text' | 'binary', content: string | Uint8Array }>,
+ *         draft?: boolean,
+ *         allowPartialPdf?: boolean,
+ *         synctex?: boolean,
+ *         texmfCdnUrl?: string
+ *       }
  *   Outgoing:
  *     - { type: 'STATUS', stage: 'loading' | 'ready' | 'compiling' | 'error', cached?: boolean, progress?: number, loadedBytes?: number, totalBytes?: number, message?: string }
  *     - {
  *         type: 'RESULT',
  *         requestId: string,
  *         ok: boolean,
+ *         partialPdf: boolean,
  *         pdfBytes: Uint8Array | null,       // transferred via [pdfBytes.buffer] when non-null
  *         pageCount: number | null,
+ *         synctex: { byFile: Record<string, Array<{ line: number, page: number }>>, byPage: Record<number, { file: string, line: number }> } | null,
  *         log: string,
  *         diagnostics: Array<{ severity: 'error' | 'warning' | 'info', file: string, line: number | null, message: string, raw?: string }>,
  *         durationMs: number,
@@ -25,6 +36,8 @@
  */
 
 import { normalizeWasmBaseUrl as normalizeWasmBaseUrlShared } from './wasm-utils.js';
+import { parseSynctex } from './synctex.js';
+import { createPackageResolver } from './package-resolver.js';
 
 const PROJECT_DIR = '/project';
 const DYNAMIC_PKG_ROOT = '/texmf/texmf-dist/tex/latex';
@@ -58,22 +71,76 @@ const WASM_ASSETS = Object.freeze({
 });
 
 /**
+ * Cached dynamic TeX package CDN resolver state inside the worker.
+ */
+let configuredTexmfCdnUrl = '';
+/** @type {ReturnType<typeof createPackageResolver> | null} */
+let cachedPackageResolver = null;
+let cachedPackageResolverUrl = '';
+
+/**
+ * Retrieve (or lazily build) a `createPackageResolver` for the active `texmfCdnUrl`.
+ * Returns `null` when no CDN URL is configured.
+ *
+ * @param {string} [overrideUrl]
+ * @returns {ReturnType<typeof createPackageResolver> | null}
+ */
+function getActivePackageResolver(overrideUrl) {
+  const url = typeof overrideUrl === 'string' ? overrideUrl.trim() : configuredTexmfCdnUrl;
+  if (!url) return null;
+  if (cachedPackageResolver && cachedPackageResolverUrl === url) {
+    return cachedPackageResolver;
+  }
+  cachedPackageResolver = createPackageResolver({ cdnBaseUrl: url });
+  cachedPackageResolverUrl = url;
+  return cachedPackageResolver;
+}
+
+/**
  * Phase 2 Architectural Hook: Dynamic TeX Package CDN Resolution.
  *
  * When MEMFS/pdflatex encounters ENOENT for a missing `.sty`/`.cls`/TeX asset
  * (not satisfied by any directory in TEXMFDIST), compilation routes missing
  * package lookups through this resolver.
  *
- * In MVP: records the missing package filename and returns `null`.
- * In Phase 2: resolve via Cloudflare R2 + TeX Live `ls-R` index + IndexedDB cache,
- * returning the file bytes (`Uint8Array`) so the worker can mount it into
- * `/texmf/texmf-dist/tex/latex/` and retry compilation transparently.
+ * When `texmfCdnUrl` is configured (or a `packageResolver` is supplied on `context`),
+ * resolves via Cloudflare R2 / TeX Live `ls-R` index + IndexedDB cache and returns
+ * the file bytes (`Uint8Array`) so the worker can mount it into `/texmf/texmf-dist/`
+ * and retry compilation transparently. Falls back cleanly to recording the missing
+ * package and returning `null` when unconfigured or not found.
  *
  * @param {string} filename
- * @param {{ missingPackages: Set<string>, missingLookupPaths?: Set<string> }} context
+ * @param {{
+ *   missingPackages?: Set<string>,
+ *   missingLookupPaths?: Set<string>,
+ *   texmfCdnUrl?: string,
+ *   packageResolver?: ReturnType<typeof createPackageResolver> | null,
+ *   resolvedRelDir?: string,
+ *   resolvedFromCache?: boolean
+ * }} [context]
  * @returns {Promise<Uint8Array | null>}
  */
 export async function resolveMissingPackageHook(filename, context) {
+  const resolver =
+    context && 'packageResolver' in context
+      ? context.packageResolver
+      : getActivePackageResolver(context?.texmfCdnUrl);
+
+  if (filename && resolver && typeof resolver.resolve === 'function') {
+    try {
+      const resolved = await resolver.resolve(filename);
+      if (resolved && resolved.bytes instanceof Uint8Array && resolved.bytes.byteLength > 0) {
+        if (context && typeof context === 'object') {
+          context.resolvedRelDir = resolved.relDir || 'tex/latex';
+          context.resolvedFromCache = Boolean(resolved.cached);
+        }
+        return resolved.bytes;
+      }
+    } catch {
+      // Fall through to missing-package recording
+    }
+  }
+
   if (filename && context?.missingPackages) {
     context.missingPackages.add(filename);
   }
@@ -1479,10 +1546,13 @@ export function classifyCompileError({ diagnostics, missingPackages, logText, st
  *
  * @param {Record<string, { type: 'text' | 'binary', content: string | Uint8Array }>} files
  * @param {string} [mainFile='main.tex']
+ * @param {{ draft?: boolean, allowPartialPdf?: boolean, synctex?: boolean, texmfCdnUrl?: string }} [options]
  * @returns {Promise<{
  *   ok: boolean,
+ *   partialPdf: boolean,
  *   pdfBytes: Uint8Array | null,
  *   pageCount: number | null,
+ *   synctex: { byFile: Record<string, Array<{ line: number, page: number }>>, byPage: Record<number, { file: string, line: number }> } | null,
  *   log: string,
  *   diagnostics: Array<{ severity: 'error' | 'warning' | 'info', file: string, line: number | null, message: string, raw?: string }>,
  *   durationMs: number,
@@ -1490,9 +1560,14 @@ export function classifyCompileError({ diagnostics, missingPackages, logText, st
  *   errorType: null | 'USER_SYNTAX' | 'SYSTEM_WASM' | 'NETWORK'
  * }>}
  */
-async function executeCompile(files, mainFile = 'main.tex') {
+async function executeCompile(files, mainFile = 'main.tex', options = {}) {
   const start = performance.now();
   const missingPackagesSet = new Set();
+  const draft = Boolean(options?.draft);
+  const allowPartialPdf = Boolean(options?.allowPartialPdf);
+  const enableSynctex = options?.synctex !== false && !draft;
+  const texmfCdnUrl =
+    typeof options?.texmfCdnUrl === 'string' ? options.texmfCdnUrl.trim() : configuredTexmfCdnUrl;
 
   let state;
   try {
@@ -1503,8 +1578,10 @@ async function executeCompile(files, mainFile = 'main.tex') {
     const message = err?.message || 'Failed to initialize WASM compiler';
     return {
       ok: false,
+      partialPdf: false,
       pdfBytes: null,
       pageCount: null,
+      synctex: null,
       log: message,
       diagnostics: [
         {
@@ -1533,6 +1610,7 @@ async function executeCompile(files, mainFile = 'main.tex') {
   const bblPath = `${workDir}/${stem}.bbl`;
   const blgPath = `${workDir}/${stem}.blg`;
   const bcfPath = `${workDir}/${stem}.bcf`;
+  const synctexPath = `${workDir}/${stem}.synctex`;
 
   const hasBibFile = Object.keys(files || {}).some((name) => {
     const safe = sanitizeProjectPath(name);
@@ -1554,8 +1632,10 @@ async function executeCompile(files, mainFile = 'main.tex') {
       postStatus('ready', { cached: state.cached, message: 'Ready' });
       return {
         ok: false,
+        partialPdf: false,
         pdfBytes: null,
         pageCount: null,
+        synctex: null,
         log: msg,
         diagnostics: [{ severity: 'error', file: safeMainRel, line: null, message: msg, raw: msg }],
         durationMs,
@@ -1572,6 +1652,7 @@ async function executeCompile(files, mainFile = 'main.tex') {
       '-interaction=nonstopmode',
       '-file-line-error',
       '--output-format=pdf',
+      ...(enableSynctex ? ['-synctex=-1'] : []),
       '--fmt',
       PDFLATEX_FMT,
       mainBasename,
@@ -1590,42 +1671,66 @@ async function executeCompile(files, mainFile = 'main.tex') {
     let logText = readTextIfExists(logPath) || passResult.stdout || passResult.stderr || '';
     let parsed = parseLatexLog(logText, safeMainRel);
 
-    // Phase 2 ENOENT resolver hook: invoke for missing packages detected via log or FS ENOENT
-    const missingCandidates = new Set(parsed.missingPackages);
-    if (passResult.exitCode !== 0 || parsed.hasErrors) {
-      for (const enoentFile of passResult.enoentTexAssets) {
-        // Only surface ENOENT files that actually appeared in the log or caused an error
-        if (logText.includes(enoentFile)) {
-          missingCandidates.add(enoentFile);
+    // Phase 2 ENOENT resolver hook: invoke for missing packages detected via log or FS ENOENT.
+    // Supports up to 3 rounds when a dynamically fetched package pulls in transitive `.sty`/`.def` deps.
+    const attemptedDynamicPackages = new Set();
+    const maxDynamicRounds = texmfCdnUrl ? 3 : 1;
+    for (let round = 0; round < maxDynamicRounds; round++) {
+      const missingCandidates = new Set(parsed.missingPackages);
+      if (passResult.exitCode !== 0 || parsed.hasErrors) {
+        for (const enoentFile of passResult.enoentTexAssets) {
+          // Only surface ENOENT files that actually appeared in the log or caused an error
+          if (logText.includes(enoentFile)) {
+            missingCandidates.add(enoentFile);
+          }
         }
       }
-    }
 
-    let resolvedAnyDynamicPackage = false;
-    for (const pkgFile of missingCandidates) {
-      const fetchedBytes = await resolveMissingPackageHook(pkgFile, {
-        missingPackages: missingPackagesSet,
-        missingLookupPaths: passResult.enoentTexAssets,
-      });
-      if (fetchedBytes instanceof Uint8Array && fetchedBytes.byteLength > 0) {
-        const safePkgRel = sanitizeProjectPath(pkgFile);
-        if (!safePkgRel) continue;
-        const targetPath = `${DYNAMIC_PKG_ROOT}/${safePkgRel}`;
-        if (!targetPath.startsWith(`${DYNAMIC_PKG_ROOT}/`)) continue;
-        const pkgLastSlash = targetPath.lastIndexOf('/');
-        const parentDir = targetPath.slice(0, pkgLastSlash);
-        const pkgFilename = targetPath.slice(pkgLastSlash + 1);
-        if (!pkgFilename) continue;
-        mkdirRecursive(FS, parentDir);
-        FS.writeFile(targetPath, fetchedBytes);
-        const relDir = parentDir.slice('/texmf/texmf-dist/'.length);
-        appendLsREntry(FS, relDir, pkgFilename);
-        resolvedAnyDynamicPackage = true;
+      let resolvedAnyDynamicPackage = false;
+      for (const pkgFile of missingCandidates) {
+        if (attemptedDynamicPackages.has(pkgFile)) continue;
+        attemptedDynamicPackages.add(pkgFile);
+
+        const hookContext = {
+          missingPackages: missingPackagesSet,
+          missingLookupPaths: passResult.enoentTexAssets,
+          texmfCdnUrl,
+        };
+        const fetchedBytes = await resolveMissingPackageHook(pkgFile, hookContext);
+        if (fetchedBytes instanceof Uint8Array && fetchedBytes.byteLength > 0) {
+          const safePkgRel = sanitizeProjectPath(pkgFile);
+          if (!safePkgRel) continue;
+          const pkgBasename = safePkgRel.slice(safePkgRel.lastIndexOf('/') + 1);
+          if (!pkgBasename) continue;
+
+          const safeRelDir = hookContext.resolvedRelDir
+            ? sanitizeProjectPath(hookContext.resolvedRelDir)
+            : null;
+          let targetPath;
+          if (safeRelDir) {
+            targetPath = `/texmf/texmf-dist/${safeRelDir}/${pkgBasename}`;
+          } else {
+            targetPath = `${DYNAMIC_PKG_ROOT}/${safePkgRel}`;
+          }
+          if (!targetPath.startsWith('/texmf/texmf-dist/')) continue;
+
+          const pkgLastSlash = targetPath.lastIndexOf('/');
+          const parentDir = targetPath.slice(0, pkgLastSlash);
+          const pkgFilename = targetPath.slice(pkgLastSlash + 1);
+          if (!pkgFilename) continue;
+          mkdirRecursive(FS, parentDir);
+          FS.writeFile(targetPath, fetchedBytes);
+          const relDir = parentDir.slice('/texmf/texmf-dist/'.length);
+          appendLsREntry(FS, relDir, pkgFilename);
+          resolvedAnyDynamicPackage = true;
+        }
       }
-    }
 
-    // If Phase 2 hook supplied missing packages, re-run pdflatex automatically
-    if (resolvedAnyDynamicPackage) {
+      if (!resolvedAnyDynamicPackage) {
+        break;
+      }
+
+      // If Phase 2 hook supplied missing packages, re-run pdflatex automatically
       FS.chdir(workDir);
       passResult = runSinglePdflatexPass(state, pdflatexArgs);
       logText = readTextIfExists(logPath) || passResult.stdout || passResult.stderr || '';
@@ -1633,10 +1738,11 @@ async function executeCompile(files, mainFile = 'main.tex') {
     }
 
     // Safe BibTeX pass when the project includes .bib files and .aux references \bibdata{...}
+    // Skipped in fast draft mode.
     /** @type {Array<{ severity: 'error' | 'warning' | 'info', file: string, line: number | null, message: string, raw?: string }>} */
     const bibDiagnostics = [];
     let ranBibtex = false;
-    if (passResult.exitCode === 0 && !parsed.hasErrors && hasBibFile) {
+    if (!draft && passResult.exitCode === 0 && !parsed.hasErrors && hasBibFile) {
       const auxText = readTextIfExists(auxPath);
       if (auxText.includes('\\bibdata{')) {
         try {
@@ -1696,9 +1802,11 @@ async function executeCompile(files, mainFile = 'main.tex') {
     }
 
     // Automatic follow-up passes when cross-references / TOC / hyperref / longtable / citations need stabilization
+    // Skipped in fast draft mode.
     let passCount = 1;
     let needsPostBibtexPass = ranBibtex;
     while (
+      !draft &&
       passResult.exitCode === 0 &&
       !parsed.hasErrors &&
       (parsed.needsRerun || needsPostBibtexPass) &&
@@ -1731,9 +1839,10 @@ async function executeCompile(files, mainFile = 'main.tex') {
       });
     }
 
-    // Read generated PDF only when compilation succeeded cleanly
+    // Read generated PDF when compilation succeeded cleanly, or when allowPartialPdf is enabled
+    const compiledCleanly = passResult.exitCode === 0 && !parsed.hasErrors;
     let pdfBytes = null;
-    if (passResult.exitCode === 0 && !parsed.hasErrors && FS.analyzePath(pdfPath).exists) {
+    if ((compiledCleanly || allowPartialPdf) && FS.analyzePath(pdfPath).exists) {
       const rawPdf = FS.readFile(pdfPath);
       if (rawPdf && rawPdf.byteLength > 5) {
         // Verify %PDF- magic header and copy into an independent tightly-sized ArrayBuffer
@@ -1751,7 +1860,18 @@ async function executeCompile(files, mainFile = 'main.tex') {
       }
     }
 
-    const ok = passResult.exitCode === 0 && !parsed.hasErrors && pdfBytes !== null;
+    const ok = compiledCleanly && pdfBytes !== null;
+    const partialPdf = !ok && allowPartialPdf && pdfBytes !== null;
+
+    // Parse uncompressed SyncTeX output when enabled and a PDF was produced
+    let synctex = null;
+    if (enableSynctex && (ok || partialPdf) && FS.analyzePath(synctexPath).exists) {
+      const synctexText = readTextIfExists(synctexPath);
+      if (synctexText) {
+        synctex = parseSynctex(synctexText, PROJECT_DIR);
+      }
+    }
+
     const durationMs = Math.round(performance.now() - start);
 
     const diagnostics = [...parsed.diagnostics, ...bibDiagnostics];
@@ -1784,8 +1904,10 @@ async function executeCompile(files, mainFile = 'main.tex') {
 
     return {
       ok,
+      partialPdf,
       pdfBytes,
       pageCount: parsed.pageCount,
+      synctex,
       log: logText,
       diagnostics,
       durationMs,
@@ -1816,8 +1938,10 @@ async function executeCompile(files, mainFile = 'main.tex') {
 
     return {
       ok: false,
+      partialPdf: false,
       pdfBytes: null,
       pageCount: null,
+      synctex: null,
       log: `${message}\n${err?.stack || ''}`.trim(),
       diagnostics: [
         {
@@ -1845,6 +1969,9 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
       if (typeof msg.wasmBaseUrl === 'string' && msg.wasmBaseUrl.trim()) {
         configuredWasmBaseUrl = msg.wasmBaseUrl;
       }
+      if (typeof msg.texmfCdnUrl === 'string') {
+        configuredTexmfCdnUrl = msg.texmfCdnUrl.trim();
+      }
       if (engineState) {
         postStatus('ready', {
           cached: engineState.cached,
@@ -1862,17 +1989,29 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
       const requestId = msg.requestId;
       const mainFile = msg.mainFile || 'main.tex';
       const files = msg.files || {};
+      if (typeof msg.texmfCdnUrl === 'string') {
+        configuredTexmfCdnUrl = msg.texmfCdnUrl.trim();
+      }
+      const compileOptions = {
+        draft: Boolean(msg.draft),
+        allowPartialPdf: Boolean(msg.allowPartialPdf),
+        synctex: msg.synctex !== false,
+        texmfCdnUrl:
+          typeof msg.texmfCdnUrl === 'string' ? msg.texmfCdnUrl.trim() : configuredTexmfCdnUrl,
+      };
 
       // Serialize compiles sequentially so MEMFS `/project` is never concurrently mutated
       compileQueue = compileQueue
         .then(async () => {
-          const result = await executeCompile(files, mainFile);
+          const result = await executeCompile(files, mainFile, compileOptions);
           const payload = {
             type: 'RESULT',
             requestId,
             ok: result.ok,
+            partialPdf: Boolean(result.partialPdf),
             pdfBytes: result.pdfBytes,
             pageCount: result.pageCount ?? null,
+            synctex: result.synctex ?? null,
             log: result.log,
             diagnostics: result.diagnostics,
             durationMs: result.durationMs,
@@ -1892,8 +2031,10 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
             type: 'RESULT',
             requestId,
             ok: false,
+            partialPdf: false,
             pdfBytes: null,
             pageCount: null,
+            synctex: null,
             log: message,
             diagnostics: [{ severity: 'error', file: mainFile, line: null, message, raw: message }],
             durationMs: 0,
