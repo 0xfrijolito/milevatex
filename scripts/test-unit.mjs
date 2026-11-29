@@ -378,6 +378,57 @@ describe('exportProjectZip (src/exporter.js)', () => {
     assert.equal(zipWithoutPdf.file('main.pdf'), null);
     assert.equal(resWithoutPdf.fileCount, 1);
   });
+
+  it('supports custom pdfFilename, overrides stale matching entry, and sanitizes traversal or empty names', async () => {
+    const compiledPdf = new TextEncoder().encode('%PDF-1.7\n%chapter1-compiled\n%%EOF');
+    const stalePdf = new TextEncoder().encode('%PDF-1.0\n%stale-chapter1');
+
+    // 1. Custom pdfFilename writes under chapter1.pdf (not main.pdf) and overrides stale entry
+    const resCustom = await exportProjectZip({
+      filesMap: { 'chapter1.pdf': { type: 'binary', content: stalePdf } },
+      mainTex: '% chapter 1',
+      pdfBytes: compiledPdf,
+      pdfFilename: 'chapter1.pdf',
+      autoDownload: false,
+    });
+    const zipCustom = await loadZipFromResult(resCustom);
+    assert.equal(zipCustom.file('main.pdf'), null);
+    const outCustomPdf = await zipCustom.file('chapter1.pdf').async('uint8array');
+    assert.deepEqual(Array.from(outCustomPdf), Array.from(compiledPdf));
+    assert.equal(resCustom.fileCount, 2);
+
+    // 2. Traversal path sanitizes safely to evil.pdf
+    const resTraversal = await exportProjectZip({
+      filesMap: {},
+      mainTex: '% traversal check',
+      pdfBytes: compiledPdf,
+      pdfFilename: '../../evil.pdf',
+      autoDownload: false,
+    });
+    const zipTraversal = await loadZipFromResult(resTraversal);
+    assert.equal(zipTraversal.file('main.pdf'), null);
+    assert.equal(zipTraversal.file('../../evil.pdf'), null);
+    const outEvilPdf = await zipTraversal.file('evil.pdf').async('uint8array');
+    assert.deepEqual(Array.from(outEvilPdf), Array.from(compiledPdf));
+    for (const entry of Object.values(zipTraversal.files)) {
+      assert.ok(!entry.name.includes('..'), `Zip entry must not contain "..": ${entry.name}`);
+    }
+
+    // 3. Empty or slash-only pdfFilename falls back to main.pdf
+    for (const emptyPdfName of ['', '///']) {
+      const resFallback = await exportProjectZip({
+        filesMap: {},
+        mainTex: '% fallback check',
+        pdfBytes: compiledPdf,
+        pdfFilename: emptyPdfName,
+        autoDownload: false,
+      });
+      const zipFallback = await loadZipFromResult(resFallback);
+      const outFallbackPdf = await zipFallback.file('main.pdf').async('uint8array');
+      assert.deepEqual(Array.from(outFallbackPdf), Array.from(compiledPdf));
+      assert.equal(resFallback.fileCount, 2);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -754,6 +805,25 @@ describe('Room & file validation helpers (src/collaboration.js)', () => {
       assert.equal(collab.getFile('chapters/ch2.tex'), undefined);
       assert.equal(collab.getFile('../invalid'), undefined);
       assert.doesNotThrow(() => collab.deleteFile('../invalid'));
+    } finally {
+      collab.destroy();
+    }
+  });
+
+  it('initCollaboration reports provider "local" when both wsBaseUrl and enableWebrtc are disabled', () => {
+    const collab = initCollaboration({
+      roomId: 'room-local01',
+      isNewRoom: true,
+      wsBaseUrl: false,
+      enableWebrtc: false,
+      enablePersistence: false,
+    });
+
+    try {
+      const status = collab.getConnectionStatus();
+      assert.equal(status.provider, 'local');
+      assert.notEqual(status.provider, 'y-webrtc');
+      assert.equal(status.transportMode, 'offline');
     } finally {
       collab.destroy();
     }
@@ -1355,6 +1425,98 @@ describe('createCompilerBridge (src/compiler-bridge.js)', () => {
               errorType: 'USER_SYNTAX',
             },
           ]);
+        } finally {
+          bridge.destroy();
+        }
+      }
+    );
+  });
+
+  it('resets isReady on runtime STATUS error and waits for ready before dispatching next COMPILE', async () => {
+    const statusEvents = [];
+    let initCount = 0;
+
+    await withMockBrowserGlobals(
+      () => (msg, w) => {
+        if (msg.type === 'INIT') {
+          initCount += 1;
+          if (initCount === 1) {
+            queueMicrotask(() => {
+              w.emitMessage({ type: 'STATUS', stage: 'ready', cached: false, message: 'Ready' });
+            });
+          }
+          // On initCount === 2, hold ready until the test explicitly triggers recovery
+        } else if (msg.type === 'COMPILE') {
+          queueMicrotask(() => {
+            w.emitMessage({
+              type: 'RESULT',
+              requestId: msg.requestId,
+              ok: true,
+              pdfBytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]),
+              pageCount: 1,
+              log: 'Output written on main.pdf (1 page).',
+              diagnostics: [],
+              durationMs: 18,
+              missingPackages: [],
+              errorType: null,
+            });
+          });
+        }
+      },
+      async ({ workers }) => {
+        const bridge = createCompilerBridge({
+          onStatusChange: (ev) => statusEvents.push(ev),
+        });
+
+        try {
+          // 1. Reach initial ready state
+          await bridge.init();
+          assert.equal(workers.length, 1);
+          assert.equal(initCount, 1);
+
+          // 2. Worker reports a runtime WASM trap error after already being ready
+          workers[0].emitMessage({ type: 'STATUS', stage: 'error', message: 'WASM trap' });
+          assert.equal(
+            statusEvents.some((ev) => ev.stage === 'error' && ev.message === 'WASM trap'),
+            true
+          );
+
+          // 3. Subsequent compile() must re-init and wait for STATUS ready before dispatching COMPILE
+          const compilePromise = bridge.compile(
+            { 'main.tex': { type: 'text', content: '% recover after WASM trap' } },
+            { timeoutMs: 5000 }
+          );
+
+          // Allow async init() microtasks to run and post the second INIT
+          await new Promise((r) => setTimeout(r, 15));
+          assert.equal(bridge.isCompiling(), true);
+          assert.equal(workers.length, 1);
+          assert.equal(
+            workers[0].messages.filter((m) => m.type === 'INIT').length,
+            2,
+            'Expected compile() to re-initialize worker after runtime error status'
+          );
+          assert.equal(
+            workers[0].messages.filter((m) => m.type === 'COMPILE').length,
+            0,
+            'Expected COMPILE to wait until worker emits STATUS ready again'
+          );
+
+          // 4. Emit ready to complete recovery; COMPILE is now dispatched and succeeds cleanly
+          workers[0].emitMessage({
+            type: 'STATUS',
+            stage: 'ready',
+            cached: false,
+            message: 'Recovered',
+          });
+          const result = await compilePromise;
+
+          assert.equal(workers[0].messages.filter((m) => m.type === 'COMPILE').length, 1);
+          assert.equal(result.ok, true);
+          assert.equal(result.cancelled, false);
+          assert.equal(result.timedOut, false);
+          assert.equal(result.pageCount, 1);
+          assert.equal(bridge.isCompiling(), false);
         } finally {
           bridge.destroy();
         }
