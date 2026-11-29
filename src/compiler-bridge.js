@@ -338,7 +338,7 @@ export function createCompilerBridge(options = {}) {
 
         if (msg.stage === 'ready') {
           settleInitSuccess();
-        } else if (msg.stage === 'error' && !isReady) {
+        } else if (msg.stage === 'error') {
           settleInitFailure(msg.message, msg.errorType);
         }
         return;

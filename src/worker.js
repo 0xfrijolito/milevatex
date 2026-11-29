@@ -225,11 +225,6 @@ let compileQueue = Promise.resolve();
  * @typedef {object} EngineState
  * @property {any} Module
  * @property {Uint8Array} memHeader
- * @property {WebAssembly.Module} wasmModule
- * @property {Function} busytexFactory
- * @property {string} texliveJsSource
- * @property {ArrayBuffer} texliveDataBuffer
- * @property {TarFileEntry[]} texliveExtraEntries
  * @property {boolean} cached
  */
 
@@ -380,7 +375,9 @@ function postStatus(stage, extra = {}) {
  * @returns {Promise<{ Module: any, memHeader: Uint8Array }>}
  */
 async function instantiateBusytexModule(bundle) {
-  const { busytexFactory, wasmModule, texliveJsSource, texliveDataBuffer, texliveExtraEntries = [] } = bundle;
+  const { busytexFactory, wasmModule, texliveJsSource, texliveExtraEntries = [] } = bundle;
+  let pendingDataBuffer = bundle.texliveDataBuffer;
+  bundle.texliveDataBuffer = null;
 
   // Bind texlive-basic.js to a local package host instead of global BusytexPipeline,
   // and deliver the already-fetched ArrayBuffer via a lightweight XHR shim so all
@@ -403,10 +400,15 @@ async function instantiateBusytexModule(bundle) {
     send() {
       this.status = 200;
       this.statusText = 'OK';
-      this.response = texliveDataBuffer;
+      this.response = pendingDataBuffer;
+      pendingDataBuffer = null;
       Promise.resolve().then(() => {
-        if (typeof this.onload === 'function') {
-          this.onload({});
+        try {
+          if (typeof this.onload === 'function') {
+            this.onload({});
+          }
+        } finally {
+          this.response = null;
         }
       });
     }
@@ -486,6 +488,7 @@ async function instantiateBusytexModule(bundle) {
   };
 
   const initializedModule = await busytexFactory(Module);
+  delete initializedModule.instantiateWasm;
   mountTexliveExtraOverlay(initializedModule.FS, texliveExtraEntries);
   installLatinModernFontMapFallbacks(initializedModule.FS);
   const memHeader = initializedModule.HEAPU8.slice(0, BUSYTEX_MEM_HEADER_SIZE);
@@ -664,19 +667,19 @@ async function ensureEngineInitialized(wasmBaseUrl) {
         .then((tarBytes) => parseUstarTar(tarBytes)),
     ]);
 
-    // Stage 2: Fetch and compile busytex.wasm (29 MB) before fetching the 100 MB data bundle
+    // Stage 2: Fetch and compile busytex.wasm (29 MB) before fetching the 100 MB data bundle.
+    // Pass wasmResp directly to compileStreaming when Content-Type is application/wasm
+    // to avoid calling wasmResp.clone() (which buffers 29 MB in an unconsumed tee branch).
     let wasmModule;
     {
       const wasmResp = await fetchAsset(assetUrls.busytexWasm);
-      if (typeof WebAssembly.compileStreaming === 'function') {
-        try {
-          wasmModule = await WebAssembly.compileStreaming(wasmResp.clone());
-          wasmResp.body?.cancel?.().catch?.(() => {});
-        } catch {
-          // Fallback if server omits application/wasm MIME type
-        }
-      }
-      if (!wasmModule) {
+      const wasmContentType = (wasmResp.headers.get('content-type') || '').toLowerCase();
+      if (
+        typeof WebAssembly.compileStreaming === 'function' &&
+        wasmContentType.includes('application/wasm')
+      ) {
+        wasmModule = await WebAssembly.compileStreaming(wasmResp);
+      } else {
         const bytes = await wasmResp.arrayBuffer();
         wasmModule = await WebAssembly.compile(bytes);
       }
@@ -684,7 +687,7 @@ async function ensureEngineInitialized(wasmBaseUrl) {
 
     // Stage 3: Fetch and read texlive-basic.data (100 MB) as ArrayBuffer
     const texliveDataResp = await fetchAsset(assetUrls.texliveData);
-    const texliveDataBuffer = await texliveDataResp.arrayBuffer();
+    let texliveDataBuffer = await texliveDataResp.arrayBuffer();
 
     let busytexFactory;
     try {
@@ -712,15 +715,12 @@ async function ensureEngineInitialized(wasmBaseUrl) {
       texliveDataBuffer,
       texliveExtraEntries,
     });
+    // Release the 100 MB .data buffer once mounted into Emscripten MEMFS so GC can reclaim it
+    texliveDataBuffer = null;
 
     const state = {
       Module,
       memHeader,
-      wasmModule,
-      busytexFactory,
-      texliveJsSource,
-      texliveDataBuffer,
-      texliveExtraEntries,
       cached: cachedBeforeFetch,
     };
     engineState = state;
@@ -1280,6 +1280,7 @@ async function executeCompile(files, mainFile = 'main.tex') {
   const pdfPath = `${workDir}/${stem}.pdf`;
   const logPath = `${workDir}/${stem}.log`;
   const auxPath = `${workDir}/${stem}.aux`;
+  const bblPath = `${workDir}/${stem}.bbl`;
   const blgPath = `${workDir}/${stem}.blg`;
 
   const hasBibFile = Object.keys(files || {}).some((name) => {
@@ -1378,17 +1379,30 @@ async function executeCompile(files, mainFile = 'main.tex') {
       if (auxText.includes('\\bibdata{')) {
         try {
           FS.chdir(workDir);
-          const bibResult = runSinglePdflatexPass(state, ['bibtex', stem]);
+          // BusyTeX compiles the `bibtex8` applet (not `bibtex`); `--8bit` skips
+          // external .csf files (not bundled) while preserving UTF-8, and `--wolfgang`
+          // raises the string capacity for larger bibliographies.
+          const bibResult = runSinglePdflatexPass(state, ['bibtex8', '--8bit', '--wolfgang', stem]);
           const bibLog = readTextIfExists(blgPath) || bibResult.stdout || bibResult.stderr || '';
+          const bblText = readTextIfExists(bblPath);
           if (bibResult.exitCode === 0) {
             ranBibtex = true;
           } else {
+            if (bibResult.exitCode === 1 && bblText.trim().length > 0) {
+              // Exit code 1 indicates BibTeX warnings only (e.g. an undefined key) while still producing a usable .bbl
+              ranBibtex = true;
+            }
+            const cleanStderr = bibResult.stderr
+              .split('\n')
+              .map((l) => l.trim())
+              .filter((l) => l && !/^program exited \(with status:/i.test(l))
+              .join(' ');
             const firstDetail =
-              bibResult.stderr.trim() ||
               bibResult.stdout
                 .split('\n')
                 .map((l) => l.trim())
                 .find((l) => /error|warning|couldn't|not found|unknown/i.test(l)) ||
+              cleanStderr ||
               `BibTeX exited with code ${bibResult.exitCode}; citations may be unresolved.`;
             bibDiagnostics.push({
               severity: 'warning',
@@ -1497,39 +1511,23 @@ async function executeCompile(files, mainFile = 'main.tex') {
   } catch (err) {
     // WASM runtime trap or unexpected Emscripten failure — reset engine so next compile recovers
     const cachedSnapshot = state?.cached ?? loadedFromCache;
-    const prevBundle = state
-      ? {
-          busytexFactory: state.busytexFactory,
-          wasmModule: state.wasmModule,
-          texliveJsSource: state.texliveJsSource,
-          texliveDataBuffer: state.texliveDataBuffer,
-          texliveExtraEntries: state.texliveExtraEntries,
-        }
-      : null;
-
-    engineState = null;
-    initPromise = null;
-
-    // Attempt instant in-memory re-instantiation in background for next compile if assets are retained
-    if (prevBundle) {
-      initPromise = instantiateBusytexModule(prevBundle)
-        .then(({ Module, memHeader }) => {
-          engineState = { ...prevBundle, Module, memHeader, cached: cachedSnapshot };
-          return engineState;
-        })
-        .catch(() => {
-          initPromise = null;
-          return null;
-        });
-    }
-
     const durationMs = Math.round(performance.now() - start);
     const errorType = err?.errorType === 'NETWORK' ? 'NETWORK' : 'SYSTEM_WASM';
     const message = err?.message || 'Unexpected WASM runtime error during compilation';
 
+    engineState = null;
+    initPromise = null;
+
     postStatus('error', {
       cached: cachedSnapshot,
       message,
+      errorType,
+    });
+
+    // Re-initialize in the background from CacheStorage / /wasm/* instead of pinning
+    // the 100 MB texlive-basic.data buffer in RAM; posts STATUS { stage: 'ready' } once recovered.
+    ensureEngineInitialized(configuredWasmBaseUrl).catch(() => {
+      // Error STATUS already posted by ensureEngineInitialized
     });
 
     return {
@@ -1562,6 +1560,13 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
     if (msg.type === 'INIT') {
       if (typeof msg.wasmBaseUrl === 'string' && msg.wasmBaseUrl.trim()) {
         configuredWasmBaseUrl = msg.wasmBaseUrl;
+      }
+      if (engineState) {
+        postStatus('ready', {
+          cached: engineState.cached,
+          message: engineState.cached ? 'WASM pdflatex ready (cached)' : 'WASM pdflatex ready',
+        });
+        return;
       }
       ensureEngineInitialized(configuredWasmBaseUrl).catch(() => {
         // Error STATUS already posted by ensureEngineInitialized
