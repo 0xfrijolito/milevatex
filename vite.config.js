@@ -118,9 +118,42 @@ export default defineConfig(({ mode }) => {
       target: 'es2022',
       outDir: 'dist',
       assetsInlineLimit: 0,
-      chunkSizeWarningLimit: 1000,
+      chunkSizeWarningLimit: 600,
       rollupOptions: {
         input: 'index.html',
+        output: {
+          manualChunks(id) {
+            const normalizedId = id.replace(/\\/g, '/');
+            if (!normalizedId.includes('/node_modules/')) return undefined;
+            if (
+              normalizedId.includes('/node_modules/@codemirror/') ||
+              normalizedId.includes('/node_modules/@lezer/') ||
+              normalizedId.includes('/node_modules/codemirror-lang-latex/') ||
+              normalizedId.includes('/node_modules/style-mod/') ||
+              normalizedId.includes('/node_modules/w3c-keyname/') ||
+              normalizedId.includes('/node_modules/crelt/')
+            ) {
+              return 'codemirror';
+            }
+            if (
+              normalizedId.includes('/node_modules/yjs/') ||
+              normalizedId.includes('/node_modules/y-webrtc/') ||
+              normalizedId.includes('/node_modules/y-protocols/') ||
+              normalizedId.includes('/node_modules/y-codemirror.next/') ||
+              normalizedId.includes('/node_modules/lib0/') ||
+              normalizedId.includes('/node_modules/simple-peer/')
+            ) {
+              return 'yjs-collab';
+            }
+            if (
+              normalizedId.includes('/node_modules/jszip/') ||
+              normalizedId.includes('/node_modules/pako/')
+            ) {
+              return 'jszip';
+            }
+            return undefined;
+          },
+        },
       },
     },
   };
