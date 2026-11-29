@@ -6,8 +6,18 @@ import * as Y from 'yjs';
 
 import { parseLatexLog } from '../src/worker.js';
 import { exportProjectZip } from '../src/exporter.js';
-import { createIndexedDbPersistence, deletePersistedRoom } from '../src/persistence.js';
+import {
+  createIndexedDbPersistence,
+  deletePersistedRoom,
+  listPersistedRoomIds,
+  clearAllPersistedRooms,
+} from '../src/persistence.js';
 import { createCompilerBridge } from '../src/compiler-bridge.js';
+import {
+  normalizeWasmBaseUrl,
+  queryServiceWorkerCacheStatus,
+  waitForServiceWorkerControl,
+} from '../src/wasm-utils.js';
 import {
   initCollaboration,
   normalizeRoomInput,
@@ -17,12 +27,14 @@ import {
   CloudflareWsProvider,
   MAX_BINARY_FILE_BYTES,
   MAX_TEXT_FILE_BYTES,
+  MAX_ROOM_TOTAL_BYTES,
   WS_MAX_FRAME_BYTES,
   WS_MAX_REASSEMBLED_BYTES,
   WS_MAX_CHUNKS,
   WS_MAX_INCOMING_CHUNKS,
   WS_MSG_CHUNK,
   WS_MSG_SYNC,
+  WS_MSG_QUERY_AWARENESS,
   WS_MSG_ROOM_STATUS,
   WS_MSG_REGISTER_CLIENT,
   WS_MSG_PEER_LEFT,
@@ -52,6 +64,7 @@ const {
   MAX_PEERS_PER_ROOM,
   MAX_WS_PAYLOAD_BYTES,
   MAX_WS_MESSAGES_PER_SECOND,
+  MAX_WS_BYTES_PER_SECOND,
 } = await import('../worker/index.js');
 
 // ---------------------------------------------------------------------------
@@ -541,6 +554,34 @@ describe('IndexedDB persistence (src/persistence.js)', () => {
                         tx.oncomplete?.({ target: tx });
                       });
                       return delReq;
+                    },
+                    getAllKeys() {
+                      const keysReq = {
+                        result: undefined,
+                        error: null,
+                        onsuccess: null,
+                        onerror: null,
+                      };
+                      queueMicrotask(() => {
+                        keysReq.result = Array.from(storeMap.keys());
+                        keysReq.onsuccess?.({ target: keysReq });
+                        tx.oncomplete?.({ target: tx });
+                      });
+                      return keysReq;
+                    },
+                    clear() {
+                      const clearReq = {
+                        result: undefined,
+                        error: null,
+                        onsuccess: null,
+                        onerror: null,
+                      };
+                      storeMap.clear();
+                      queueMicrotask(() => {
+                        clearReq.onsuccess?.({ target: clearReq });
+                        tx.oncomplete?.({ target: tx });
+                      });
+                      return clearReq;
                     },
                   };
                 },
@@ -1767,5 +1808,277 @@ describe('Cloudflare Worker entrypoint & CollabRoom DO (worker/index.js)', () =>
     roomFlood.webSocketMessage(wsFlood, ping);
     assert.equal(wsFlood.closed, true);
     assert.equal(wsFlood.closeCode, 1008);
+  });
+
+  it('CollabRoom prevents clientId spoofing across sockets and enforces MAX_WS_BYTES_PER_SECOND (1008)', () => {
+    const wsVictim = createMockServerSocket();
+    const wsAttacker = createMockServerSocket();
+    const wsObserver = createMockServerSocket();
+    const ctx = createMockRoomContext([wsVictim, wsAttacker, wsObserver]);
+    const room = new CollabRoom(ctx, {});
+
+    const victimClientId = 0xdeadbeef;
+    const regFrame = new Uint8Array(5);
+    regFrame[0] = WS_MSG_REGISTER_CLIENT;
+    new DataView(regFrame.buffer).setUint32(1, victimClientId, false);
+
+    // Victim registers clientId first
+    room.webSocketMessage(wsVictim, regFrame);
+    assert.deepEqual(wsVictim.deserializeAttachment(), { clientIds: [victimClientId] });
+
+    // Attacker tries to spoof victim's clientId -> rejected
+    room.webSocketMessage(wsAttacker, regFrame);
+    assert.deepEqual(wsAttacker.deserializeAttachment() ?? { clientIds: [] }, { clientIds: [] });
+
+    // When attacker disconnects, observer must NOT receive MSG_PEER_LEFT for victim
+    wsObserver.sent.length = 0;
+    room.webSocketClose(wsAttacker, 1000, 'bye', true);
+    assert.equal(wsObserver.sent.length, 0);
+
+    // Per-socket byte-rate limit (> MAX_WS_BYTES_PER_SECOND closes with 1008)
+    const wsHeavy = createMockServerSocket();
+    const ctxHeavy = createMockRoomContext([wsHeavy]);
+    const roomHeavy = new CollabRoom(ctxHeavy, {});
+    const bigValidFrame = new Uint8Array(500 * 1024); // 500 KiB (< 600 KiB max frame)
+    bigValidFrame[0] = WS_MSG_SYNC;
+
+    const framesBeforeLimit = Math.floor(MAX_WS_BYTES_PER_SECOND / bigValidFrame.byteLength);
+    for (let i = 0; i < framesBeforeLimit; i++) {
+      roomHeavy.webSocketMessage(wsHeavy, bigValidFrame);
+    }
+    assert.equal(wsHeavy.closed, false);
+
+    roomHeavy.webSocketMessage(wsHeavy, bigValidFrame);
+    assert.equal(wsHeavy.closed, true);
+    assert.equal(wsHeavy.closeCode, 1008);
+  });
+
+  it('Worker entrypoint attaches baseline security headers to ASSETS responses without overwriting existing ones', async () => {
+    const env = {
+      COLLAB_ROOM: { idFromName: () => 'id', get: () => ({ fetch: async () => new Response('ok') }) },
+      ASSETS: {
+        fetch: async () =>
+          new Response('<html>ok</html>', {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/html; charset=utf-8',
+              'X-Frame-Options': 'DENY',
+            },
+          }),
+      },
+    };
+
+    const res = await workerEntrypoint.fetch(new Request('https://app.example/'), env);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.equal(res.headers.get('X-Frame-Options'), 'DENY'); // preserved existing header
+    assert.equal(res.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin');
+    assert.match(res.headers.get('Strict-Transport-Security') || '', /max-age=31536000/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 7. Audit Hardening Regression Tests (Quota, Awareness, Persistence, WASM Utils)
+// ---------------------------------------------------------------------------
+
+describe('Audit hardening regressions (quota, awareness, persistence, wasm-utils)', () => {
+  it('enforces MAX_ROOM_TOTAL_BYTES (6 MiB) with replace subtraction and tracks activeFile awareness', () => {
+    const collab = initCollaboration({
+      roomId: 'room-quota01',
+      isNewRoom: true,
+      wsBaseUrl: false,
+      enableWebrtc: false,
+      enablePersistence: false,
+      initialMainTex: '% starter',
+    });
+
+    try {
+      const twoMb = new Uint8Array(2 * 1024 * 1024);
+      collab.setFile('img1.png', { type: 'binary', content: twoMb });
+      collab.setFile('img2.png', { type: 'binary', content: twoMb });
+      assert.ok(collab.getTotalProjectBytes() >= 4 * 1024 * 1024);
+
+      // Replacing img2.png with another 2 MiB file must succeed (subtracts old size)
+      assert.doesNotThrow(() => collab.setFile('img2.png', { type: 'binary', content: twoMb }));
+
+      // Adding a third 2 MiB file pushes total past 6 MiB (4MB + mainText + 2MB > 6 MiB)
+      assert.throws(
+        () => collab.setFile('img3.png', { type: 'binary', content: twoMb }),
+        /6\s*MB|6MB|room.*limit/i
+      );
+
+      // Active file awareness
+      collab.setActiveFile('sections/intro.tex');
+      const localPeer = collab.getPeers().find((p) => p.isLocal);
+      assert.equal(localPeer?.activeFile, 'sections/intro.tex');
+    } finally {
+      collab.destroy();
+    }
+  });
+
+  it('CloudflareWsProvider emits error on oversized payload, resets synced on disconnect, and halts reconnect on 1009', () => {
+    const doc = new Y.Doc();
+    let sock = null;
+    const errors = [];
+
+    class CloseMockWS {
+      constructor(url) {
+        this.url = url;
+        this.readyState = 1;
+        this.sent = [];
+        this._listeners = new Map();
+        sock = this;
+      }
+      addEventListener(type, fn) {
+        if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+        this._listeners.get(type).add(fn);
+      }
+      send(data) {
+        this.sent.push(new Uint8Array(data));
+      }
+      close() {
+        this.readyState = 3;
+      }
+      emit(type, ev = {}) {
+        for (const fn of this._listeners.get(type) || []) fn(ev);
+      }
+    }
+
+    const provider = new CloudflareWsProvider('wss://example.test/ws/room-err01', doc, {
+      WebSocket: CloseMockWS,
+    });
+    provider.on('error', (err) => errors.push(err));
+
+    try {
+      sock.emit('open');
+      // Mark synced via room status (0 other peers)
+      sock.emit('message', { data: new Uint8Array([WS_MSG_ROOM_STATUS, 0]).buffer });
+      assert.equal(provider.synced, true);
+
+      // Oversized payload emits PAYLOAD_TOO_LARGE
+      const huge = new Uint8Array(WS_MAX_REASSEMBLED_BYTES + 10);
+      assert.equal(provider._sendRaw(huge), false);
+      assert.equal(errors.some((e) => e.code === 'PAYLOAD_TOO_LARGE'), true);
+
+      // Disconnect with 1009 resets synced, emits fatal error, and does not schedule reconnect
+      sock.emit('close', { code: 1009, reason: 'Message Too Big' });
+      assert.equal(provider.synced, false);
+      assert.equal(provider._reconnectTimer, null);
+      assert.equal(errors.some((e) => e.code === '1009' && e.fatal === true), true);
+    } finally {
+      provider.destroy();
+      doc.destroy();
+    }
+  });
+
+  it('listPersistedRoomIds and clearAllPersistedRooms work cleanly against IndexedDB', async () => {
+    const stores = new Map();
+    const mockIdb = {
+      open(dbName) {
+        const req = { result: null, onupgradeneeded: null, onsuccess: null, onerror: null };
+        queueMicrotask(() => {
+          const isNew = !stores.has(dbName);
+          if (isNew) stores.set(dbName, new Map());
+          const dbStores = stores.get(dbName);
+          req.result = {
+            objectStoreNames: { contains: (n) => dbStores.has(n) },
+            createObjectStore(n) {
+              if (!dbStores.has(n)) dbStores.set(n, new Map());
+              return {};
+            },
+            transaction(storeName) {
+              const map = dbStores.get(storeName);
+              const tx = { oncomplete: null, onerror: null, onabort: null };
+              tx.objectStore = () => ({
+                get: (k) => {
+                  const r = { result: undefined, onsuccess: null, onerror: null };
+                  queueMicrotask(() => {
+                    r.result = map.get(k);
+                    r.onsuccess?.({ target: r });
+                    tx.oncomplete?.({ target: tx });
+                  });
+                  return r;
+                },
+                put: (v, k) => {
+                  map.set(k, v);
+                  const r = { result: k, onsuccess: null, onerror: null };
+                  queueMicrotask(() => {
+                    r.onsuccess?.({ target: r });
+                    tx.oncomplete?.({ target: tx });
+                  });
+                  return r;
+                },
+                getAllKeys: () => {
+                  const r = { result: undefined, onsuccess: null, onerror: null };
+                  queueMicrotask(() => {
+                    r.result = Array.from(map.keys());
+                    r.onsuccess?.({ target: r });
+                    tx.oncomplete?.({ target: tx });
+                  });
+                  return r;
+                },
+                clear: () => {
+                  map.clear();
+                  const r = { result: undefined, onsuccess: null, onerror: null };
+                  queueMicrotask(() => {
+                    r.onsuccess?.({ target: r });
+                    tx.oncomplete?.({ target: tx });
+                  });
+                  return r;
+                },
+              });
+              return tx;
+            },
+            close() {},
+          };
+          if (isNew) req.onupgradeneeded?.({ target: req });
+          req.onsuccess?.({ target: req });
+        });
+        return req;
+      },
+    };
+
+    const docA = new Y.Doc();
+    const docB = new Y.Doc();
+    const pA = createIndexedDbPersistence('room-a', docA, { indexedDB: mockIdb, debounceMs: 0 });
+    const pB = createIndexedDbPersistence('room-b', docB, { indexedDB: mockIdb, debounceMs: 0 });
+    try {
+      await Promise.all([pA.whenSynced, pB.whenSynced]);
+      docA.getText('main.tex').insert(0, 'A');
+      docB.getText('main.tex').insert(0, 'B');
+      await Promise.all([pA.flush(), pB.flush()]);
+
+      const ids = (await listPersistedRoomIds({ indexedDB: mockIdb })).sort();
+      assert.deepEqual(ids, ['room-a', 'room-b']);
+
+      assert.equal(await clearAllPersistedRooms({ indexedDB: mockIdb }), true);
+      assert.deepEqual(await listPersistedRoomIds({ indexedDB: mockIdb }), []);
+    } finally {
+      pA.destroy();
+      pB.destroy();
+      docA.destroy();
+      docB.destroy();
+    }
+  });
+
+  it('wasm-utils normalizes URLs across dev/prod worker paths and degrades cleanly in Node', async () => {
+    assert.equal(
+      normalizeWasmBaseUrl('https://pub.r2.dev/wasm'),
+      'https://pub.r2.dev/wasm/'
+    );
+    assert.equal(
+      normalizeWasmBaseUrl('./wasm/', 'https://app.example/src/worker.js'),
+      'https://app.example/wasm/'
+    );
+    assert.equal(
+      normalizeWasmBaseUrl('./wasm/', 'https://app.example/assets/worker-abc123.js'),
+      'https://app.example/wasm/'
+    );
+    assert.equal(
+      normalizeWasmBaseUrl('/custom/wasm', 'https://app.example/sub/page'),
+      'https://app.example/custom/wasm/'
+    );
+    assert.equal(await queryServiceWorkerCacheStatus('./wasm/'), null);
+    assert.equal(await waitForServiceWorkerControl(50), false);
   });
 });
