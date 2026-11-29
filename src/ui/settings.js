@@ -1,4 +1,5 @@
 import { SOLARIZED_PEER_COLORS } from '../collaboration.js';
+import { clearPackageCache, getPackageCacheStats } from '../package-resolver.js';
 import * as persistenceMod from '../persistence.js';
 import { queryServiceWorkerCacheStatus } from '../wasm-utils.js';
 import { safeStorageGet, safeStorageSet } from './utils.js';
@@ -8,7 +9,40 @@ const ALLOWED_BORDER_WIDTHS = new Set(['1px', '2px', '3px']);
 
 const THEME_STORAGE_KEY = 'weblatex:theme';
 const ALLOWED_THEME_PREFS = new Set(['system', 'light', 'dark']);
+
+const FONT_SIZE_KEY = 'weblatex:font-size';
+const ALLOWED_FONT_SIZES = new Set(['12px', '13.5px', '15px', '17px']);
+const DEFAULT_FONT_SIZE = '13.5px';
+
+const WORD_WRAP_KEY = 'weblatex:word-wrap';
+const SPELLCHECK_KEY = 'weblatex:spellcheck';
+const AUTO_COMPILE_KEY = 'weblatex:auto-compile';
+const DRAFT_MODE_KEY = 'weblatex:draft-mode';
+const PARTIAL_PDF_KEY = 'weblatex:partial-pdf';
+const TEXMF_CDN_URL_KEY = 'weblatex:texmf-cdn-url';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function readBoolPref(key, defaultValue) {
+  const raw = safeStorageGet(key);
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return defaultValue;
+}
+
+function getDefaultTexmfCdnUrl() {
+  const raw =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? import.meta.env.VITE_TEXMF_CDN_URL
+      : '';
+  return typeof raw === 'string' ? raw.trim() : '';
+}
+
+function normalizeTexmfCdnUrl(raw) {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) return '';
+  return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+}
 
 function createThemeIconSvg(showSun) {
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -56,6 +90,10 @@ export function createSettingsController({
   onThemeChange,
   onClearLocalRooms,
   onCitationsPanelOpen,
+  onCommentsPanelOpen,
+  onHistoryPanelOpen,
+  onEditorPrefsChange,
+  onCompilerPrefsChange,
   showToast,
 }) {
   const {
@@ -63,10 +101,14 @@ export function createSettingsController({
     activityFilesBtn,
     activityTemplatesBtn,
     activityCitationsBtn,
+    activityCommentsBtn,
+    activityHistoryBtn,
     activityRoomBtn,
     sidebarPanelFiles,
     sidebarPanelTemplates,
     sidebarPanelCitations,
+    sidebarPanelComments,
+    sidebarPanelHistory,
     sidebarPanelRoom,
     sidebarBackdropEl,
     userNameInput,
@@ -75,6 +117,16 @@ export function createSettingsController({
     themeControlsEl,
     frontpageThemeBtn,
     editorThemeBtn,
+    fontSizeControlsEl,
+    wordWrapCheckbox,
+    spellcheckCheckbox,
+    autoCompileCheckbox,
+    draftModeCheckbox,
+    partialPdfCheckbox,
+    texmfCdnUrlInput,
+    saveTexmfCdnBtn,
+    pkgCacheInfoEl,
+    clearPkgCacheBtn,
     settingsCacheInfoEl,
     refreshCacheBtn,
     clearCacheBtn,
@@ -91,7 +143,7 @@ export function createSettingsController({
       ? window.matchMedia('(prefers-color-scheme: dark)')
       : null;
 
-  let activeSidebarPanel = 'files'; // 'files' | 'room'
+  let activeSidebarPanel = 'files'; // 'files' | 'templates' | 'citations' | 'comments' | 'history' | 'room'
   let sidebarCollapsed = narrowViewportQuery
     ? narrowViewportQuery.matches
     : typeof window !== 'undefined' && window.innerWidth <= 900;
@@ -101,6 +153,33 @@ export function createSettingsController({
   const savedThemePref = safeStorageGet(THEME_STORAGE_KEY);
   let themePref = ALLOWED_THEME_PREFS.has(savedThemePref) ? savedThemePref : 'system';
   let resolvedTheme = resolveTheme(themePref);
+
+  // Persisted Editor & Compiler Preferences
+  const savedFontSize = safeStorageGet(FONT_SIZE_KEY);
+  let fontSize = ALLOWED_FONT_SIZES.has(savedFontSize) ? savedFontSize : DEFAULT_FONT_SIZE;
+  let wordWrap = readBoolPref(WORD_WRAP_KEY, true);
+  let spellcheck = readBoolPref(SPELLCHECK_KEY, false);
+  let autoCompile = readBoolPref(AUTO_COMPILE_KEY, false);
+  let draftMode = readBoolPref(DRAFT_MODE_KEY, false);
+  let partialPdf = readBoolPref(PARTIAL_PDF_KEY, false);
+
+  const savedTexmfCdn = safeStorageGet(TEXMF_CDN_URL_KEY);
+  let texmfCdnUrl =
+    savedTexmfCdn !== null
+      ? normalizeTexmfCdnUrl(savedTexmfCdn)
+      : normalizeTexmfCdnUrl(getDefaultTexmfCdnUrl());
+
+  function getPreferences() {
+    return {
+      fontSize,
+      wordWrap,
+      spellcheck,
+      autoCompile,
+      draftMode,
+      partialPdf,
+      texmfCdnUrl,
+    };
+  }
 
   function resolveTheme(pref) {
     if (pref === 'dark') return 'dark';
@@ -168,6 +247,36 @@ export function createSettingsController({
     setThemePreference(nextPref, { persist: true });
   }
 
+  function applyFontSize(size, { persist = false, notify = false } = {}) {
+    const normalized = ALLOWED_FONT_SIZES.has(size) ? size : DEFAULT_FONT_SIZE;
+    fontSize = normalized;
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.style.setProperty('--editor-font-size', normalized);
+    }
+    fontSizeControlsEl?.querySelectorAll('[data-font-size]').forEach((el) => {
+      const isActive = el.dataset.fontSize === normalized;
+      el.classList.toggle('is-active', isActive);
+      el.setAttribute('aria-pressed', String(isActive));
+    });
+    if (persist) {
+      safeStorageSet(FONT_SIZE_KEY, normalized);
+    }
+    if (notify) {
+      onEditorPrefsChange?.(getPreferences());
+    }
+  }
+
+  function syncPreferenceInputs() {
+    if (wordWrapCheckbox) wordWrapCheckbox.checked = wordWrap;
+    if (spellcheckCheckbox) spellcheckCheckbox.checked = spellcheck;
+    if (autoCompileCheckbox) autoCompileCheckbox.checked = autoCompile;
+    if (draftModeCheckbox) draftModeCheckbox.checked = draftMode;
+    if (partialPdfCheckbox) partialPdfCheckbox.checked = partialPdf;
+    if (texmfCdnUrlInput && document.activeElement !== texmfCdnUrlInput) {
+      texmfCdnUrlInput.value = texmfCdnUrl;
+    }
+  }
+
   function applySidebarClasses() {
     workspaceEl?.classList.toggle('is-sidebar-collapsed', sidebarCollapsed);
 
@@ -175,6 +284,8 @@ export function createSettingsController({
       ['files', activityFilesBtn, sidebarPanelFiles],
       ['templates', activityTemplatesBtn, sidebarPanelTemplates],
       ['citations', activityCitationsBtn, sidebarPanelCitations],
+      ['comments', activityCommentsBtn, sidebarPanelComments],
+      ['history', activityHistoryBtn, sidebarPanelHistory],
       ['room', activityRoomBtn, sidebarPanelRoom],
     ];
 
@@ -188,6 +299,19 @@ export function createSettingsController({
     if (sidebarBackdropEl) sidebarBackdropEl.hidden = sidebarCollapsed;
   }
 
+  function triggerPanelOpenHook(panel) {
+    if (panel === 'citations') {
+      onCitationsPanelOpen?.();
+    } else if (panel === 'comments') {
+      onCommentsPanelOpen?.();
+    } else if (panel === 'history') {
+      onHistoryPanelOpen?.();
+    } else if (panel === 'room') {
+      queryServiceWorkerCache();
+      refreshPackageCacheStats();
+    }
+  }
+
   function setSidebarState(panel) {
     if (!sidebarCollapsed && activeSidebarPanel === panel) {
       sidebarCollapsed = true;
@@ -196,6 +320,16 @@ export function createSettingsController({
       activeSidebarPanel = panel;
     }
     applySidebarClasses();
+    if (!sidebarCollapsed) {
+      triggerPanelOpenHook(activeSidebarPanel);
+    }
+  }
+
+  function openPanel(panel) {
+    sidebarCollapsed = false;
+    activeSidebarPanel = panel;
+    applySidebarClasses();
+    triggerPanelOpenHook(activeSidebarPanel);
   }
 
   function closeSidebar() {
@@ -226,6 +360,27 @@ export function createSettingsController({
         renderUserControls();
       });
       colorSwatchesEl.appendChild(btn);
+    }
+  }
+
+  async function refreshPackageCacheStats() {
+    if (!pkgCacheInfoEl) return { count: 0, packages: [] };
+    try {
+      const stats = await getPackageCacheStats();
+      const count = typeof stats?.count === 'number' ? stats.count : 0;
+      if (count > 0) {
+        const sample = Array.isArray(stats.packages) ? stats.packages.slice(0, 3).join(', ') : '';
+        const more = count > 3 ? `, +${count - 3} more` : '';
+        pkgCacheInfoEl.textContent = `Cached: ${count} package${count === 1 ? '' : 's'}${sample ? ` (${sample}${more})` : ''}`;
+      } else {
+        pkgCacheInfoEl.textContent = texmfCdnUrl
+          ? '0 dynamic packages cached (CDN configured)'
+          : '0 dynamic packages cached (CDN not set)';
+      }
+      return stats || { count: 0, packages: [] };
+    } catch {
+      pkgCacheInfoEl.textContent = 'Package cache unavailable';
+      return { count: 0, packages: [] };
     }
   }
 
@@ -343,21 +498,32 @@ export function createSettingsController({
     }
   }
 
+  function commitTexmfCdnUrl() {
+    if (!texmfCdnUrlInput) return;
+    const raw = texmfCdnUrlInput.value.trim();
+    if (raw && !/^https?:\/\//i.test(raw)) {
+      showToast?.('TeX Package CDN URL must start with https:// or http://', 'error');
+      return;
+    }
+    texmfCdnUrl = normalizeTexmfCdnUrl(raw);
+    texmfCdnUrlInput.value = texmfCdnUrl;
+    safeStorageSet(TEXMF_CDN_URL_KEY, texmfCdnUrl);
+    onCompilerPrefsChange?.(getPreferences());
+    refreshPackageCacheStats();
+    showToast?.(
+      texmfCdnUrl ? `TeX Package CDN set to ${texmfCdnUrl}` : 'TeX Package CDN cleared',
+      'info',
+      2400
+    );
+  }
+
   // Bind events
   activityFilesBtn?.addEventListener('click', () => setSidebarState('files'));
   activityTemplatesBtn?.addEventListener('click', () => setSidebarState('templates'));
-  activityCitationsBtn?.addEventListener('click', () => {
-    setSidebarState('citations');
-    if (!sidebarCollapsed && activeSidebarPanel === 'citations') {
-      onCitationsPanelOpen?.();
-    }
-  });
-  activityRoomBtn?.addEventListener('click', () => {
-    setSidebarState('room');
-    if (!sidebarCollapsed && activeSidebarPanel === 'room') {
-      queryServiceWorkerCache();
-    }
-  });
+  activityCitationsBtn?.addEventListener('click', () => setSidebarState('citations'));
+  activityCommentsBtn?.addEventListener('click', () => setSidebarState('comments'));
+  activityHistoryBtn?.addEventListener('click', () => setSidebarState('history'));
+  activityRoomBtn?.addEventListener('click', () => setSidebarState('room'));
   sidebarBackdropEl?.addEventListener('click', () => closeSidebar());
 
   userNameInput?.addEventListener('input', () => {
@@ -383,6 +549,60 @@ export function createSettingsController({
 
   frontpageThemeBtn?.addEventListener('click', () => cycleTheme());
   editorThemeBtn?.addEventListener('click', () => cycleTheme());
+
+  fontSizeControlsEl?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-font-size]');
+    if (!btn) return;
+    applyFontSize(btn.dataset.fontSize, { persist: true, notify: true });
+  });
+
+  wordWrapCheckbox?.addEventListener('change', () => {
+    wordWrap = Boolean(wordWrapCheckbox.checked);
+    safeStorageSet(WORD_WRAP_KEY, String(wordWrap));
+    onEditorPrefsChange?.(getPreferences());
+  });
+
+  spellcheckCheckbox?.addEventListener('change', () => {
+    spellcheck = Boolean(spellcheckCheckbox.checked);
+    safeStorageSet(SPELLCHECK_KEY, String(spellcheck));
+    onEditorPrefsChange?.(getPreferences());
+  });
+
+  autoCompileCheckbox?.addEventListener('change', () => {
+    autoCompile = Boolean(autoCompileCheckbox.checked);
+    safeStorageSet(AUTO_COMPILE_KEY, String(autoCompile));
+    onCompilerPrefsChange?.(getPreferences());
+  });
+
+  draftModeCheckbox?.addEventListener('change', () => {
+    draftMode = Boolean(draftModeCheckbox.checked);
+    safeStorageSet(DRAFT_MODE_KEY, String(draftMode));
+    onCompilerPrefsChange?.(getPreferences());
+  });
+
+  partialPdfCheckbox?.addEventListener('change', () => {
+    partialPdf = Boolean(partialPdfCheckbox.checked);
+    safeStorageSet(PARTIAL_PDF_KEY, String(partialPdf));
+    onCompilerPrefsChange?.(getPreferences());
+  });
+
+  saveTexmfCdnBtn?.addEventListener('click', commitTexmfCdnUrl);
+  texmfCdnUrlInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitTexmfCdnUrl();
+    }
+  });
+
+  clearPkgCacheBtn?.addEventListener('click', async () => {
+    try {
+      await clearPackageCache();
+      await refreshPackageCacheStats();
+      showToast?.('Dynamic TeX package cache cleared.', 'info');
+    } catch {
+      showToast?.('Failed to clear TeX package cache.', 'error');
+    }
+  });
 
   refreshCacheBtn?.addEventListener('click', () => queryServiceWorkerCache());
   clearCacheBtn?.addEventListener('click', () => clearServiceWorkerCache());
@@ -436,16 +656,21 @@ export function createSettingsController({
     applyBorderWidth(savedBorderWidth, { persist: false });
   }
 
+  applyFontSize(fontSize, { persist: false, notify: false });
+  syncPreferenceInputs();
   applyTheme({ notify: false });
   applySidebarClasses();
 
   return {
     setSidebarState,
+    openPanel,
     closeSidebar,
     renderUserControls,
     queryServiceWorkerCache,
     clearServiceWorkerCache,
+    refreshPackageCacheStats,
     registerServiceWorker,
+    getPreferences,
     isCoreCached: () => swCoreCached,
     getResolvedTheme: () => resolvedTheme,
     getThemePreference: () => themePref,
