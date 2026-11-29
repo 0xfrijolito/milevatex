@@ -345,6 +345,7 @@ async function main() {
         'fig.png': { type: 'binary', content: createMinimalPngBytes() },
       },
       expectSuccess: true,
+      assertNoBibtexFailure: true,
       minPdfBytes: 10_000,
     },
     {
@@ -356,13 +357,15 @@ async function main() {
     },
   ];
 
+  const BIBTEX_FAILURE_RE = /BibTeX pass failed|BibTeX pass skipped|Citation .* undefined/i;
   const rows = [];
   let failedCount = 0;
 
   for (const tc of testCases) {
     const res = await worker.compile(tc.mainFile, tc.files ?? tc.content);
-    const errors = (res.diagnostics || []).filter((d) => d.severity === 'error');
-    const warnings = (res.diagnostics || []).filter((d) => d.severity === 'warning');
+    const diagnostics = res.diagnostics || [];
+    const errors = diagnostics.filter((d) => d.severity === 'error');
+    const warnings = diagnostics.filter((d) => d.severity === 'warning');
     const missing = res.missingPackages || [];
     const pdfSize = res.pdfBytes instanceof Uint8Array ? res.pdfBytes.byteLength : null;
 
@@ -397,6 +400,17 @@ async function main() {
       }
       if (errors.length === 0) {
         failures.push(`expected at least 1 parsed error diagnostic`);
+      }
+    }
+
+    if (tc.assertNoBibtexFailure) {
+      const bibtexFailures = diagnostics.filter((d) =>
+        BIBTEX_FAILURE_RE.test(String(d?.message ?? ''))
+      );
+      if (bibtexFailures.length > 0) {
+        failures.push(
+          `BibTeX/citation regression detected (${bibtexFailures.length}): ${bibtexFailures.map((d) => d.message).join('; ')}`
+        );
       }
     }
 

@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "test": "node --test scripts/test-unit.mjs",
     "test:fixtures": "node scripts/test-latex-fixtures.mjs",
-    "deploy": "wrangler deploy",
+    "deploy": "npx wrangler deploy",
     "upload:wasm": "node scripts/upload-wasm-r2.mjs"
   },
   "devDependencies": {

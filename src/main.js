@@ -66,6 +66,7 @@ function bootstrap() {
   const roomBadgeEl = document.getElementById('room-badge');
   const peersStatusDotEl = document.getElementById('peers-status-dot');
   const peersAvatarsEl = document.getElementById('peers-avatars');
+  const topBarActionsEl = document.querySelector('.top-bar-actions');
   const compileBtn = document.getElementById('btn-compile');
   const compileBtnLabelEl = document.getElementById('btn-compile-label');
   const cancelCompileBtn = document.getElementById('btn-cancel-compile');
@@ -342,6 +343,7 @@ function bootstrap() {
     const hasPdf = Boolean(
       session && (session.pdfUrl || (session.pdfBytes && session.pdfBytes.byteLength > 0))
     );
+    const isStale = hasPdf && Boolean(session.pdfTargetFile) && session.pdfTargetFile !== targetTex;
 
     if (placeholderPdfNameEl) {
       placeholderPdfNameEl.textContent = targetPdfName;
@@ -358,13 +360,18 @@ function bootstrap() {
     }
 
     if (pdfStatusLabelEl) {
+      pdfStatusLabelEl.classList.toggle('is-stale', isStale);
       if (hasPdf) {
         const pageSuffix =
           typeof session.pdfPageCount === 'number' && session.pdfPageCount > 0
             ? ` · ${session.pdfPageCount} ${session.pdfPageCount === 1 ? 'page' : 'pages'}`
             : '';
-        pdfStatusLabelEl.textContent = `${builtPdfName}${pageSuffix}`;
-        pdfStatusLabelEl.title = `${builtPdfName}${pageSuffix}`;
+        const staleSuffix = isStale ? ' · Stale' : '';
+        const statusText = `${builtPdfName}${pageSuffix}${staleSuffix}`;
+        pdfStatusLabelEl.textContent = statusText;
+        pdfStatusLabelEl.title = isStale
+          ? `${statusText} (showing ${builtPdfName}; compile ${targetTex} to update)`
+          : statusText;
       } else {
         pdfStatusLabelEl.textContent = `${targetPdfName} · Not built`;
         pdfStatusLabelEl.title = `${targetPdfName} · Not built`;
@@ -413,6 +420,7 @@ function bootstrap() {
   }
 
   function setCompilingUiState(compiling) {
+    topBarActionsEl?.classList.toggle('is-compiling-active', Boolean(compiling));
     if (compileBtn) {
       compileBtn.disabled = compiling;
       compileBtn.classList.toggle('is-compiling', compiling);
@@ -581,6 +589,9 @@ function bootstrap() {
     explorer.cleanupDom();
     if (peersAvatarsEl) peersAvatarsEl.textContent = '';
 
+    if (compiler.isCompiling()) {
+      compiler.cancel?.();
+    }
     compiler.clearLastPdf?.();
     resetPdfPreview();
     syncCompileTargetOptions(null);
@@ -803,7 +814,7 @@ function bootstrap() {
     if (!session) return;
     const url = session.pdfUrl || compiler.getLastPdfUrl();
     if (url) {
-      window.open(url, '_blank');
+      window.open(url, '_blank', 'noopener,noreferrer');
     }
   });
 
@@ -827,6 +838,7 @@ function bootstrap() {
         filesMap: session.collab.getSnapshot(),
         mainTex: session.collab.mainText.toString(),
         pdfBytes: session.pdfBytes,
+        pdfFilename: getPdfFilename(session.pdfTargetFile || session.compileTarget),
         filename: 'project.zip',
         autoDownload: true,
       });

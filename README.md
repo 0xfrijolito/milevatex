@@ -20,7 +20,7 @@
 - **Collaborative Multi-File Workspace (`Y.Text`)** — Create, upload, rename, and delete auxiliary project files (`.tex`, `.bib`, `.sty`, `.cls`, images, and other assets up to 2 MiB per file). All text files (including auxiliary `.tex`, `.bib`, and `.sty` files alongside `main.tex`) are backed by collaborative `Y.Text` instances for live multi-cursor editing, while binary assets sync cleanly across peers and preview inline.
 - **100% Client-Side `pdflatex` + BibTeX (BusyTeX WASM)** — Runs precompiled BusyTeX (`busytex.wasm`) inside an isolated ES Module Web Worker (`src/worker.js`) over Emscripten's in-memory filesystem (`MEMFS`) with Transferable `Uint8Array` payloads. Triggered strictly on demand (**Compile** or `Ctrl+Enter`, never on keystroke), supporting:
   - Automatic multi-pass `pdflatex` reruns (up to 3 passes) to stabilize cross-references, TOCs, and citations.
-  - Automatic BibTeX passes whenever `.bib` files and `\bibdata{...}` are detected.
+  - Automatic BibTeX passes via BusyTeX's built-in `bibtex8` engine whenever `.bib` files and `\bibdata{...}` are detected.
   - Selectable root `.tex` compile target so multi-file projects can build any `.tex` file directly.
   - Structured `.log` parsing with inline CodeMirror diagnostic gutter markers and a collapsible Problems/Output drawer.
   - Cancel and timeout protection (`45s` compile timeout applied strictly to compilation execution after WASM initialization completes).
@@ -46,7 +46,7 @@ web-latex/
 │   ├── persistence.js          # Offline IndexedDB room snapshot persistence & cleanup (deletePersistedRoom)
 │   ├── compiler-bridge.js      # Main-thread Web Worker manager, Blob URL lifecycle, cancel/timeout, telemetry
 │   ├── exporter.js             # JSZip workspace + compiled PDF bundler
-│   ├── worker.js               # Isolated Web Worker running BusyTeX WASM, BibTeX, multi-pass pdflatex, log parser
+│   ├── worker.js               # Isolated Web Worker running BusyTeX WASM, bibtex8, multi-pass pdflatex, log parser
 │   └── ui/
 │       ├── drawer.js           # Collapsible Problems & Raw Log output drawer with jump-to-line
 │       ├── editor.js           # CodeMirror 6 setup, Yjs binding, LaTeX highlighting, inline diagnostic gutter markers
@@ -59,7 +59,7 @@ web-latex/
 │   └── index.js                # Cloudflare Worker entrypoint + CollabRoom Durable Object (WebSocket Hibernation API)
 ├── public/
 │   ├── sw.js                   # Cache-first Service Worker (web-latex-wasm-v2) for /wasm/* (same & cross-origin)
-│   ├── _headers                # Cloudflare static asset cache & security headers
+│   ├── _headers                # Cloudflare static asset cache (/assets/*, /wasm/*) & security headers
 │   └── wasm/                   # Local WASM + TeX Live assets (gitignored; .gitkeep tracked)
 ├── scripts/
 │   ├── test-unit.mjs           # Zero-dependency Node built-in unit test suite (node --test)
@@ -99,7 +99,7 @@ Available npm scripts:
 | `npm run preview` | Preview the production build locally |
 | `npm test` | Run the Node.js built-in unit test suite (`scripts/test-unit.mjs`) |
 | `npm run test:fixtures` | Run the headless WASM `pdflatex` + BibTeX fixture suite (`scripts/test-latex-fixtures.mjs`) |
-| `npm run deploy` | Deploy the Worker, static assets, and `CollabRoom` Durable Object via Wrangler |
+| `npm run deploy` | Deploy the Worker, static assets, and `CollabRoom` Durable Object via `npx wrangler deploy` |
 | `npm run upload:wasm` | Upload `public/wasm/*` assets to Cloudflare R2 (`npm run upload:wasm -- --bucket <name>`) |
 
 ### About `public/wasm/*` Assets
@@ -172,7 +172,7 @@ What it verifies:
 
 1. **Starter document** — Compiles `DEFAULT_STARTER_LATEX` from `src/collaboration.js` and validates `%PDF-` / `%%EOF` framing.
 2. **7 Algebraic Geometry chapters (`latex-test-files/`)** — Compiles `capitulo_13_curvas_algebraicas_planas.tex` through `capitulo_19_grupo_fundamental.tex` (heavy multi-page Spanish mathematical LaTeX using `microtype`, `tikz`, `tcolorbox`, `mathtools`, `babel-spanish`, `booktabs`, `enumitem`) and verifies 0 errors, 0 missing packages, and valid PDF output.
-3. **Multi-file + BibTeX + PNG project** — Compiles `main.tex` referencing `\input{sections/intro.tex}`, `\includegraphics{fig.png}` (inline binary PNG), and `\bibliography{refs}` (`refs.bib` + `\cite{knuth1984}`) across `pdflatex` + `bibtex` passes and verifies 0 errors and valid PDF output.
+3. **Multi-file + BibTeX + PNG project** — Compiles `main.tex` referencing `\input{sections/intro.tex}`, `\includegraphics{fig.png}` (inline binary PNG), and `\bibliography{refs}` (`refs.bib` + `\cite{knuth1984}`) across `pdflatex` + `bibtex8` passes and verifies 0 errors, no BibTeX/undefined-citation failures, and valid PDF output.
 4. **Negative syntax test** — Compiles an intentionally broken `.tex` document and asserts structured `errorType: 'USER_SYNTAX'`, `pdfBytes: null`, and parsed error diagnostics.
 
 *(Requires the 5 compiler assets in `public/wasm/`.)*
@@ -185,7 +185,7 @@ What it verifies:
 
 Web LaTeX runs on **Cloudflare Workers + Durable Objects (`CollabRoom`) + Cloudflare R2**:
 
-1. **Cloudflare Workers Static Assets (`wrangler.jsonc`)** — Serves the lightweight frontend bundle (`dist/`, `< 1 MB`) via `env.ASSETS` with cache and security headers from `public/_headers`.
+1. **Cloudflare Workers Static Assets (`wrangler.jsonc`)** — Serves the lightweight frontend bundle (`dist/`, `< 1 MB`) via `env.ASSETS` with security headers (`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`) and immutable cache rules (`/assets/*`, `/wasm/*`) from `public/_headers`.
 2. **Cloudflare Durable Objects (`worker/index.js` — `CollabRoom`)** — Handles real-time Yjs room synchronization over `/ws/<roomId>` using the **WebSocket Hibernation API** (plus a `/api/collab-health` probe). Rooms are ephemeral relays with zero server-side database writes; document state lives in connected peers' Yjs documents (and locally in IndexedDB), with automatic `> 512 KiB` binary frame chunking (`WS_MSG_CHUNK`), per-socket message rate limiting, and optional `ALLOWED_ORIGINS` enforcement.
 3. **Cloudflare R2** — Hosts the ~133 MB BusyTeX WASM and TeX Live bundles with zero egress fees, CORS enabled (`r2-cors.json`), and immutable caching (`public/sw.js` caches them locally in `CacheStorage` under `web-latex-wasm-v2`).
 4. **Local / Offline Fallback (`BroadcastChannel` + `y-webrtc` + IndexedDB)** — Runs alongside or without the Durable Object WebSocket so local development (`npm run dev`), offline editing, and same-browser tabs synchronize and persist out of the box.
@@ -203,7 +203,7 @@ Web LaTeX runs on **Cloudflare Workers + Durable Objects (`CollabRoom`) + Cloudf
    VITE_WASM_BASE_URL=https://<your-r2-domain>/wasm/ npm run build
    ```
 
-3. **Deploy the Worker, static assets, and `CollabRoom` Durable Object**:
+3. **Deploy the Worker, static assets, and `CollabRoom` Durable Object** (runs `npx wrangler deploy`, so no global Wrangler install is required):
    ```bash
    npm run deploy
    ```

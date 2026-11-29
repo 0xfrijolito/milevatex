@@ -1431,6 +1431,11 @@ body.is-resizing-panes .pdf-iframe {
   min-width: 0;
 }
 
+.pdf-status-label.is-stale {
+  color: var(--accent-yellow);
+  font-weight: 700;
+}
+
 .preview-body {
   position: relative;
   flex: 1;
@@ -2361,6 +2366,11 @@ body.is-resizing-panes .pdf-iframe {
     display: none;
   }
 
+  .top-bar-actions.is-compiling-active #btn-invite,
+  .top-bar-actions.is-compiling-active #btn-export {
+    display: none;
+  }
+
   .preview-toolbar {
     gap: 4px;
     padding: 0 6px;
@@ -2379,5 +2389,50 @@ body.is-resizing-panes .pdf-iframe {
   .preview-toolbar-actions .btn-mini {
     padding: 0 5px;
     font-size: 10px;
+  }
+}
+
+@media (max-width: 400px) {
+  .top-bar {
+    gap: 3px;
+    padding: 0 4px;
+  }
+
+  .top-bar-left,
+  .top-bar-actions {
+    gap: 3px;
+  }
+
+  .brand-badge {
+    padding: 2px 4px;
+    font-size: 9.5px;
+    letter-spacing: 0.01em;
+  }
+
+  .mobile-view-toggle {
+    height: 26px;
+  }
+
+  .mobile-toggle-btn {
+    padding: 0 4px;
+    font-size: 9px;
+    letter-spacing: 0;
+  }
+
+  .top-bar-actions .btn {
+    height: 26px;
+    padding: 0 4px;
+    font-size: 9px;
+    letter-spacing: 0;
+  }
+
+  .preview-target-select {
+    max-width: 96px;
+    font-size: 10px;
+  }
+
+  .preview-toolbar-actions .btn-mini {
+    padding: 0 4px;
+    font-size: 9.5px;
   }
 }
