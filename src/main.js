@@ -6,7 +6,6 @@ import {
   parseSignalingUrls,
 } from './collaboration.js';
 import { createCompilerBridge } from './compiler-bridge.js';
-import { exportProjectZip } from './exporter.js';
 import { createDrawerController } from './ui/drawer.js';
 import { createEditorController } from './ui/editor.js';
 import { createExplorerController } from './ui/explorer.js';
@@ -57,6 +56,11 @@ function getPdfFilename(texFile = DEFAULT_MAIN_FILE) {
   return `${stem}.pdf`;
 }
 
+function formatMegabytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0.0 MB';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function bootstrap() {
   // --- DOM References ---
   const frontpageEl = document.getElementById('frontpage');
@@ -64,6 +68,7 @@ function bootstrap() {
   const brandHomeBtn = document.getElementById('btn-brand-home');
   const workspaceEl = document.getElementById('workspace');
   const roomBadgeEl = document.getElementById('room-badge');
+  const mobilePeersBadgeEl = document.getElementById('mobile-peers-badge');
   const peersStatusDotEl = document.getElementById('peers-status-dot');
   const peersAvatarsEl = document.getElementById('peers-avatars');
   const topBarActionsEl = document.querySelector('.top-bar-actions');
@@ -71,6 +76,10 @@ function bootstrap() {
   const compileBtnLabelEl = document.getElementById('btn-compile-label');
   const cancelCompileBtn = document.getElementById('btn-cancel-compile');
   const placeholderCompileBtn = document.getElementById('btn-placeholder-compile');
+  const wasmProgressWrapEl = document.getElementById('wasm-progress-wrap');
+  const wasmProgressTrackEl = wasmProgressWrapEl?.querySelector('.wasm-progress-track') || null;
+  const wasmProgressBarEl = document.getElementById('wasm-progress-bar');
+  const wasmProgressLabelEl = document.getElementById('wasm-progress-label');
   const inviteBtn = document.getElementById('btn-invite');
   const exportBtn = document.getElementById('btn-export');
   const settingsRoomIdEl = document.getElementById('settings-room-id');
@@ -88,10 +97,15 @@ function bootstrap() {
 
   // --- Shared App State ---
   let activeSession = null;
+  let currentView = null; // 'frontpage' | 'room' | null
   let wasmStage = 'idle';
   let wasmCachedFlag = false;
   let wasmStageMessage = '';
+  let wasmProgress = null;
+  let wasmLoadedBytes = null;
+  let wasmTotalBytes = null;
   let swCoreCached = false;
+  let swReadyAwaited = false;
 
   const { showToast } = createToastManager(document.getElementById('toast-container'));
 
@@ -120,6 +134,9 @@ function bootstrap() {
     onJoinRoom: (roomId) => navigateToExistingRoom(roomId),
   });
 
+  let editor = null;
+  let explorer = null;
+
   const settings = createSettingsController({
     elements: {
       workspaceEl,
@@ -127,12 +144,17 @@ function bootstrap() {
       activityRoomBtn: document.getElementById('activity-room'),
       sidebarPanelFiles: document.getElementById('sidebar-panel-files'),
       sidebarPanelRoom: document.getElementById('sidebar-panel-room'),
+      sidebarBackdropEl: document.getElementById('sidebar-backdrop'),
       userNameInput: document.getElementById('input-user-name'),
       colorSwatchesEl: document.getElementById('color-swatches'),
+      themeControlsEl: document.getElementById('theme-controls'),
+      frontpageThemeBtn: document.getElementById('btn-frontpage-theme'),
+      editorThemeBtn: document.getElementById('btn-editor-theme'),
       borderWeightControlsEl: document.getElementById('border-weight-controls'),
       settingsCacheInfoEl: document.getElementById('settings-cache-info'),
       refreshCacheBtn: document.getElementById('btn-refresh-cache'),
       clearCacheBtn: document.getElementById('btn-clear-cache'),
+      clearRoomsBtn: document.getElementById('btn-clear-rooms'),
     },
     wasmBaseUrl: CONFIGURED_WASM_BASE_URL,
     getActiveSession: () => activeSession,
@@ -141,13 +163,20 @@ function bootstrap() {
       swCoreCached = core;
       if (cleared) wasmCachedFlag = false;
       renderWasmStatus();
+      if (core && activeSession && wasmStage === 'idle') {
+        ensureCompilerWarm();
+      }
+    },
+    onThemeChange: (resolvedTheme) => {
+      editor?.setTheme?.(resolvedTheme);
+    },
+    onClearLocalRooms: () => {
+      frontpage.clearAllRecentRooms?.();
     },
     showToast,
   });
 
-  let explorer = null;
-
-  const editor = createEditorController({
+  editor = createEditorController({
     elements: {
       editorTabsEl: document.getElementById('editor-tabs'),
       editorMainHost: document.getElementById('editor-main-host'),
@@ -156,10 +185,14 @@ function bootstrap() {
       statusActiveFileEl,
       statusCursorEl: document.getElementById('status-cursor'),
     },
+    initialTheme: settings.getResolvedTheme?.(),
     getActiveSession: () => activeSession,
     onCompileShortcut: () => runManualCompile(),
     onSaveShortcut: () => handleLocalSave(),
-    onFileListRefresh: (files) => explorer?.renderFileList(files),
+    onActiveFileChange: (filename) => {
+      activeSession?.collab.setActiveFile?.(filename);
+    },
+    onFileListRefresh: (files) => explorer?.renderFileList(files, activeSession?.collab.getPeers?.()),
   });
 
   explorer = createExplorerController({
@@ -176,8 +209,13 @@ function bootstrap() {
     },
     getActiveSession: () => activeSession,
     onOpenFile: (filename) => editor.openFile(filename),
+    onMobileFileOpen: () => {
+      if (layout.isMobileViewport()) {
+        settings.closeSidebar?.();
+      }
+    },
     onCloseTab: (filename) => editor.closeTab(filename),
-    onRenderTabs: () => editor.renderTabs(),
+    onRenderTabs: () => editor.renderTabs(activeSession?.collab.getPeers?.()),
     onRenameFile: (oldName, newName) => {
       const session = activeSession;
       if (!session) return;
@@ -201,6 +239,7 @@ function bootstrap() {
     elements: {
       outputDrawerEl: document.getElementById('output-drawer'),
       outputDrawerHeaderEl: document.getElementById('output-drawer-header'),
+      outputDrawerToggleEl: document.getElementById('output-drawer-toggle'),
       outputDrawerBodyEl: document.getElementById('output-drawer-body'),
       drawerChevronEl: document.getElementById('drawer-chevron'),
       drawerBadgeEl: document.getElementById('drawer-badge'),
@@ -218,7 +257,20 @@ function bootstrap() {
     },
   });
 
-  settings.registerServiceWorker();
+  const swReadyPromise = Promise.resolve(settings.registerServiceWorker());
+
+  async function waitForServiceWorkerBeforeCompile() {
+    if (swReadyAwaited) return;
+    swReadyAwaited = true;
+    let timerId = null;
+    await Promise.race([
+      swReadyPromise.catch(() => {}),
+      new Promise((resolve) => {
+        timerId = setTimeout(resolve, 1200);
+      }),
+    ]);
+    if (timerId !== null) clearTimeout(timerId);
+  }
 
   // --- Shared Compiler Bridge ---
   const compiler = createCompilerBridge({
@@ -229,7 +281,23 @@ function bootstrap() {
         wasmCachedFlag = status.cached;
       }
       wasmStageMessage = status.message || '';
+      if (wasmStage === 'loading') {
+        if (typeof status.progress === 'number' && Number.isFinite(status.progress)) {
+          wasmProgress = Math.max(0, Math.min(100, Math.round(status.progress)));
+        }
+        if (typeof status.loadedBytes === 'number' && Number.isFinite(status.loadedBytes)) {
+          wasmLoadedBytes = status.loadedBytes;
+        }
+        if (typeof status.totalBytes === 'number' && Number.isFinite(status.totalBytes)) {
+          wasmTotalBytes = status.totalBytes;
+        }
+      } else {
+        wasmProgress = null;
+        wasmLoadedBytes = null;
+        wasmTotalBytes = null;
+      }
       renderWasmStatus();
+      renderWasmProgress();
       if (wasmStage === 'ready') {
         settings.queryServiceWorkerCache();
       }
@@ -250,6 +318,33 @@ function bootstrap() {
     compiler.init().catch(() => {});
   }
 
+  function renderWasmProgress() {
+    if (!wasmProgressWrapEl) return;
+    const isLoading = wasmStage === 'loading';
+    wasmProgressWrapEl.hidden = !isLoading;
+    if (!isLoading) return;
+
+    const isCached = wasmCachedFlag || swCoreCached;
+    const pct = wasmProgress !== null ? wasmProgress : 0;
+    if (wasmProgressBarEl) {
+      wasmProgressBarEl.style.width = `${pct}%`;
+    }
+    if (wasmProgressTrackEl) {
+      wasmProgressTrackEl.setAttribute('aria-valuenow', String(pct));
+    }
+    if (wasmProgressLabelEl) {
+      if (wasmProgress !== null && wasmLoadedBytes !== null && wasmTotalBytes !== null && wasmTotalBytes > 0) {
+        const verb = isCached ? 'Loading cached WASM' : 'Downloading WASM';
+        wasmProgressLabelEl.textContent = `${verb}: ${pct}% (${formatMegabytes(wasmLoadedBytes)} / ${formatMegabytes(wasmTotalBytes)})`;
+      } else if (wasmProgress !== null) {
+        const verb = isCached ? 'Loading cached WASM' : 'Downloading WASM';
+        wasmProgressLabelEl.textContent = `${verb}: ${pct}%`;
+      } else {
+        wasmProgressLabelEl.textContent = wasmStageMessage || 'Initializing WASM compiler...';
+      }
+    }
+  }
+
   // --- Status Bar & Peer Renderers ---
   function renderWasmStatus() {
     if (!statusWasmEl) return;
@@ -257,7 +352,11 @@ function bootstrap() {
     let label = 'Idle';
     switch (wasmStage) {
       case 'loading':
-        label = isCached ? 'Loading (Cached)' : 'Loading...';
+        if (wasmProgress !== null) {
+          label = isCached ? `Loading ${wasmProgress}% (Cached)` : `Downloading ${wasmProgress}%...`;
+        } else {
+          label = isCached ? 'Loading (Cached)' : 'Loading...';
+        }
         break;
       case 'ready':
         label = isCached ? 'Ready (Cached)' : 'Ready';
@@ -305,6 +404,13 @@ function bootstrap() {
   }
 
   function renderPeers(peers) {
+    if (mobilePeersBadgeEl) {
+      mobilePeersBadgeEl.textContent = String(peers.length);
+      const countText = peers.length === 1 ? '1 online (Solo)' : `${peers.length} online`;
+      mobilePeersBadgeEl.title = countText;
+      mobilePeersBadgeEl.setAttribute('aria-label', `${countText} collaborators`);
+    }
+
     if (!peersAvatarsEl) return;
     peersAvatarsEl.textContent = '';
 
@@ -343,7 +449,9 @@ function bootstrap() {
     const hasPdf = Boolean(
       session && (session.pdfUrl || (session.pdfBytes && session.pdfBytes.byteLength > 0))
     );
-    const isStale = hasPdf && Boolean(session.pdfTargetFile) && session.pdfTargetFile !== targetTex;
+    const isTargetMismatch =
+      hasPdf && Boolean(session.pdfTargetFile) && session.pdfTargetFile !== targetTex;
+    const isStale = hasPdf && (Boolean(session.pdfDirty) || isTargetMismatch);
 
     if (placeholderPdfNameEl) {
       placeholderPdfNameEl.textContent = targetPdfName;
@@ -369,8 +477,10 @@ function bootstrap() {
         const staleSuffix = isStale ? ' · Stale' : '';
         const statusText = `${builtPdfName}${pageSuffix}${staleSuffix}`;
         pdfStatusLabelEl.textContent = statusText;
-        pdfStatusLabelEl.title = isStale
+        pdfStatusLabelEl.title = isTargetMismatch
           ? `${statusText} (showing ${builtPdfName}; compile ${targetTex} to update)`
+          : isStale
+          ? `${statusText} (source edited; press Ctrl+Enter to rebuild)`
           : statusText;
       } else {
         pdfStatusLabelEl.textContent = `${targetPdfName} · Not built`;
@@ -457,15 +567,26 @@ function bootstrap() {
       activeSession.pdfBytes = null;
       activeSession.pdfPageCount = null;
       activeSession.pdfTargetFile = null;
+      activeSession.pdfDirty = false;
     }
     updatePdfToolbar(activeSession);
   }
 
-  function handleLocalSave() {
+  async function handleLocalSave() {
     const session = activeSession;
     if (!session) return;
     editor.flushAuxEditorSave(session);
-    showToast('Saved locally', 'success', 1800);
+    const persistence = session.collab.persistence;
+    if (!persistence?.isAvailable) {
+      showToast('Local persistence unavailable', 'warn', 2400);
+      return;
+    }
+    try {
+      await persistence.flush();
+      showToast('Saved locally', 'success', 1800);
+    } catch {
+      showToast('Local persistence unavailable', 'warn', 2400);
+    }
   }
 
   function handleCancelCompile() {
@@ -492,6 +613,8 @@ function bootstrap() {
     drawer.setSummary('warn', 'BUILD', `Compiling ${targetFile} in Web Worker...`);
 
     try {
+      await waitForServiceWorkerBeforeCompile();
+      if (activeSession !== session) return;
       const snapshot = session.collab.getSnapshot();
       const result = await compiler.compile(snapshot, { mainFile: targetFile });
 
@@ -511,6 +634,7 @@ function bootstrap() {
         session.pdfBytes = result.pdfBytes || compiler.getLastPdfBytes();
         session.pdfPageCount = typeof result.pageCount === 'number' ? result.pageCount : null;
         session.pdfTargetFile = targetFile;
+        session.pdfDirty = false;
         if (pdfPlaceholderEl) pdfPlaceholderEl.hidden = true;
         if (pdfFrameEl) {
           pdfFrameEl.hidden = false;
@@ -578,6 +702,8 @@ function bootstrap() {
     session.unsubFiles?.();
     session.unsubPeers?.();
     session.unsubConnection?.();
+    session.unsubError?.();
+    session.unsubDocDirty?.();
 
     editor.destroyAuxEditor(session);
     editor.revokeBinaryPreviewUrl(session);
@@ -588,6 +714,7 @@ function bootstrap() {
     editor.cleanupDom();
     explorer.cleanupDom();
     if (peersAvatarsEl) peersAvatarsEl.textContent = '';
+    if (mobilePeersBadgeEl) mobilePeersBadgeEl.textContent = '1';
 
     if (compiler.isCompiling()) {
       compiler.cancel?.();
@@ -602,7 +729,11 @@ function bootstrap() {
   }
 
   function showFrontpage() {
+    if (currentView === 'frontpage' && !activeSession) {
+      return;
+    }
     unmountRoomSession();
+    currentView = 'frontpage';
 
     if (appShellEl) appShellEl.hidden = true;
     if (frontpageEl) frontpageEl.hidden = false;
@@ -616,6 +747,7 @@ function bootstrap() {
 
   function enterRoom(roomId, { isNewRoom = false } = {}) {
     if (activeSession && activeSession.roomId === roomId) {
+      currentView = 'room';
       if (frontpageEl) frontpageEl.hidden = true;
       if (appShellEl) appShellEl.hidden = false;
       document.body.classList.remove('view-frontpage');
@@ -625,6 +757,7 @@ function bootstrap() {
     }
 
     unmountRoomSession();
+    currentView = 'room';
 
     if (frontpageEl) frontpageEl.hidden = true;
     if (appShellEl) appShellEl.hidden = false;
@@ -654,17 +787,25 @@ function bootstrap() {
       activeFile: DEFAULT_MAIN_FILE,
       compileTarget: DEFAULT_MAIN_FILE,
       renamingFile: null,
+      pendingRename: null,
+      tabViewStates: new Map(),
+      collapsedFolders: new Set(),
       pdfUrl: null,
       pdfBytes: null,
       pdfPageCount: null,
       pdfTargetFile: null,
+      pdfDirty: false,
       unsubFiles: null,
       unsubPeers: null,
       unsubConnection: null,
+      unsubError: null,
+      unsubDocDirty: null,
     };
 
     editor.createMainEditor(session);
     activeSession = session;
+
+    collab.setActiveFile?.(DEFAULT_MAIN_FILE);
 
     if (roomBadgeEl) roomBadgeEl.textContent = `ROOM: #${collab.roomId}`;
     if (settingsRoomIdEl) settingsRoomIdEl.textContent = `#${collab.roomId}`;
@@ -676,11 +817,51 @@ function bootstrap() {
       setCompilingUiState(false);
     }
 
+    const onDocDirty = (_update, origin) => {
+      if (activeSession !== session) return;
+      if (origin === 'indexeddb' || origin === 'seed') return;
+      const hasPdf = Boolean(
+        session.pdfUrl || (session.pdfBytes && session.pdfBytes.byteLength > 0)
+      );
+      if (hasPdf && !session.pdfDirty) {
+        session.pdfDirty = true;
+        updatePdfToolbar(session);
+      }
+    };
+    collab.ydoc.on('update', onDocDirty);
+    session.unsubDocDirty = () => collab.ydoc.off('update', onDocDirty);
+
+    session.unsubError = collab.observeError?.((err) => {
+      if (activeSession !== session) return;
+      const msg = err?.message || 'Collaboration sync error';
+      showToast(msg, 'error', 5000);
+    });
+
     session.unsubFiles = collab.observeFiles((files) => {
       if (activeSession !== session) return;
+
+      const pending = session.pendingRename;
+      if (pending && pending.oldName && pending.newName) {
+        const { oldName, newName } = pending;
+        session.openTabs = session.openTabs.map((name) => (name === oldName ? newName : name));
+        if (session.activeFile === oldName) {
+          session.activeFile = newName;
+          if (statusActiveFileEl) statusActiveFileEl.textContent = newName;
+          collab.setActiveFile?.(newName);
+        }
+        if (session.compileTarget === oldName) {
+          session.compileTarget = /\.tex$/i.test(newName) ? newName : DEFAULT_MAIN_FILE;
+        }
+      }
+
       const existingNames = new Set([DEFAULT_MAIN_FILE, ...files.map((f) => f.name)]);
 
-      session.openTabs = session.openTabs.filter((name) => existingNames.has(name));
+      const seenTabs = new Set();
+      session.openTabs = session.openTabs.filter((name) => {
+        if (!existingNames.has(name) || seenTabs.has(name)) return false;
+        seenTabs.add(name);
+        return true;
+      });
       if (!session.openTabs.includes(DEFAULT_MAIN_FILE)) {
         session.openTabs.unshift(DEFAULT_MAIN_FILE);
       }
@@ -697,13 +878,18 @@ function bootstrap() {
         editor.syncRemoteAuxFile(session, entry);
       }
 
-      editor.renderTabs();
-      explorer.renderFileList(files);
+      const peers = collab.getPeers();
+      editor.renderTabs(peers);
+      explorer.renderFileList(files, peers);
     });
 
     session.unsubPeers = collab.observePeers((peers) => {
       if (activeSession !== session) return;
       renderPeers(peers);
+      editor.renderTabs(peers);
+      if (!session.renamingFile) {
+        explorer.renderFileList(collab.listFiles(), peers);
+      }
     });
 
     session.unsubConnection = collab.observeConnection((status) => {
@@ -712,16 +898,20 @@ function bootstrap() {
     });
 
     const initialFiles = collab.listFiles();
+    const initialPeers = collab.getPeers();
     settings.renderUserControls();
-    editor.renderTabs();
-    explorer.renderFileList(initialFiles);
+    editor.renderTabs(initialPeers);
+    explorer.renderFileList(initialFiles, initialPeers);
     syncCompileTargetOptions(session, initialFiles);
-    renderPeers(collab.getPeers());
+    renderPeers(initialPeers);
     renderConnectionStatus(collab.getConnectionStatus());
     renderWasmStatus();
+    renderWasmProgress();
     editor.updateCursorStatus(session.mainEditorView);
 
-    ensureCompilerWarm();
+    if (settings.isCoreCached()) {
+      ensureCompilerWarm();
+    }
   }
 
   function navigateToCreateRoom() {
@@ -834,6 +1024,7 @@ function bootstrap() {
     if (!session) return;
     editor.flushAuxEditorSave(session);
     try {
+      const { exportProjectZip } = await import('./exporter.js');
       const result = await exportProjectZip({
         filesMap: session.collab.getSnapshot(),
         mainTex: session.collab.mainText.toString(),
