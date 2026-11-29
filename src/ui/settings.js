@@ -1,6 +1,7 @@
 import { SOLARIZED_PEER_COLORS } from '../collaboration.js';
 import { clearPackageCache, getPackageCacheStats } from '../package-resolver.js';
 import * as persistenceMod from '../persistence.js';
+import * as snapshotsMod from '../snapshots.js';
 import { queryServiceWorkerCacheStatus } from '../wasm-utils.js';
 import { safeStorageGet, safeStorageSet } from './utils.js';
 
@@ -89,6 +90,7 @@ export function createSettingsController({
   onCacheStateChange,
   onThemeChange,
   onClearLocalRooms,
+  onClearPackageCache,
   onCitationsPanelOpen,
   onCommentsPanelOpen,
   onHistoryPanelOpen,
@@ -597,6 +599,7 @@ export function createSettingsController({
   clearPkgCacheBtn?.addEventListener('click', async () => {
     try {
       await clearPackageCache();
+      await onClearPackageCache?.();
       await refreshPackageCacheStats();
       showToast?.('Dynamic TeX package cache cleared.', 'info');
     } catch {
@@ -616,7 +619,10 @@ export function createSettingsController({
         : true;
     if (!confirmed) return;
     try {
-      await persistenceMod.clearAllPersistedRooms?.();
+      await Promise.all([
+        persistenceMod.clearAllPersistedRooms?.(),
+        snapshotsMod.clearAllRoomSnapshots?.(),
+      ]);
       onClearLocalRooms?.();
       showToast?.('Cleared all local rooms from browser storage.', 'info');
     } catch {

@@ -217,6 +217,7 @@ export class CloudflareWsProvider {
    *   awareness?: awarenessProtocol.Awareness,
    *   WebSocket?: typeof WebSocket,
    *   autoConnect?: boolean,
+   *   roomId?: string,
    *   encryptionKey?: string | null,
    * }} [options]
    */
@@ -226,6 +227,21 @@ export class CloudflareWsProvider {
     this.awareness = options.awareness || new awarenessProtocol.Awareness(ydoc);
     this._ownsAwareness = !options.awareness;
     this._WebSocketCtor = options.WebSocket || (typeof WebSocket !== 'undefined' ? WebSocket : null);
+
+    let resolvedRoomId = '';
+    if (typeof options.roomId === 'string' && options.roomId.trim()) {
+      resolvedRoomId = options.roomId.trim();
+    } else if (typeof url === 'string') {
+      const wsRoomMatch = /\/ws\/([^/?#]+)/.exec(url);
+      if (wsRoomMatch && wsRoomMatch[1]) {
+        try {
+          resolvedRoomId = decodeURIComponent(wsRoomMatch[1]).trim();
+        } catch {
+          resolvedRoomId = wsRoomMatch[1].trim();
+        }
+      }
+    }
+    this.roomId = resolvedRoomId;
 
     this._encryptionKeyStr =
       typeof options.encryptionKey === 'string' && options.encryptionKey.length > 0
@@ -259,6 +275,7 @@ export class CloudflareWsProvider {
     /** @type {ReturnType<typeof setInterval> | null} */
     this._pingTimer = null;
     this._reconnectAttempts = 0;
+    this._consecutiveFailedHandshakes = 0;
 
     /** @type {Map<string, Set<(...args: any[]) => void>>} */
     this._listeners = new Map();
@@ -274,7 +291,7 @@ export class CloudflareWsProvider {
     this._nextMsgId = seed[0] >>> 0;
 
     if (this._encryptionKeyStr) {
-      this._cryptoKeyPromise = deriveAesKey(this._encryptionKeyStr)
+      this._cryptoKeyPromise = deriveAesKey(this._encryptionKeyStr, this.roomId)
         .then((key) => {
           if (this.destroyed) return null;
           this._cryptoKey = key;
@@ -797,6 +814,7 @@ export class CloudflareWsProvider {
       }
       this.connected = true;
       this._reconnectAttempts = 0;
+      this._consecutiveFailedHandshakes = 0;
       this._emit('status', { connected: true });
       this._startPingLoop();
 
@@ -840,19 +858,35 @@ export class CloudflareWsProvider {
 
       const code = typeof event?.code === 'number' ? event.code : null;
       const reason = typeof event?.reason === 'string' && event.reason ? event.reason : '';
+      const isRoomFull = code === 4029;
+      const isFatalClose = code === 1009 || isRoomFull;
       const isRelayRejection =
         code === 1008 || code === 1009 || (code !== null && code >= 4000 && code <= 4999);
 
       if (isRelayRejection) {
         this._emit('error', {
           code: String(code),
-          message: reason || 'Connection rejected by relay',
-          fatal: code === 1009,
+          message:
+            reason ||
+            (isRoomFull
+              ? 'Room is full — maximum peer limit reached.'
+              : 'Connection rejected by relay'),
+          fatal: isFatalClose,
         });
+      } else if (!wasConnected && !this.destroyed) {
+        this._consecutiveFailedHandshakes += 1;
+        if (this._consecutiveFailedHandshakes === 3) {
+          this._emit('error', {
+            code: 'HANDSHAKE_FAILED',
+            message:
+              'Unable to connect to collaboration room (room may be full or relay unavailable). Retrying…',
+            fatal: false,
+          });
+        }
       }
 
       if (!this.destroyed) {
-        if (code === 1009) {
+        if (isFatalClose) {
           return;
         }
         const minDelayMs = code === 1008 ? 5000 : 0;
@@ -1472,6 +1506,7 @@ export function initCollaboration(options = {}) {
     if (wsBaseUrl) {
       wsProvider = new CloudflareWsProvider(buildWsRoomUrl(wsBaseUrl, roomId), ydoc, {
         awareness,
+        roomId,
         autoConnect: false,
         ...(encryptionKey ? { encryptionKey } : {}),
         ...(options.WebSocket ? { WebSocket: options.WebSocket } : {}),
@@ -2071,11 +2106,46 @@ export function initCollaboration(options = {}) {
     return `c-${Date.now().toString(36)}-${hex}`;
   };
 
+  const readCommentItem = (item) => {
+    if (!item || typeof item !== 'object') return null;
+    if (item instanceof Y.Map) {
+      const id = item.get('id');
+      if (typeof id !== 'string' || !id) return null;
+      const rawLine = item.get('line');
+      return {
+        id,
+        text: String(item.get('text') ?? ''),
+        file: typeof item.get('file') === 'string' ? item.get('file') : null,
+        line: typeof rawLine === 'number' && Number.isFinite(rawLine) ? rawLine : null,
+        author: String(item.get('author') ?? ''),
+        initials: String(item.get('initials') ?? ''),
+        color: String(item.get('color') ?? '#268bd2'),
+        createdAt: typeof item.get('createdAt') === 'number' ? item.get('createdAt') : 0,
+        resolved: Boolean(item.get('resolved')),
+      };
+    }
+    return { ...item };
+  };
+
+  const getCommentItemId = (item) => {
+    if (!item || typeof item !== 'object') return null;
+    if (item instanceof Y.Map) {
+      const id = item.get('id');
+      return typeof id === 'string' ? id : null;
+    }
+    return typeof item.id === 'string' ? item.id : null;
+  };
+
   const listComments = () => {
-    return commentsArray
-      .toArray()
-      .filter((item) => item && typeof item === 'object')
-      .map((item) => ({ ...item }));
+    /** @type {CommentEntry[]} */
+    const result = [];
+    for (const item of commentsArray.toArray()) {
+      const parsed = readCommentItem(item);
+      if (parsed) {
+        result.push(parsed);
+      }
+    }
+    return result;
   };
 
   const addComment = ({ text, file = null, line = null } = {}) => {
@@ -2101,7 +2171,17 @@ export function initCollaboration(options = {}) {
     };
 
     ydoc.transact(() => {
-      commentsArray.push([comment]);
+      const yComment = new Y.Map();
+      yComment.set('id', comment.id);
+      yComment.set('text', comment.text);
+      yComment.set('file', comment.file);
+      yComment.set('line', comment.line);
+      yComment.set('author', comment.author);
+      yComment.set('initials', comment.initials);
+      yComment.set('color', comment.color);
+      yComment.set('createdAt', comment.createdAt);
+      yComment.set('resolved', comment.resolved);
+      commentsArray.push([yComment]);
     }, 'comments');
 
     return { ...comment };
@@ -2113,12 +2193,17 @@ export function initCollaboration(options = {}) {
     let updated = null;
     ydoc.transact(() => {
       const items = commentsArray.toArray();
-      const idx = items.findIndex((item) => item && item.id === id);
+      const idx = items.findIndex((item) => getCommentItemId(item) === id);
       if (idx === -1) return;
       const current = items[idx];
-      updated = { ...current, resolved: !current.resolved };
-      commentsArray.delete(idx, 1);
-      commentsArray.insert(idx, [updated]);
+      if (current instanceof Y.Map) {
+        current.set('resolved', !Boolean(current.get('resolved')));
+        updated = readCommentItem(current);
+      } else {
+        updated = { ...current, resolved: !current.resolved };
+        commentsArray.delete(idx, 1);
+        commentsArray.insert(idx, [updated]);
+      }
     }, 'comments');
     return updated ? { ...updated } : null;
   };
@@ -2128,7 +2213,7 @@ export function initCollaboration(options = {}) {
     let deleted = false;
     ydoc.transact(() => {
       const items = commentsArray.toArray();
-      const idx = items.findIndex((item) => item && item.id === id);
+      const idx = items.findIndex((item) => getCommentItemId(item) === id);
       if (idx === -1) return;
       commentsArray.delete(idx, 1);
       deleted = true;
@@ -2137,9 +2222,9 @@ export function initCollaboration(options = {}) {
   };
 
   const observeComments = (callback) => {
-    const handler = (event) => callback(listComments(), event);
-    commentsArray.observe(handler);
-    return () => commentsArray.unobserve(handler);
+    const handler = (events) => callback(listComments(), events?.[0]);
+    commentsArray.observeDeep(handler);
+    return () => commentsArray.unobserveDeep(handler);
   };
 
   const observeFiles = (callback) => {

@@ -169,6 +169,27 @@ function deleteSnapshotsRecord(db, storeName, roomId) {
 }
 
 /**
+ * Clears all snapshot records from the object store.
+ * @param {IDBDatabase} db
+ * @param {string} storeName
+ * @returns {Promise<void>}
+ */
+function clearAllSnapshotsRecords(db, storeName) {
+  return new Promise((resolve, reject) => {
+    try {
+      const tx = db.transaction(storeName, 'readwrite');
+      const store = tx.objectStore(storeName);
+      store.clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Failed to clear all room snapshots.'));
+      tx.onabort = () => reject(tx.error || new Error('Snapshots IndexedDB clear aborted.'));
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+/**
  * Normalizes and clones a `filesSnapshot` map into an IndexedDB-safe plain object.
  * @param {Record<string, SnapshotFileEntry | string> | null | undefined} filesSnapshot
  * @returns {Record<string, SnapshotFileEntry>}
@@ -395,6 +416,44 @@ export async function clearRoomSnapshots(roomId, options = {}) {
   try {
     db = await openSnapshotsDb(idbFactory, dbName, storeName);
     await deleteSnapshotsRecord(db, storeName, roomId);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (db) {
+      try {
+        db.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+}
+
+/**
+ * Clears all local snapshots across all rooms from IndexedDB.
+ * Returns `true` when cleared cleanly, or `false` when IndexedDB is unavailable or fails.
+ *
+ * @param {{ indexedDB?: IDBFactory | null, dbName?: string, storeName?: string }} [options]
+ * @returns {Promise<boolean>}
+ */
+export async function clearAllRoomSnapshots(options = {}) {
+  const {
+    indexedDB: idbOverride,
+    dbName = SNAPSHOTS_DB_NAME,
+    storeName = SNAPSHOTS_STORE_NAME,
+  } = options;
+
+  const idbFactory = resolveIdbFactory(idbOverride);
+  if (!idbFactory) {
+    return false;
+  }
+
+  /** @type {IDBDatabase | null} */
+  let db = null;
+  try {
+    db = await openSnapshotsDb(idbFactory, dbName, storeName);
+    await clearAllSnapshotsRecords(db, storeName);
     return true;
   } catch {
     return false;
