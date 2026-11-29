@@ -6,6 +6,7 @@ import {
   restoreSnapshotToCollab,
   saveRoomSnapshot,
 } from '../snapshots.js';
+import { showConfirmModal } from './modal.js';
 
 function formatRelativeTime(timestamp) {
   if (!Number.isFinite(timestamp)) return '';
@@ -435,17 +436,18 @@ export function createHistoryCommentsController({
       restoreBtn.type = 'button';
       restoreBtn.className = 'btn-mini btn-mini--accent';
       restoreBtn.textContent = 'Restore';
-      restoreBtn.addEventListener('click', () => {
+      restoreBtn.addEventListener('click', async () => {
         const active = getActiveSession();
         if (!active || active !== session) return;
         const label = snap.label || (snap.auto ? 'Auto snapshot' : 'this snapshot');
-        const confirmed =
-          typeof window !== 'undefined' && typeof window.confirm === 'function'
-            ? window.confirm(
-                `Restore "${label}" (${formatRelativeTime(snap.createdAt)})? Current project files will be overwritten for all peers.`
-              )
-            : true;
-        if (!confirmed) return;
+        const { confirmed } = await showConfirmModal({
+          title: 'Restore Snapshot',
+          message: `Restore "${label}" (${formatRelativeTime(snap.createdAt)})?\n\nCurrent project files will be overwritten for all peers.`,
+          confirmLabel: 'Restore',
+          cancelLabel: 'Cancel',
+          danger: true,
+        });
+        if (!confirmed || getActiveSession() !== session) return;
         try {
           const res = restoreSnapshotToCollab(active.collab, snap);
           onAfterRestore?.(active, snap);

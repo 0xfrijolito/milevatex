@@ -415,7 +415,30 @@ function replyToClient(event, payload) {
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil(
+    (async () => {
+      try {
+        const cache = await caches.open(SHELL_CACHE_NAME);
+        const urlsToPrecache = ['./', './index.html'];
+        await Promise.allSettled(
+          urlsToPrecache.map(async (url) => {
+            const response = await fetch(url, { cache: 'no-cache' });
+            const contentType = (response.headers.get('content-type') || '').toLowerCase();
+            if (
+              response.status === 200 &&
+              response.type !== 'opaque' &&
+              contentType.includes('text/html')
+            ) {
+              await cache.put(url, response);
+            }
+          })
+        );
+      } catch {
+        // Non-fatal: precaching is best-effort (e.g. offline install or dev server)
+      }
+      await self.skipWaiting();
+    })()
+  );
 });
 
 self.addEventListener('activate', (event) => {

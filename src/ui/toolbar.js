@@ -59,7 +59,6 @@ export function createToolbarController({
     tableColsInput,
     tablePreviewEl,
     topShortcutsBtn,
-    toolbarShortcutsBtn,
     shortcutsModalEl,
     shortcutsCloseBtn,
   } = elements;
@@ -269,7 +268,6 @@ export function createToolbarController({
   });
 
   topShortcutsBtn?.addEventListener('click', openShortcutsModal);
-  toolbarShortcutsBtn?.addEventListener('click', openShortcutsModal);
   shortcutsCloseBtn?.addEventListener('click', closeShortcutsModal);
 
   shortcutsModalEl?.addEventListener('click', (e) => {

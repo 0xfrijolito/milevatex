@@ -1,5 +1,6 @@
 import * as collabMod from '../collaboration.js';
 import { parseDocumentOutline } from '../latex-intel.js';
+import { showConfirmModal } from './modal.js';
 import { formatBytes, isTextUpload } from './utils.js';
 
 const { DEFAULT_MAIN_FILE, MAX_BINARY_FILE_BYTES, normalizeFileName } = collabMod;
@@ -172,11 +173,15 @@ function countTreeFiles(node) {
   return total;
 }
 
-function confirmAction(message) {
-  if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-    return window.confirm(message);
-  }
-  return true;
+async function confirmOverwriteAction(title, message) {
+  const { confirmed } = await showConfirmModal({
+    title,
+    message,
+    confirmLabel: 'Overwrite',
+    cancelLabel: 'Keep Existing',
+    danger: true,
+  });
+  return confirmed;
 }
 
 export function createExplorerController({
@@ -839,9 +844,11 @@ export function createExplorerController({
       const hasExistingMain = session.collab.mainText.length > 0;
       const allowOverwriteMain =
         !hasExistingMain ||
-        confirmAction(
+        (await confirmOverwriteAction(
+          'Overwrite main.tex',
           `Overwrite ${DEFAULT_MAIN_FILE} with the version from "${zipFile.name}"?`
-        );
+        ));
+      if (getActiveSession() !== session) return importedCount;
       if (allowOverwriteMain) {
         applyMinimalTextDiff(session.collab.ydoc, session.collab.mainText, mainCandidate.entry.content);
         replacedMain = true;
@@ -857,9 +864,11 @@ export function createExplorerController({
         .map((c) => c.name)
         .join(', ');
       const extra = existingAuxConflicts.length > 3 ? ` and ${existingAuxConflicts.length - 3} more` : '';
-      overwriteExistingAux = confirmAction(
+      overwriteExistingAux = await confirmOverwriteAction(
+        'Overwrite Existing Files',
         `Overwrite ${existingAuxConflicts.length} existing file${existingAuxConflicts.length === 1 ? '' : 's'} (${preview}${extra}) from "${zipFile.name}"?`
       );
+      if (getActiveSession() !== session) return importedCount;
     }
 
     for (const candidate of auxCandidates) {
@@ -944,11 +953,13 @@ export function createExplorerController({
 
       if (normalizedName === DEFAULT_MAIN_FILE) {
         const hasExistingMain = session.collab.mainText.length > 0;
-        if (
-          hasExistingMain &&
-          !confirmAction(`Overwrite existing ${DEFAULT_MAIN_FILE} with uploaded "${file.name}"?`)
-        ) {
-          continue;
+        if (hasExistingMain) {
+          const allowOverwrite = await confirmOverwriteAction(
+            'Overwrite main.tex',
+            `Overwrite existing ${DEFAULT_MAIN_FILE} with uploaded "${file.name}"?`
+          );
+          if (getActiveSession() !== session) return;
+          if (!allowOverwrite) continue;
         }
         const text = await file.text();
         if (getActiveSession() !== session) return;
@@ -980,7 +991,12 @@ export function createExplorerController({
       }
 
       if (session.collab.getFile(normalizedName)) {
-        if (!confirmAction(`Overwrite existing file "${normalizedName}"?`)) {
+        const allowOverwrite = await confirmOverwriteAction(
+          'Overwrite Existing File',
+          `Overwrite existing file "${normalizedName}"?`
+        );
+        if (getActiveSession() !== session) return;
+        if (!allowOverwrite) {
           continue;
         }
       }

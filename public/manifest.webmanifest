@@ -1,0 +1,18 @@
+{
+  "name": "Web LaTeX — Collaborative LaTeX Editor",
+  "short_name": "Web LaTeX",
+  "description": "Collaborative client-side LaTeX editor with Yjs real-time sync and WebAssembly pdflatex.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fdf6e3",
+  "theme_color": "#073642",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
