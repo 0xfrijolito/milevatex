@@ -37,10 +37,13 @@ import {
   search,
   searchKeymap,
 } from '@codemirror/search';
+import { autocompletion } from '@codemirror/autocomplete';
 import { tags } from '@lezer/highlight';
 import { latex } from 'codemirror-lang-latex';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
+import { parseBibtexEntries } from '../citations.js';
 import { DEFAULT_MAIN_FILE } from '../collaboration.js';
+import { extractProjectLabels } from '../latex-intel.js';
 import {
   LATEX_EXTENSIONS,
   formatBytes,
@@ -298,6 +301,251 @@ function groupRemotePeersByFile(peers) {
   return map;
 }
 
+const PASTE_IMAGE_MIME_RE = /^image\/(?:png|jpeg|webp|gif)$/i;
+
+function hasUnescapedPercent(text) {
+  if (typeof text !== 'string' || !text.includes('%')) return false;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '%') continue;
+    let backslashes = 0;
+    for (let j = i - 1; j >= 0 && text[j] === '\\'; j--) {
+      backslashes++;
+    }
+    if (backslashes % 2 === 0) return true;
+  }
+  return false;
+}
+
+function getCommaArgFrom(cursorPos, rawArgs) {
+  const lastComma = rawArgs.lastIndexOf(',');
+  const tail = lastComma >= 0 ? rawArgs.slice(lastComma + 1) : rawArgs;
+  const leadingWs = tail.length - tail.trimStart().length;
+  return cursorPos - (tail.length - leadingWs);
+}
+
+/**
+ * Toggles LaTeX `% ` line comments across all lines touched by the active selection(s).
+ * Uncomments if every non-empty selected line starts with `%`, otherwise prefixes `% `.
+ *
+ * @param {EditorView} view
+ * @returns {boolean}
+ */
+export function toggleLatexComment(view) {
+  if (!view?.state) return false;
+  const doc = view.state.doc;
+  /** @type {Set<number>} */
+  const lineNumbersSet = new Set();
+
+  for (const range of view.state.selection.ranges) {
+    const startLine = doc.lineAt(range.from).number;
+    let endLine = doc.lineAt(range.to).number;
+    if (range.to > range.from && range.to === doc.line(endLine).from && endLine > startLine) {
+      endLine -= 1;
+    }
+    for (let ln = startLine; ln <= endLine; ln++) {
+      lineNumbersSet.add(ln);
+    }
+  }
+
+  const lineNums = Array.from(lineNumbersSet).sort((a, b) => a - b);
+  if (lineNums.length === 0) return false;
+
+  const lines = lineNums.map((ln) => doc.line(ln));
+  const nonEmptyLines = lines.filter((line) => line.text.trim().length > 0);
+  const shouldUncomment =
+    nonEmptyLines.length > 0 && nonEmptyLines.every((line) => /^\s*%/.test(line.text));
+
+  /** @type {Array<{ from: number, to: number, insert: string }>} */
+  const changes = [];
+  if (shouldUncomment) {
+    for (const line of lines) {
+      const m = /^(\s*)%( ?)/.exec(line.text);
+      if (m) {
+        const start = line.from + m[1].length;
+        const end = start + 1 + m[2].length;
+        changes.push({ from: start, to: end, insert: '' });
+      }
+    }
+  } else {
+    for (const line of lines) {
+      changes.push({ from: line.from, to: line.from, insert: '% ' });
+    }
+  }
+
+  if (changes.length === 0) return false;
+  view.dispatch({
+    changes,
+    userEvent: 'input',
+  });
+  return true;
+}
+
+/**
+ * Creates a CodeMirror 6 `CompletionSource` providing project-aware LaTeX completions
+ * for `\cite{...}`, `\ref{...}`, `\includegraphics{...}`, `\input{...}`, and `\bibliography{...}`.
+ *
+ * @param {() => any} getActiveSession
+ */
+function createLatexProjectCompletions(getActiveSession) {
+  const citeRe =
+    /\\(?:cite|citep|citet|autocite|textcite|parencite|nocite)\*?(?:\[[^\]]*\])*\{([^}]*)$/;
+  const refRe = /\\(?:ref|eqref|pageref|autoref|cref|Cref|vref)\*?\s*\{([^}]*)$/;
+  const graphicsRe = /\\includegraphics\*?(?:\[[^\]]*\])*\{([^}]*)$/;
+  const inputRe = /\\(?:input|include)\s*\{([^}]*)$/;
+  const bibRe = /\\bibliography\s*\{([^}]*)$/;
+
+  return function latexProjectCompletions(context) {
+    const session = getActiveSession?.();
+    if (!session?.collab) return null;
+
+    const line = context.state.doc.lineAt(context.pos);
+    const textBefore = line.text.slice(0, context.pos - line.from);
+    if (!textBefore || hasUnescapedPercent(textBefore)) return null;
+
+    // 1. BibTeX citation keys (\cite{...}, comma-separated multi-cite)
+    const citeMatch = citeRe.exec(textBefore);
+    if (citeMatch) {
+      const files = session.collab.listFiles?.() || [];
+      const seenKeys = new Set();
+      const options = [];
+      for (const file of files) {
+        if (!file || file.type === 'binary' || !/\.bib$/i.test(file.name)) continue;
+        const entries = parseBibtexEntries(String(file.content ?? ''));
+        for (const entry of entries) {
+          if (!entry.key || seenKeys.has(entry.key)) continue;
+          seenKeys.add(entry.key);
+          options.push({
+            label: entry.key,
+            type: 'constant',
+            detail: entry.year || file.name,
+            info: entry.title || entry.author || file.name,
+          });
+        }
+      }
+      if (options.length === 0) return null;
+      return {
+        from: getCommaArgFrom(context.pos, citeMatch[1]),
+        options,
+        validFor: /^[^},\s]*$/,
+      };
+    }
+
+    // 2. Project \label{...} cross-references (\ref, \eqref, \cref, etc.)
+    const refMatch = refRe.exec(textBefore);
+    if (refMatch) {
+      const mainTex = session.collab.mainText?.toString?.() || '';
+      const files = session.collab.listFiles?.() || [];
+      const labels = extractProjectLabels(files, mainTex);
+      const seenLabels = new Set();
+      const options = [];
+      for (const item of labels) {
+        if (!item.label || seenLabels.has(item.label)) continue;
+        seenLabels.add(item.label);
+        options.push({
+          label: item.label,
+          type: 'variable',
+          detail: `${item.file}:${item.line}`,
+          info: item.context || `${item.file}:${item.line}`,
+        });
+      }
+      if (options.length === 0) return null;
+      return {
+        from: getCommaArgFrom(context.pos, refMatch[1]),
+        options,
+        validFor: /^[^},\s]*$/,
+      };
+    }
+
+    // 3. Project image & PDF assets (\includegraphics{...})
+    const graphicsMatch = graphicsRe.exec(textBefore);
+    if (graphicsMatch) {
+      const files = session.collab.listFiles?.() || [];
+      const options = [];
+      for (const file of files) {
+        if (!file || !file.name) continue;
+        const isAsset =
+          (file.type === 'binary' &&
+            (isImageFile(file.name, file.mimeType) || /\.(?:pdf|eps)$/i.test(file.name))) ||
+          isImageFile(file.name, file.mimeType);
+        if (!isAsset) continue;
+        options.push({
+          label: file.name,
+          type: 'text',
+          detail: typeof file.size === 'number' ? formatBytes(file.size) : 'image',
+          info: file.mimeType || 'Project figure asset',
+        });
+      }
+      if (options.length === 0) return null;
+      const rawArgs = graphicsMatch[1];
+      const leadingWs = rawArgs.length - rawArgs.trimStart().length;
+      return {
+        from: context.pos - (rawArgs.length - leadingWs),
+        options,
+        validFor: /^[^}]*$/,
+      };
+    }
+
+    // 4. Auxiliary .tex files (\input{...}, \include{...})
+    const inputMatch = inputRe.exec(textBefore);
+    if (inputMatch) {
+      const files = session.collab.listFiles?.() || [];
+      const options = [];
+      for (const file of files) {
+        if (
+          !file ||
+          file.type === 'binary' ||
+          !/\.tex$/i.test(file.name) ||
+          file.name === DEFAULT_MAIN_FILE
+        ) {
+          continue;
+        }
+        options.push({
+          label: file.name,
+          type: 'text',
+          detail: 'TeX file',
+          info: `Include ${file.name}`,
+        });
+      }
+      if (options.length === 0) return null;
+      const rawArgs = inputMatch[1];
+      const leadingWs = rawArgs.length - rawArgs.trimStart().length;
+      return {
+        from: context.pos - (rawArgs.length - leadingWs),
+        options,
+        validFor: /^[^}]*$/,
+      };
+    }
+
+    // 5. Bibliography .bib stems (\bibliography{...})
+    const bibMatch = bibRe.exec(textBefore);
+    if (bibMatch) {
+      const files = session.collab.listFiles?.() || [];
+      const seenStems = new Set();
+      const options = [];
+      for (const file of files) {
+        if (!file || file.type === 'binary' || !/\.bib$/i.test(file.name)) continue;
+        const stem = file.name.replace(/\.bib$/i, '');
+        if (!stem || seenStems.has(stem)) continue;
+        seenStems.add(stem);
+        options.push({
+          label: stem,
+          type: 'namespace',
+          detail: file.name,
+          info: `Bibliography file (${file.name})`,
+        });
+      }
+      if (options.length === 0) return null;
+      return {
+        from: getCommaArgFrom(context.pos, bibMatch[1]),
+        options,
+        validFor: /^[^},\s]*$/,
+      };
+    }
+
+    return null;
+  };
+}
+
 export function createEditorController({
   elements,
   getActiveSession,
@@ -305,7 +553,12 @@ export function createEditorController({
   onSaveShortcut,
   onFileListRefresh,
   onActiveFileChange,
+  onPasteImage,
+  onDocChange,
   initialTheme,
+  initialWordWrap,
+  initialSpellcheck,
+  initialFontSize,
 }) {
   const {
     editorTabsEl,
@@ -317,6 +570,9 @@ export function createEditorController({
   } = elements;
 
   const themeCompartment = new Compartment();
+  const wordWrapCompartment = new Compartment();
+  const spellcheckCompartment = new Compartment();
+  const latexProjectCompletions = createLatexProjectCompletions(getActiveSession);
 
   function detectInitialTheme() {
     if (initialTheme === 'dark' || initialTheme === 'light') {
@@ -329,10 +585,20 @@ export function createEditorController({
   }
 
   let currentTheme = detectInitialTheme();
+  let currentWordWrap = initialWordWrap !== undefined ? Boolean(initialWordWrap) : true;
+  let currentSpellcheck = initialSpellcheck !== undefined ? Boolean(initialSpellcheck) : false;
+  let lastReportedDocFile = null;
+  let lastReportedDocLine = null;
 
-  function setTheme(resolvedTheme) {
-    currentTheme = resolvedTheme === 'dark' ? 'dark' : 'light';
-    const effect = themeCompartment.reconfigure(getThemeExtensions(currentTheme));
+  function getWordWrapExtension(enabled) {
+    return enabled ? EditorView.lineWrapping : [];
+  }
+
+  function getSpellcheckExtension(enabled) {
+    return EditorView.contentAttributes.of({ spellcheck: enabled ? 'true' : 'false' });
+  }
+
+  function dispatchCompartmentEffect(effect) {
     const session = getActiveSession();
     if (session?.mainEditorView) {
       session.mainEditorView.dispatch({ effects: effect });
@@ -340,6 +606,73 @@ export function createEditorController({
     if (session?.auxEditorView) {
       session.auxEditorView.dispatch({ effects: effect });
     }
+  }
+
+  function setTheme(resolvedTheme) {
+    currentTheme = resolvedTheme === 'dark' ? 'dark' : 'light';
+    dispatchCompartmentEffect(themeCompartment.reconfigure(getThemeExtensions(currentTheme)));
+  }
+
+  function setWordWrap(enabled) {
+    currentWordWrap = Boolean(enabled);
+    dispatchCompartmentEffect(
+      wordWrapCompartment.reconfigure(getWordWrapExtension(currentWordWrap))
+    );
+  }
+
+  function setSpellcheck(enabled) {
+    currentSpellcheck = Boolean(enabled);
+    dispatchCompartmentEffect(
+      spellcheckCompartment.reconfigure(getSpellcheckExtension(currentSpellcheck))
+    );
+  }
+
+  function setFontSize(sizeCss) {
+    if (typeof sizeCss !== 'string' || !sizeCss.trim()) return;
+    if (typeof document !== 'undefined' && document.documentElement?.style) {
+      document.documentElement.style.setProperty('--editor-font-size', sizeCss.trim());
+    }
+    const session = getActiveSession();
+    session?.mainEditorView?.requestMeasure?.();
+    session?.auxEditorView?.requestMeasure?.();
+  }
+
+  if (typeof initialFontSize === 'string' && initialFontSize.trim()) {
+    setFontSize(initialFontSize);
+  }
+
+  function getActiveEditorView(session = getActiveSession()) {
+    if (!session) return null;
+    if (session.activeFile === DEFAULT_MAIN_FILE) {
+      return session.mainEditorView || null;
+    }
+    if (session.auxEditorView && session.auxEditorFile === session.activeFile) {
+      return session.auxEditorView;
+    }
+    return null;
+  }
+
+  function notifyDocChange(view, file, docChanged = false) {
+    if (typeof onDocChange !== 'function') return;
+    if (!view) {
+      lastReportedDocFile = file;
+      lastReportedDocLine = null;
+      onDocChange({ text: '', file, line: 1, docChanged: Boolean(docChanged) });
+      return;
+    }
+    const head = view.state.selection.main.head;
+    const line = view.state.doc.lineAt(head).number;
+    if (!docChanged && file === lastReportedDocFile && line === lastReportedDocLine) {
+      return;
+    }
+    lastReportedDocFile = file;
+    lastReportedDocLine = line;
+    onDocChange({
+      text: view.state.doc.toString(),
+      file,
+      line,
+      docChanged: Boolean(docChanged),
+    });
   }
 
   function updateCursorStatus(view) {
@@ -371,10 +704,15 @@ export function createEditorController({
         run: openSearchPanel,
         preventDefault: true,
       },
+      {
+        key: 'Mod-/',
+        run: toggleLatexComment,
+        preventDefault: true,
+      },
     ])
   );
 
-  function buildBaseEditorExtensions(useLatexMode, onSelectionChange) {
+  function buildBaseEditorExtensions(useLatexMode, onViewUpdate) {
     const exts = [
       editorShortcutsKeymap,
       diagnosticsField,
@@ -389,11 +727,29 @@ export function createEditorController({
       bracketMatching(),
       search({ top: true }),
       highlightSelectionMatches(),
-      EditorView.lineWrapping,
+      wordWrapCompartment.of(getWordWrapExtension(currentWordWrap)),
+      spellcheckCompartment.of(getSpellcheckExtension(currentSpellcheck)),
       themeCompartment.of(getThemeExtensions(currentTheme)),
+      EditorView.domEventHandlers({
+        paste(event, view) {
+          const items = event.clipboardData?.items;
+          if (!items || !items.length) return false;
+          for (const item of Array.from(items)) {
+            if (item.kind === 'file' && PASTE_IMAGE_MIME_RE.test(item.type)) {
+              const file = item.getAsFile();
+              if (file) {
+                event.preventDefault();
+                onPasteImage?.(file, view);
+                return true;
+              }
+            }
+          }
+          return false;
+        },
+      }),
       EditorView.updateListener.of((update) => {
         if (update.selectionSet || update.docChanged) {
-          onSelectionChange(update.view);
+          onViewUpdate(update.view, update.docChanged);
         }
       }),
     ];
@@ -405,7 +761,9 @@ export function createEditorController({
           enableAutocomplete: true,
           autoCloseTags: true,
           autoCloseBrackets: true,
-        })
+        }),
+        EditorState.languageData.of(() => [{ autocomplete: latexProjectCompletions }]),
+        autocompletion()
       );
     }
     return exts;
@@ -443,9 +801,10 @@ export function createEditorController({
       state: EditorState.create({
         doc: session.collab.mainText.toString(),
         extensions: [
-          ...buildBaseEditorExtensions(true, (v) => {
+          ...buildBaseEditorExtensions(true, (v, docChanged) => {
             if (getActiveSession() === session && session.activeFile === DEFAULT_MAIN_FILE) {
               updateCursorStatus(v);
+              notifyDocChange(v, DEFAULT_MAIN_FILE, docChanged);
             }
           }),
           keymap.of([
@@ -464,6 +823,7 @@ export function createEditorController({
     });
 
     session.mainEditorView = view;
+    notifyDocChange(view, DEFAULT_MAIN_FILE, false);
     return view;
   }
 
@@ -526,9 +886,10 @@ export function createEditorController({
       state: EditorState.create({
         doc: yText.toString(),
         extensions: [
-          ...buildBaseEditorExtensions(useLatex, (v) => {
+          ...buildBaseEditorExtensions(useLatex, (v, docChanged) => {
             if (getActiveSession() === session && session.activeFile === filename) {
               updateCursorStatus(v);
+              notifyDocChange(v, filename, docChanged);
             }
           }),
           keymap.of([
@@ -582,6 +943,7 @@ export function createEditorController({
     }
 
     updateCursorStatus(view);
+    notifyDocChange(view, filename, false);
   }
 
   function renderBinaryPreview(session, filename, entry) {
@@ -766,6 +1128,7 @@ export function createEditorController({
       if (editorAuxHost) editorAuxHost.hidden = true;
       if (editorBinaryHost) editorBinaryHost.hidden = true;
       updateCursorStatus(session.mainEditorView);
+      notifyDocChange(session.mainEditorView, DEFAULT_MAIN_FILE, false);
     } else {
       const entry = session.collab.getFile(session.activeFile);
       if (editorMainHost) editorMainHost.hidden = true;
@@ -774,6 +1137,7 @@ export function createEditorController({
         if (editorAuxHost) editorAuxHost.hidden = true;
         if (editorBinaryHost) editorBinaryHost.hidden = false;
         renderBinaryPreview(session, session.activeFile, entry);
+        notifyDocChange(null, session.activeFile, false);
       } else if (entry) {
         revokeBinaryPreviewUrl(session);
         if (editorBinaryHost) editorBinaryHost.hidden = true;
@@ -782,6 +1146,7 @@ export function createEditorController({
           mountAuxTextEditor(session, session.activeFile, { restoreScroll });
         } else {
           updateCursorStatus(session.auxEditorView);
+          notifyDocChange(session.auxEditorView, session.activeFile, false);
         }
       }
     }
@@ -843,8 +1208,7 @@ export function createEditorController({
   function insertAtCursor(text) {
     const session = getActiveSession();
     if (!session || typeof text !== 'string' || !text) return false;
-    const view =
-      session.activeFile === DEFAULT_MAIN_FILE ? session.mainEditorView : session.auxEditorView;
+    const view = getActiveEditorView(session);
     if (!view) return false;
 
     const { from, to } = view.state.selection.main;
@@ -859,7 +1223,78 @@ export function createEditorController({
     return true;
   }
 
+  function wrapSelection(before, after = '', placeholder = '') {
+    const view = getActiveEditorView();
+    if (!view) return false;
+
+    const prefix = String(before ?? '');
+    const suffix = String(after ?? '');
+    const fallback = String(placeholder ?? '');
+    const { from, to } = view.state.selection.main;
+
+    if (from !== to) {
+      const selected = view.state.sliceDoc(from, to);
+      const inserted = `${prefix}${selected}${suffix}`;
+      const selStart = from + prefix.length;
+      const selEnd = selStart + selected.length;
+      view.dispatch({
+        changes: { from, to, insert: inserted },
+        selection: { anchor: selStart, head: selEnd },
+        effects: EditorView.scrollIntoView(selEnd, { y: 'nearest' }),
+      });
+    } else {
+      const inserted = `${prefix}${fallback}${suffix}`;
+      const selStart = from + prefix.length;
+      const selEnd = selStart + fallback.length;
+      view.dispatch({
+        changes: { from, to, insert: inserted },
+        selection: { anchor: selStart, head: selEnd },
+        effects: EditorView.scrollIntoView(selEnd, { y: 'nearest' }),
+      });
+    }
+
+    view.focus();
+    updateCursorStatus(view);
+    return true;
+  }
+
+  function toggleLineComment() {
+    const view = getActiveEditorView();
+    if (!view) return false;
+    const changed = toggleLatexComment(view);
+    view.focus();
+    updateCursorStatus(view);
+    return changed;
+  }
+
+  function getCursorLocation() {
+    const session = getActiveSession();
+    const view = getActiveEditorView(session);
+    if (!session || !view) return null;
+    const head = view.state.selection.main.head;
+    const lineObj = view.state.doc.lineAt(head);
+    return {
+      file: session.activeFile || DEFAULT_MAIN_FILE,
+      line: lineObj.number,
+      col: head - lineObj.from + 1,
+    };
+  }
+
+  function getActiveDocText() {
+    const session = getActiveSession();
+    const view = getActiveEditorView(session);
+    if (view) {
+      return view.state.doc.toString();
+    }
+    if (session && session.activeFile === DEFAULT_MAIN_FILE) {
+      return session.collab?.mainText?.toString?.() || '';
+    }
+    return '';
+  }
+
   function cleanupDom() {
+    lastReportedDocFile = null;
+    lastReportedDocLine = null;
     if (editorMainHost) {
       editorMainHost.textContent = '';
       editorMainHost.hidden = false;
@@ -885,10 +1320,17 @@ export function createEditorController({
     closeTab,
     jumpToLine,
     insertAtCursor,
+    wrapSelection,
+    toggleLineComment,
+    getCursorLocation,
+    getActiveDocText,
     updateCursorStatus,
     applyDiagnostics,
     syncRemoteAuxFile,
     setTheme,
+    setWordWrap,
+    setSpellcheck,
+    setFontSize,
     cleanupDom,
   };
 }

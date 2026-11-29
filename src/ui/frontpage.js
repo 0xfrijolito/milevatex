@@ -1,4 +1,4 @@
-import { normalizeRoomInput } from '../collaboration.js';
+import { parseRoomLink } from '../collaboration.js';
 import * as persistenceMod from '../persistence.js';
 import { safeStorageGet, safeStorageSet } from './utils.js';
 
@@ -55,6 +55,9 @@ export function createFrontpageController({
   const {
     createRoomBtn,
     headerCreateRoomBtn,
+    e2eToggleCheckbox,
+    e2ePassphraseWrap,
+    e2ePassphraseInput,
     joinRoomForm,
     joinRoomInput,
     joinRoomErrorEl,
@@ -62,6 +65,17 @@ export function createFrontpageController({
     recentRoomsSectionEl,
     recentRoomsListEl,
   } = elements;
+
+  function getCreateRoomOptions() {
+    const encrypted = Boolean(e2eToggleCheckbox?.checked);
+    const passphrase = encrypted ? e2ePassphraseInput?.value?.trim() || '' : '';
+    return { encrypted, passphrase };
+  }
+
+  function syncE2ePassphraseVisibility() {
+    if (!e2ePassphraseWrap) return;
+    e2ePassphraseWrap.hidden = !Boolean(e2eToggleCheckbox?.checked);
+  }
 
   function setJoinError(message) {
     if (joinRoomErrorEl) {
@@ -115,7 +129,7 @@ export function createFrontpageController({
 
       joinBtn.append(idSpan, metaSpan);
       joinBtn.addEventListener('click', () => {
-        onJoinRoom(entry.roomId);
+        onJoinRoom({ roomId: entry.roomId, key: null });
       });
 
       const removeBtn = document.createElement('button');
@@ -160,8 +174,14 @@ export function createFrontpageController({
   }
 
   // Bind events
-  createRoomBtn?.addEventListener('click', () => onCreateRoom());
-  headerCreateRoomBtn?.addEventListener('click', () => onCreateRoom());
+  e2eToggleCheckbox?.addEventListener('change', syncE2ePassphraseVisibility);
+
+  createRoomBtn?.addEventListener('click', () => {
+    onCreateRoom(getCreateRoomOptions());
+  });
+  headerCreateRoomBtn?.addEventListener('click', () => {
+    onCreateRoom(getCreateRoomOptions());
+  });
 
   joinRoomInput?.addEventListener('input', () => {
     if (joinRoomErrorEl && !joinRoomErrorEl.hidden) {
@@ -178,10 +198,10 @@ export function createFrontpageController({
       return;
     }
 
-    const normalized = normalizeRoomInput(raw);
-    if (!normalized) {
+    const parsed = parseRoomLink(raw);
+    if (!parsed || !parsed.roomId) {
       setJoinError(
-        'Invalid room ID or URL. Expected room-xxxxxxxx, #room-xxxxxxxx, or a full invite link.'
+        'Invalid room ID or URL. Expected room-xxxxxxxx, #room-xxxxxxxx, #room-xxxxxxxx!k=..., or a full invite link.'
       );
       joinRoomInput?.focus();
       return;
@@ -189,9 +209,10 @@ export function createFrontpageController({
 
     clearJoinError();
     if (joinRoomInput) joinRoomInput.value = '';
-    onJoinRoom(normalized);
+    onJoinRoom({ roomId: parsed.roomId, key: parsed.key || null });
   });
 
+  syncE2ePassphraseVisibility();
   renderRecentRooms();
 
   return {
@@ -202,5 +223,6 @@ export function createFrontpageController({
     removeRecentRoom,
     clearAllRecentRooms,
     renderRecentRooms,
+    getCreateRoomOptions,
   };
 }
