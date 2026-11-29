@@ -137,8 +137,13 @@ export function createFrontpageController({
   function recordRecentRoom(roomId) {
     if (!roomId) return;
     const existing = loadRecentRooms().filter((r) => r.roomId !== roomId);
-    const updated = [{ roomId, lastVisited: Date.now() }, ...existing].slice(0, MAX_RECENT_ROOMS);
-    saveRecentRooms(updated);
+    const combined = [{ roomId, lastVisited: Date.now() }, ...existing];
+    const kept = combined.slice(0, MAX_RECENT_ROOMS);
+    const evicted = combined.slice(MAX_RECENT_ROOMS);
+    saveRecentRooms(kept);
+    for (const item of evicted) {
+      Promise.resolve(persistenceMod.deletePersistedRoom?.(item.roomId)).catch(() => {});
+    }
     renderRecentRooms();
   }
 
@@ -146,6 +151,11 @@ export function createFrontpageController({
     const updated = loadRecentRooms().filter((r) => r.roomId !== roomId);
     saveRecentRooms(updated);
     Promise.resolve(persistenceMod.deletePersistedRoom?.(roomId)).catch(() => {});
+    renderRecentRooms();
+  }
+
+  function clearAllRecentRooms() {
+    saveRecentRooms([]);
     renderRecentRooms();
   }
 
@@ -190,6 +200,7 @@ export function createFrontpageController({
     updateCacheLabel,
     recordRecentRoom,
     removeRecentRoom,
+    clearAllRecentRooms,
     renderRecentRooms,
   };
 }

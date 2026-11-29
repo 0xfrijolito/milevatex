@@ -1,4 +1,5 @@
 import {
+  Compartment,
   EditorState,
   Prec,
   RangeSet,
@@ -20,8 +21,6 @@ import {
 } from '@codemirror/view';
 import {
   defaultKeymap,
-  history,
-  historyKeymap,
   indentWithTab,
 } from '@codemirror/commands';
 import {
@@ -32,6 +31,12 @@ import {
   indentOnInput,
   syntaxHighlighting,
 } from '@codemirror/language';
+import {
+  highlightSelectionMatches,
+  openSearchPanel,
+  search,
+  searchKeymap,
+} from '@codemirror/search';
 import { tags } from '@lezer/highlight';
 import { latex } from 'codemirror-lang-latex';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
@@ -91,6 +96,69 @@ const solarizedLightEditorTheme = EditorView.theme({
     outline: '1px solid #268bd2',
   },
 });
+
+/**
+ * Official Solarized Dark syntax highlighting:
+ * - Comments: #586e75 (Base01)
+ * - Keywords/headings: #859900 (Green)
+ * - Math/braces: #268bd2 (Blue)
+ * - Strings: #2aa198 (Cyan)
+ */
+const solarizedDarkHighlight = HighlightStyle.define([
+  { tag: tags.comment, color: '#586e75', fontStyle: 'italic' },
+  { tag: [tags.keyword, tags.definitionKeyword], color: '#859900', fontWeight: '600' },
+  { tag: tags.heading, color: '#859900', fontWeight: '700' },
+  {
+    tag: [tags.bracket, tags.processingInstruction, tags.operator, tags.variableName],
+    color: '#268bd2',
+  },
+  { tag: tags.string, color: '#2aa198' },
+  { tag: tags.className, color: '#cb4b16', fontWeight: '600' },
+  { tag: [tags.labelName, tags.quote], color: '#6c71c4' },
+  { tag: tags.number, color: '#d33682' },
+  { tag: tags.meta, color: '#93a1a1' },
+  { tag: tags.strong, color: '#eee8d5', fontWeight: '700' },
+  { tag: tags.emphasis, color: '#eee8d5', fontStyle: 'italic' },
+  { tag: tags.monospace, color: '#2aa198' },
+  { tag: tags.invalid, color: '#dc322f', textDecoration: 'underline' },
+  { tag: tags.content, color: '#839496' },
+]);
+
+const solarizedDarkEditorTheme = EditorView.theme(
+  {
+    '&': {
+      backgroundColor: '#002b36',
+      color: '#839496',
+    },
+    '.cm-content': {
+      caretColor: '#93a1a1',
+      padding: '10px 0',
+    },
+    '.cm-cursor, .cm-dropCursor': {
+      borderLeftColor: '#93a1a1',
+      borderLeftWidth: '2px',
+    },
+    '.cm-gutters': {
+      backgroundColor: '#073642',
+      color: '#586e75',
+    },
+    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+      backgroundColor: '#073642',
+    },
+    '.cm-matchingBracket, .cm-nonmatchingBracket': {
+      backgroundColor: '#0d3f4d',
+      outline: '1px solid #268bd2',
+    },
+  },
+  { dark: true }
+);
+
+function getThemeExtensions(resolvedTheme) {
+  if (resolvedTheme === 'dark') {
+    return [solarizedDarkEditorTheme, syntaxHighlighting(solarizedDarkHighlight)];
+  }
+  return [solarizedLightEditorTheme, syntaxHighlighting(solarizedLightHighlight)];
+}
 
 // --- Inline Diagnostic Line Markers (Line Tint + Gutter Badges) ---
 
@@ -212,12 +280,32 @@ const diagnosticsGutter = gutter({
   initialSpacer: () => new DiagnosticGutterMarker('warning', ''),
 });
 
+function groupRemotePeersByFile(peers) {
+  /** @type {Map<string, Array<{ name: string, color: string }>>} */
+  const map = new Map();
+  if (!Array.isArray(peers)) return map;
+  for (const peer of peers) {
+    if (!peer || peer.isLocal || typeof peer.activeFile !== 'string' || !peer.activeFile) {
+      continue;
+    }
+    const list = map.get(peer.activeFile);
+    if (list) {
+      list.push(peer);
+    } else {
+      map.set(peer.activeFile, [peer]);
+    }
+  }
+  return map;
+}
+
 export function createEditorController({
   elements,
   getActiveSession,
   onCompileShortcut,
   onSaveShortcut,
   onFileListRefresh,
+  onActiveFileChange,
+  initialTheme,
 }) {
   const {
     editorTabsEl,
@@ -227,6 +315,32 @@ export function createEditorController({
     statusActiveFileEl,
     statusCursorEl,
   } = elements;
+
+  const themeCompartment = new Compartment();
+
+  function detectInitialTheme() {
+    if (initialTheme === 'dark' || initialTheme === 'light') {
+      return initialTheme;
+    }
+    if (typeof document !== 'undefined' && document.documentElement?.dataset?.theme === 'dark') {
+      return 'dark';
+    }
+    return 'light';
+  }
+
+  let currentTheme = detectInitialTheme();
+
+  function setTheme(resolvedTheme) {
+    currentTheme = resolvedTheme === 'dark' ? 'dark' : 'light';
+    const effect = themeCompartment.reconfigure(getThemeExtensions(currentTheme));
+    const session = getActiveSession();
+    if (session?.mainEditorView) {
+      session.mainEditorView.dispatch({ effects: effect });
+    }
+    if (session?.auxEditorView) {
+      session.auxEditorView.dispatch({ effects: effect });
+    }
+  }
 
   function updateCursorStatus(view) {
     if (!statusCursorEl || !view) return;
@@ -252,6 +366,11 @@ export function createEditorController({
           return true;
         },
       },
+      {
+        key: 'Mod-h',
+        run: openSearchPanel,
+        preventDefault: true,
+      },
     ])
   );
 
@@ -268,9 +387,10 @@ export function createEditorController({
       rectangularSelection(),
       indentOnInput(),
       bracketMatching(),
+      search({ top: true }),
+      highlightSelectionMatches(),
       EditorView.lineWrapping,
-      solarizedLightEditorTheme,
-      syntaxHighlighting(solarizedLightHighlight),
+      themeCompartment.of(getThemeExtensions(currentTheme)),
       EditorView.updateListener.of((update) => {
         if (update.selectionSet || update.docChanged) {
           onSelectionChange(update.view);
@@ -328,7 +448,13 @@ export function createEditorController({
               updateCursorStatus(v);
             }
           }),
-          keymap.of([...yUndoManagerKeymap, ...foldKeymap, ...defaultKeymap, indentWithTab]),
+          keymap.of([
+            ...yUndoManagerKeymap,
+            ...searchKeymap,
+            ...foldKeymap,
+            ...defaultKeymap,
+            indentWithTab,
+          ]),
           yCollab(session.collab.mainText, session.collab.awareness, {
             undoManager: session.collab.undoManager,
           }),
@@ -341,38 +467,36 @@ export function createEditorController({
     return view;
   }
 
-  function flushAuxEditorSave(session = getActiveSession()) {
-    if (!session) return;
-    if (session.auxSyncTimer !== null) {
-      clearTimeout(session.auxSyncTimer);
-      session.auxSyncTimer = null;
+  // All text files bind directly to Y.Text via yCollab; kept as a no-op for API compatibility.
+  function flushAuxEditorSave() {}
+
+  function saveAuxTabState(session) {
+    if (!session?.auxEditorView) return;
+    const file = session.auxEditorFile;
+    if (!file || file === DEFAULT_MAIN_FILE) return;
+    if (!session.collab.getFile(file)) return;
+    if (!(session.tabViewStates instanceof Map)) {
+      session.tabViewStates = new Map();
     }
-    // When bound directly to a Y.Text via yCollab, edits are already synced in real time
-    if (session.auxBoundToYjs) return;
-    if (!session.auxEditorView || session.activeFile === DEFAULT_MAIN_FILE) return;
-    const entry = session.collab.getFile(session.activeFile);
-    if (!entry || entry.type !== 'text') return;
-    const currentText = session.auxEditorView.state.doc.toString();
-    if (currentText !== entry.content) {
-      session.lastAuxWritten = { file: session.activeFile, content: currentText };
-      session.collab.setFile(session.activeFile, {
-        type: 'text',
-        content: currentText,
-        mimeType: entry.mimeType || 'text/plain',
-      });
-    }
+    const sel = session.auxEditorView.state.selection.main;
+    const scroller = session.auxEditorView.scrollDOM;
+    session.tabViewStates.set(file, {
+      anchor: sel.anchor,
+      head: sel.head,
+      scrollTop: scroller ? scroller.scrollTop : 0,
+      scrollLeft: scroller ? scroller.scrollLeft : 0,
+    });
   }
 
   function destroyAuxEditor(session = getActiveSession()) {
     if (!session) return;
-    flushAuxEditorSave(session);
+    saveAuxTabState(session);
     if (session.auxEditorView) {
       session.auxEditorView.destroy();
       session.auxEditorView = null;
     }
-    session.auxBoundToYjs = false;
+    session.auxEditorFile = null;
     if (editorAuxHost) editorAuxHost.textContent = '';
-    session.lastAuxWritten = { file: null, content: null };
   }
 
   function revokeBinaryPreviewUrl(session = getActiveSession()) {
@@ -383,91 +507,81 @@ export function createEditorController({
     }
   }
 
-  function mountAuxTextEditor(session, filename, entry) {
+  function mountAuxTextEditor(session, filename, { restoreScroll = true } = {}) {
     destroyAuxEditor(session);
     const useLatex = LATEX_EXTENSIONS.has(getFileExtension(filename));
 
-    // Defensively bind to Y.Text + Y.UndoManager when available from collaboration.js
     const yText =
       typeof session.collab.getFileText === 'function'
         ? session.collab.getFileText(filename)
         : null;
+    if (!yText) return;
 
-    if (yText) {
-      const yUndoManager =
-        typeof session.collab.getFileUndoManager === 'function'
-          ? session.collab.getFileUndoManager(filename)
-          : undefined;
-      session.auxBoundToYjs = true;
-      session.auxEditorView = new EditorView({
-        state: EditorState.create({
-          doc: yText.toString(),
-          extensions: [
-            ...buildBaseEditorExtensions(useLatex, (view) => {
-              if (getActiveSession() === session && session.activeFile === filename) {
-                updateCursorStatus(view);
-              }
-            }),
-            keymap.of([...yUndoManagerKeymap, ...foldKeymap, ...defaultKeymap, indentWithTab]),
-            yCollab(
-              yText,
-              session.collab.awareness,
-              yUndoManager ? { undoManager: yUndoManager } : undefined
-            ),
-          ],
-        }),
-        parent: editorAuxHost,
-      });
-    } else {
-      // Fallback: debounced setFile sync when getFileText is not available
-      const initialContent = String(entry.content ?? '');
-      session.auxBoundToYjs = false;
-      session.lastAuxWritten = { file: filename, content: initialContent };
+    const yUndoManager =
+      typeof session.collab.getFileUndoManager === 'function'
+        ? session.collab.getFileUndoManager(filename)
+        : undefined;
 
-      session.auxEditorView = new EditorView({
-        state: EditorState.create({
-          doc: initialContent,
-          extensions: [
-            ...buildBaseEditorExtensions(useLatex, (view) => {
-              if (getActiveSession() === session && session.activeFile === filename) {
-                updateCursorStatus(view);
-              }
-            }),
-            history(),
-            keymap.of([...historyKeymap, ...foldKeymap, ...defaultKeymap, indentWithTab]),
-            EditorView.updateListener.of((update) => {
-              if (!update.docChanged || getActiveSession() !== session) return;
-              const nextContent = update.state.doc.toString();
-              if (
-                nextContent === session.lastAuxWritten.content &&
-                session.lastAuxWritten.file === filename
-              ) {
-                return;
-              }
-              if (session.auxSyncTimer !== null) clearTimeout(session.auxSyncTimer);
-              session.auxSyncTimer = setTimeout(() => {
-                session.auxSyncTimer = null;
-                if (getActiveSession() !== session) return;
-                const existing = session.collab.getFile(filename);
-                if (!existing || existing.type !== 'text') return;
-                session.lastAuxWritten = { file: filename, content: nextContent };
-                session.collab.setFile(filename, {
-                  type: 'text',
-                  content: nextContent,
-                  mimeType: existing.mimeType || 'text/plain',
-                });
-              }, 140);
-            }),
-          ],
-        }),
-        parent: editorAuxHost,
-      });
-    }
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: yText.toString(),
+        extensions: [
+          ...buildBaseEditorExtensions(useLatex, (v) => {
+            if (getActiveSession() === session && session.activeFile === filename) {
+              updateCursorStatus(v);
+            }
+          }),
+          keymap.of([
+            ...yUndoManagerKeymap,
+            ...searchKeymap,
+            ...foldKeymap,
+            ...defaultKeymap,
+            indentWithTab,
+          ]),
+          yCollab(
+            yText,
+            session.collab.awareness,
+            yUndoManager ? { undoManager: yUndoManager } : undefined
+          ),
+        ],
+      }),
+      parent: editorAuxHost,
+    });
+
+    session.auxEditorView = view;
+    session.auxEditorFile = filename;
 
     if (session.lastDiagnostics?.length) {
-      applyDiagnosticsToView(session.auxEditorView, filename, session.lastDiagnostics);
+      applyDiagnosticsToView(view, filename, session.lastDiagnostics);
     }
-    updateCursorStatus(session.auxEditorView);
+
+    const savedState =
+      restoreScroll && session.tabViewStates instanceof Map
+        ? session.tabViewStates.get(filename)
+        : null;
+
+    if (savedState) {
+      const docLen = view.state.doc.length;
+      const anchor = Math.min(Math.max(0, savedState.anchor ?? 0), docLen);
+      const head = Math.min(Math.max(0, savedState.head ?? anchor), docLen);
+      view.dispatch({
+        selection: { anchor, head },
+      });
+      const targetTop = Number.isFinite(savedState.scrollTop) ? savedState.scrollTop : 0;
+      const targetLeft = Number.isFinite(savedState.scrollLeft) ? savedState.scrollLeft : 0;
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          if (session.auxEditorView !== view || !view.scrollDOM) return;
+          view.scrollDOM.scrollTop = targetTop;
+          view.scrollDOM.scrollLeft = targetLeft;
+        });
+      } else if (view.scrollDOM) {
+        view.scrollDOM.scrollTop = targetTop;
+        view.scrollDOM.scrollLeft = targetLeft;
+      }
+    }
+
+    updateCursorStatus(view);
   }
 
   function renderBinaryPreview(session, filename, entry) {
@@ -524,36 +638,86 @@ export function createEditorController({
     }
   }
 
-  function renderTabs() {
+  function renderTabs(peers = null) {
     if (!editorTabsEl) return;
+    const previouslyFocusedFile =
+      document.activeElement?.classList?.contains('editor-tab-btn')
+        ? document.activeElement.dataset.tabFile
+        : null;
+
     editorTabsEl.textContent = '';
     const session = getActiveSession();
     if (!session) return;
 
+    const peerList = Array.isArray(peers) ? peers : session.collab.getPeers?.() || [];
+    const peersByFile = groupRemotePeersByFile(peerList);
+
     for (const tabName of session.openTabs) {
+      const isActive = tabName === session.activeFile;
       const tab = document.createElement('div');
-      tab.className = `editor-tab${tabName === session.activeFile ? ' is-active' : ''}`;
-      tab.role = 'tab';
-      tab.tabIndex = 0;
-      tab.setAttribute('aria-selected', String(tabName === session.activeFile));
-      tab.addEventListener('click', () => openFile(tabName));
-      tab.addEventListener('keydown', (e) => {
-        if (e.target !== tab) return;
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openFile(tabName);
+      tab.className = `editor-tab${isActive ? ' is-active' : ''}`;
+
+      const tabBtn = document.createElement('button');
+      tabBtn.type = 'button';
+      tabBtn.className = 'editor-tab-btn';
+      tabBtn.setAttribute('role', 'tab');
+      tabBtn.setAttribute('aria-selected', String(isActive));
+      tabBtn.tabIndex = isActive ? 0 : -1;
+      tabBtn.dataset.tabFile = tabName;
+      tabBtn.addEventListener('click', () => openFile(tabName));
+      tabBtn.addEventListener('keydown', (e) => {
+        if (
+          e.key !== 'ArrowLeft' &&
+          e.key !== 'ArrowRight' &&
+          e.key !== 'Home' &&
+          e.key !== 'End'
+        ) {
+          return;
         }
+        const buttons = Array.from(editorTabsEl.querySelectorAll('.editor-tab-btn'));
+        if (buttons.length === 0) return;
+        const idx = buttons.indexOf(tabBtn);
+        if (idx === -1) return;
+        e.preventDefault();
+        let nextIdx = idx;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % buttons.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + buttons.length) % buttons.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = buttons.length - 1;
+        buttons[nextIdx].focus();
       });
 
       const label = document.createElement('span');
+      label.className = 'editor-tab-label';
       label.textContent = tabName;
-      tab.appendChild(label);
+      tabBtn.appendChild(label);
+
+      const filePeers = peersByFile.get(tabName);
+      if (filePeers && filePeers.length > 0) {
+        const dotsWrap = document.createElement('span');
+        dotsWrap.className = 'peer-presence-dots';
+        dotsWrap.setAttribute('aria-hidden', 'true');
+        for (const peer of filePeers.slice(0, 4)) {
+          const dot = document.createElement('span');
+          dot.className = 'peer-presence-dot';
+          dot.style.backgroundColor = peer.color;
+          dot.title = `${peer.name} is viewing ${tabName}`;
+          dotsWrap.appendChild(dot);
+        }
+        tabBtn.appendChild(dotsWrap);
+        tabBtn.title = `${tabName} — ${filePeers.map((p) => p.name).join(', ')}`;
+      } else {
+        tabBtn.title = tabName;
+      }
+
+      tab.appendChild(tabBtn);
 
       if (tabName !== DEFAULT_MAIN_FILE) {
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.className = 'editor-tab-close';
         closeBtn.title = `Close ${tabName}`;
+        closeBtn.setAttribute('aria-label', `Close ${tabName}`);
         closeBtn.textContent = '×';
         closeBtn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -564,9 +728,18 @@ export function createEditorController({
 
       editorTabsEl.appendChild(tab);
     }
+
+    if (previouslyFocusedFile) {
+      const targetBtn = Array.from(editorTabsEl.querySelectorAll('.editor-tab-btn')).find(
+        (btn) => btn.dataset.tabFile === previouslyFocusedFile
+      );
+      if (targetBtn) {
+        targetBtn.focus();
+      }
+    }
   }
 
-  function openFile(filename) {
+  function openFile(filename, { restoreScroll = true } = {}) {
     const session = getActiveSession();
     if (!session) return;
 
@@ -574,9 +747,8 @@ export function createEditorController({
       filename = DEFAULT_MAIN_FILE;
     }
 
-    if (session.activeFile !== filename) {
-      flushAuxEditorSave(session);
-    }
+    const prevActiveFile = session.activeFile;
+    const prevAuxEditorFile = session.auxEditorFile;
 
     if (!session.openTabs.includes(filename)) {
       session.openTabs.push(filename);
@@ -606,8 +778,19 @@ export function createEditorController({
         revokeBinaryPreviewUrl(session);
         if (editorBinaryHost) editorBinaryHost.hidden = true;
         if (editorAuxHost) editorAuxHost.hidden = false;
-        mountAuxTextEditor(session, session.activeFile, entry);
+        if (!session.auxEditorView || session.auxEditorFile !== session.activeFile) {
+          mountAuxTextEditor(session, session.activeFile, { restoreScroll });
+        } else {
+          updateCursorStatus(session.auxEditorView);
+        }
       }
+    }
+
+    const didChangeFile =
+      prevActiveFile !== session.activeFile ||
+      (session.activeFile !== DEFAULT_MAIN_FILE && prevAuxEditorFile !== session.activeFile);
+    if (didChangeFile) {
+      onActiveFileChange?.(session.activeFile);
     }
 
     renderTabs();
@@ -636,7 +819,7 @@ export function createEditorController({
       normalized && (normalized === DEFAULT_MAIN_FILE || session.collab.getFile(normalized))
         ? normalized
         : DEFAULT_MAIN_FILE;
-    openFile(targetFile);
+    openFile(targetFile, { restoreScroll: false });
 
     const view = targetFile === DEFAULT_MAIN_FILE ? session.mainEditorView : session.auxEditorView;
     if (!view || !lineNumber || lineNumber < 1) return;
@@ -652,23 +835,7 @@ export function createEditorController({
 
   function syncRemoteAuxFile(session, entry) {
     if (!session || session.activeFile === DEFAULT_MAIN_FILE || !entry) return;
-    if (entry.type === 'text' && session.auxEditorView) {
-      // Skip manual text replacement if already bound to Y.Text via yCollab
-      if (session.auxBoundToYjs) return;
-      const remoteText = String(entry.content ?? '');
-      const localText = session.auxEditorView.state.doc.toString();
-      if (remoteText !== localText) {
-        const cursorPos = Math.min(
-          session.auxEditorView.state.selection.main.head,
-          remoteText.length
-        );
-        session.lastAuxWritten = { file: session.activeFile, content: remoteText };
-        session.auxEditorView.dispatch({
-          changes: { from: 0, to: localText.length, insert: remoteText },
-          selection: { anchor: cursorPos },
-        });
-      }
-    } else if (entry.type === 'binary') {
+    if (entry.type === 'binary') {
       renderBinaryPreview(session, session.activeFile, entry);
     }
   }
@@ -701,6 +868,7 @@ export function createEditorController({
     updateCursorStatus,
     applyDiagnostics,
     syncRemoteAuxFile,
+    setTheme,
     cleanupDom,
   };
 }
