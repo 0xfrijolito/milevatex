@@ -34,6 +34,34 @@ import {
   searchCitations,
 } from '../src/citations.js';
 import {
+  generateRoomKey,
+  parseRoomHashWithKey,
+  formatRoomHash,
+  deriveAesKey,
+  encryptFrame,
+  decryptFrame,
+} from '../src/crypto.js';
+import {
+  computeLineDiff,
+  restoreSnapshotToCollab,
+} from '../src/snapshots.js';
+import {
+  parseSynctex,
+  forwardSync,
+  backwardSync,
+} from '../src/synctex.js';
+import {
+  parseLsRIndex,
+  createPackageResolver,
+} from '../src/package-resolver.js';
+import {
+  parseDocumentOutline,
+  extractProjectLabels,
+  countLatexWords,
+  buildBooktabsTableSnippet,
+  MATH_SYMBOL_GROUPS,
+} from '../src/latex-intel.js';
+import {
   initCollaboration,
   normalizeRoomInput,
   parseRoomIdFromHash,
@@ -2294,5 +2322,178 @@ describe('DOI citation lookup & BibTeX helpers (src/citations.js)', () => {
     assert.equal(searchRes.mode, 'search');
     assert.equal(searchRes.results.length, 1);
     assert.equal(searchRes.results[0].key, 'knuth1984texbook');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 10. Pro-Editor Features (E2E Crypto, Comments, Snapshots, SyncTeX, CDN, Intel)
+// ---------------------------------------------------------------------------
+
+describe('E2E encryption & collaborative comments (src/crypto.js, src/collaboration.js)', () => {
+  it('generates room keys, parses/formats #room!k= hashes, and encrypts/decrypts AES-GCM frames', async () => {
+    const key = generateRoomKey();
+    assert.ok(key.length >= 40);
+
+    const hash = formatRoomHash('room-sec01', key);
+    assert.deepEqual(parseRoomHashWithKey(hash), { roomId: 'room-sec01', key });
+    assert.equal(parseRoomIdFromHash(hash), 'room-sec01');
+
+    const aesKey = await deriveAesKey(key);
+    const wrongKey = await deriveAesKey('different-passphrase');
+    const plain = new TextEncoder().encode('secret latex theorem');
+    const cipher = await encryptFrame(aesKey, plain);
+    assert.ok(cipher.byteLength > plain.byteLength);
+
+    const decrypted = await decryptFrame(aesKey, cipher);
+    assert.deepEqual(Array.from(decrypted), Array.from(plain));
+    assert.equal(await decryptFrame(wrongKey, cipher), null);
+  });
+
+  it('manages collaborative comments CRUD and resolve toggling via Y.Array', () => {
+    const collab = initCollaboration({
+      roomId: 'room-comments1',
+      isNewRoom: true,
+      wsBaseUrl: false,
+      enableWebrtc: false,
+      enablePersistence: false,
+    });
+
+    try {
+      const seen = [];
+      const unsub = collab.observeComments((items) => seen.push(items.length));
+      const c = collab.addComment({ text: 'Check Lemma 2 proof', file: 'main.tex', line: 42 });
+      assert.equal(c.text, 'Check Lemma 2 proof');
+      assert.equal(c.file, 'main.tex');
+      assert.equal(c.line, 42);
+      assert.equal(c.resolved, false);
+      assert.equal(collab.listComments().length, 1);
+
+      collab.toggleResolveComment(c.id);
+      assert.equal(collab.listComments()[0].resolved, true);
+
+      collab.deleteComment(c.id);
+      assert.equal(collab.listComments().length, 0);
+      assert.ok(seen.length >= 3);
+      unsub();
+    } finally {
+      collab.destroy();
+    }
+  });
+});
+
+describe('Snapshot diff & restore (src/snapshots.js)', () => {
+  it('computes line diffs and restores multi-file snapshots cleanly into collab', () => {
+    const diff = computeLineDiff('a\nb\nc', 'a\nx\nc\nd');
+    assert.ok(diff.some((d) => d.type === 'del' && d.line === 'b'));
+    assert.ok(diff.some((d) => d.type === 'add' && d.line === 'x'));
+    assert.ok(diff.some((d) => d.type === 'add' && d.line === 'd'));
+
+    const collab = initCollaboration({
+      roomId: 'room-snap01',
+      isNewRoom: true,
+      wsBaseUrl: false,
+      enableWebrtc: false,
+      enablePersistence: false,
+    });
+    try {
+      collab.setFile('extra.tex', { type: 'text', content: 'will be pruned' });
+      const res = restoreSnapshotToCollab(collab, {
+        files: {
+          'main.tex': { type: 'text', content: '% restored main' },
+          'refs.bib': { type: 'text', content: '@book{k, title={K}}' },
+        },
+      });
+      assert.equal(res.fileCount, 2);
+      assert.equal(collab.mainText.toString(), '% restored main');
+      assert.equal(collab.getFile('refs.bib')?.content, '@book{k, title={K}}');
+      assert.equal(collab.getFile('extra.tex'), undefined);
+    } finally {
+      collab.destroy();
+    }
+  });
+});
+
+describe('SyncTeX parser, Phase 2 TeX CDN resolver & LaTeX intelligence', () => {
+  it('parses SyncTeX records for forwardSync and backwardSync', () => {
+    const sampleSynctex = `SyncTeX Version:1
+Input:1:/project/./main.tex
+Input:2:/texlive/texmf-dist/tex/latex/base/article.cls
+Input:3:/project/./chapters/ch1.tex
+{1
+h1,12:100,200:300,10,0
+h1,25:100,400:300,10,0
+}1
+{2
+h3,8:100,200:300,10,0
+h3,20:100,400:300,10,0
+}2`;
+    const index = parseSynctex(sampleSynctex);
+    assert.equal(forwardSync(index, 'main.tex', 15), 1);
+    assert.equal(forwardSync(index, 'chapters/ch1.tex', 12), 2);
+    assert.deepEqual(backwardSync(index, 2), { file: 'chapters/ch1.tex', line: 8 });
+  });
+
+  it('parses ls-R indexes and resolves dynamic TeX packages via CORS CDN', async () => {
+    const lsr = parseLsRIndex('./tex/latex/siunitx:\nsiunitx.sty\n\n./tex/latex/cleveref:\ncleveref.sty\n');
+    assert.equal(lsr.get('siunitx.sty'), 'tex/latex/siunitx/siunitx.sty');
+
+    const mockFetch = async (url) => {
+      if (url.endsWith('/ls-R')) {
+        return new Response('./tex/latex/siunitx:\nsiunitx.sty\n', {
+          status: 200,
+          headers: { 'content-type': 'text/plain' },
+        });
+      }
+      if (url.endsWith('/tex/latex/siunitx/siunitx.sty')) {
+        return new Response('\\ProvidesPackage{siunitx}', {
+          status: 200,
+          headers: { 'content-type': 'text/plain' },
+        });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const resolver = createPackageResolver({
+      cdnBaseUrl: 'https://cdn.example/texmf/',
+      fetchFn: mockFetch,
+      indexedDB: null,
+    });
+    const pkg = await resolver.resolve('siunitx.sty');
+    assert.ok(pkg);
+    assert.equal(new TextDecoder().decode(pkg.bytes), '\\ProvidesPackage{siunitx}');
+    assert.equal(await resolver.resolve('../evil.sty'), null);
+  });
+
+  it('extracts outline, labels, prose word counts, booktabs tables, and math symbol groups', () => {
+    const doc = `\\documentclass{article}
+\\begin{document}
+\\section{Introduction}
+\\label{sec:intro}
+Hello world with \\textbf{bold} text and $x^2 + y^2$. % ignored comment
+\\subsection*{Details}
+\\begin{equation}\\label{eq:one}
+  a + b = c
+\\end{equation}
+\\end{document}`;
+
+    const outline = parseDocumentOutline(doc, 'main.tex');
+    assert.equal(outline.length, 2);
+    assert.equal(outline[0].title, 'Introduction');
+    assert.equal(outline[0].line, 3);
+    assert.equal(outline[1].title, 'Details');
+
+    const labels = extractProjectLabels({ 'ch1.tex': { type: 'text', content: '\\label{fig:plot}' } }, doc);
+    assert.deepEqual(
+      labels.map((l) => l.label).sort(),
+      ['eq:one', 'fig:plot', 'sec:intro']
+    );
+
+    const counts = countLatexWords(doc);
+    assert.ok(counts.words >= 5 && counts.words <= 10);
+
+    const table = buildBooktabsTableSnippet(2, 3);
+    assert.match(table, /\\toprule/);
+    assert.match(table, /\\bottomrule/);
+    assert.ok(Array.isArray(MATH_SYMBOL_GROUPS) && MATH_SYMBOL_GROUPS.length >= 4);
   });
 });
