@@ -9,7 +9,7 @@
  *     - { type: 'INIT', wasmBaseUrl?: string }
  *     - { type: 'COMPILE', requestId: string, mainFile?: string, files: Record<string, { type: 'text' | 'binary', content: string | Uint8Array }> }
  *   Outgoing:
- *     - { type: 'STATUS', stage: 'loading' | 'ready' | 'compiling' | 'error', cached?: boolean, message?: string }
+ *     - { type: 'STATUS', stage: 'loading' | 'ready' | 'compiling' | 'error', cached?: boolean, progress?: number, loadedBytes?: number, totalBytes?: number, message?: string }
  *     - {
  *         type: 'RESULT',
  *         requestId: string,
@@ -24,10 +24,20 @@
  *       }
  */
 
+import { normalizeWasmBaseUrl as normalizeWasmBaseUrlShared } from './wasm-utils.js';
+
 const PROJECT_DIR = '/project';
+const DYNAMIC_PKG_ROOT = '/texmf/texmf-dist/tex/latex';
 const PDFLATEX_FMT = '/texlive/texmf-dist/texmf-var/web2c/pdftex/pdflatex.fmt';
 const BUSYTEX_MEM_HEADER_SIZE = 2 ** 26; // 64 MiB static data segment snapshot
 const MAX_RERUN_PASSES = 3;
+const PROGRESS_THROTTLE_MS = 100;
+
+const FALLBACK_ASSET_BYTES = Object.freeze({
+  texliveExtraTar: 1_355_306, // ~1.3 MB
+  busytexWasm: 30_363_063, // ~29 MB
+  texliveData: 104_576_512, // ~100 MB
+});
 
 const TEX_ENV = Object.freeze({
   TEXMFDIST: '/texlive/texmf-dist:/texmf/texmf-dist',
@@ -72,31 +82,15 @@ export async function resolveMissingPackageHook(filename, context) {
 
 /**
  * Resolve the base URL for `/wasm/*` assets so it works in Vite dev (`/src/worker.js`),
- * Vite production build (`/assets/worker-*.js`), and sub-path deployments.
+ * Vite production build (`/assets/worker-*.js`), Node fixture tests, and sub-path deployments.
  *
  * @param {string} [wasmBaseUrl]
  * @returns {string}
  */
 function normalizeWasmBaseUrl(wasmBaseUrl) {
-  const raw = typeof wasmBaseUrl === 'string' && wasmBaseUrl.trim() ? wasmBaseUrl.trim() : './wasm/';
-  if (/^https?:\/\//i.test(raw)) {
-    return raw.endsWith('/') ? raw : `${raw}/`;
-  }
-
-  const workerLoc = typeof self !== 'undefined' && self.location ? self.location.href : 'http://localhost/';
-  if (raw.startsWith('/')) {
-    const resolved = new URL(raw, workerLoc).href;
-    return resolved.endsWith('/') ? resolved : `${resolved}/`;
-  }
-
-  // Worker script typically lives under `/src/` (dev) or `/assets/` (build);
-  // relative `./wasm/` passed directly should resolve against app root (`../`).
-  const workerUrl = new URL(workerLoc);
-  const baseAnchor = /\/(src|assets)\/[^/]+$/.test(workerUrl.pathname)
-    ? new URL('../', workerUrl).href
-    : workerUrl.href;
-  const resolved = new URL(raw, baseAnchor).href;
-  return resolved.endsWith('/') ? resolved : `${resolved}/`;
+  const workerLoc =
+    typeof self !== 'undefined' && self.location?.href ? self.location.href : 'http://localhost/';
+  return normalizeWasmBaseUrlShared(wasmBaseUrl, workerLoc);
 }
 
 /**
@@ -229,15 +223,105 @@ let compileQueue = Promise.resolve();
  */
 
 /**
- * Decompress a gzip-compressed ArrayBuffer if gzip magic bytes (0x1f 0x8b) are present.
+ * Read a `Response` body into a tightly-sized `Uint8Array` while reporting incremental
+ * byte progress via `response.body.getReader()` when available (falling back cleanly to
+ * `.arrayBuffer()` if `body` is absent). Pre-allocates when `Content-Length` is known
+ * to avoid double-buffering large WASM/data payloads, spilling safely to chunks if
+ * decoded bytes exceed `Content-Length`.
+ *
+ * @param {Response} response
+ * @param {(loaded: number, contentLength: number | null, done: boolean) => void} [onProgress]
+ * @returns {Promise<Uint8Array>}
+ */
+async function readResponseBytesWithProgress(response, onProgress) {
+  const rawLength = response.headers?.get?.('content-length');
+  const parsedLength = rawLength ? Number.parseInt(rawLength, 10) : NaN;
+  const contentLength = Number.isFinite(parsedLength) && parsedLength > 0 ? parsedLength : null;
+
+  if (!response.body || typeof response.body.getReader !== 'function') {
+    const buf = await response.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (typeof onProgress === 'function') {
+      onProgress(bytes.byteLength, bytes.byteLength, true);
+    }
+    return bytes;
+  }
+
+  const reader = response.body.getReader();
+  /** @type {Uint8Array | null} */
+  let prealloc = contentLength !== null ? new Uint8Array(contentLength) : null;
+  /** @type {Uint8Array[]} */
+  let chunks = [];
+  let received = 0;
+
+  if (typeof onProgress === 'function') {
+    onProgress(0, contentLength, false);
+  }
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+
+      if (prealloc !== null) {
+        if (received + value.byteLength <= prealloc.byteLength) {
+          prealloc.set(value, received);
+        } else {
+          // Response expanded beyond Content-Length (e.g. compressed transfer); spill to chunks
+          chunks = received > 0 ? [prealloc.slice(0, received), value] : [value];
+          prealloc = null;
+        }
+      } else {
+        chunks.push(value);
+      }
+
+      received += value.byteLength;
+      if (typeof onProgress === 'function') {
+        onProgress(received, contentLength, false);
+      }
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // Ignore release errors
+    }
+  }
+
+  let result;
+  if (prealloc !== null) {
+    result = received === prealloc.byteLength ? prealloc : prealloc.slice(0, received);
+    prealloc = null;
+  } else if (chunks.length === 1) {
+    result = chunks[0];
+    chunks.length = 0;
+  } else {
+    result = new Uint8Array(received);
+    let offset = 0;
+    for (const chunk of chunks) {
+      result.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    chunks.length = 0;
+  }
+
+  if (typeof onProgress === 'function') {
+    onProgress(result.byteLength, result.byteLength, true);
+  }
+  return result;
+}
+
+/**
+ * Decompress a gzip-compressed buffer if gzip magic bytes (0x1f 0x8b) are present.
  * Transparently passes through already-decompressed tar bytes (e.g. if an HTTP server
  * served the asset with `Content-Encoding: gzip`).
  *
- * @param {ArrayBuffer} buffer
+ * @param {ArrayBuffer | Uint8Array} buffer
  * @returns {Promise<Uint8Array>}
  */
 async function decompressGzipIfNeeded(buffer) {
-  const bytes = new Uint8Array(buffer);
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   if (bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
     if (typeof DecompressionStream !== 'function') {
       const err = new Error('Browser does not support DecompressionStream("gzip") for TeX Live extra packages.');
@@ -642,12 +726,82 @@ async function ensureEngineInitialized(wasmBaseUrl) {
     const cachedBeforeFetch = await areAssetsInCacheStorage(Object.values(assetUrls));
     loadedFromCache = cachedBeforeFetch;
 
-    postStatus('loading', {
-      cached: cachedBeforeFetch,
-      message: cachedBeforeFetch
-        ? 'Loading WASM pdflatex from cache...'
-        : 'Downloading WASM pdflatex & TeX Live bundle...',
-    });
+    const expectedSizes = {
+      texliveExtraTar: FALLBACK_ASSET_BYTES.texliveExtraTar,
+      busytexWasm: FALLBACK_ASSET_BYTES.busytexWasm,
+      texliveData: FALLBACK_ASSET_BYTES.texliveData,
+    };
+    const loadedSizes = {
+      texliveExtraTar: 0,
+      busytexWasm: 0,
+      texliveData: 0,
+    };
+    let lastEmitAt = 0;
+    let lastEmittedProgress = -1;
+    let lastEmittedLoaded = -1;
+
+    const emitLoadingProgress = (force = false, overrideMessage = null) => {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const loadedBytes =
+        loadedSizes.texliveExtraTar + loadedSizes.busytexWasm + loadedSizes.texliveData;
+      const totalBytes = Math.max(
+        loadedBytes,
+        expectedSizes.texliveExtraTar + expectedSizes.busytexWasm + expectedSizes.texliveData
+      );
+      const progress = totalBytes > 0 ? Math.min(100, Math.round((loadedBytes / totalBytes) * 100)) : 0;
+
+      if (
+        !overrideMessage &&
+        progress === lastEmittedProgress &&
+        loadedBytes === lastEmittedLoaded
+      ) {
+        return;
+      }
+      if (
+        !force &&
+        now - lastEmitAt < PROGRESS_THROTTLE_MS &&
+        progress < 100
+      ) {
+        return;
+      }
+
+      lastEmitAt = now;
+      lastEmittedProgress = progress;
+      lastEmittedLoaded = loadedBytes;
+
+      const message =
+        overrideMessage ||
+        (cachedBeforeFetch
+          ? progress > 0 && progress < 100
+            ? `Loading WASM pdflatex from cache (${progress}%)...`
+            : 'Loading WASM pdflatex from cache...'
+          : progress > 0 && progress < 100
+            ? `Downloading WASM pdflatex & TeX Live bundle (${progress}%)...`
+            : 'Downloading WASM pdflatex & TeX Live bundle...');
+
+      postStatus('loading', {
+        cached: cachedBeforeFetch,
+        progress,
+        loadedBytes,
+        totalBytes,
+        message,
+      });
+    };
+
+    const makeAssetProgressCallback = (assetKey) => (loaded, contentLength, done) => {
+      if (typeof contentLength === 'number' && contentLength > 0) {
+        expectedSizes[assetKey] = contentLength;
+      }
+      loadedSizes[assetKey] = loaded;
+      if (done) {
+        expectedSizes[assetKey] = loaded;
+      } else if (loaded > expectedSizes[assetKey]) {
+        expectedSizes[assetKey] = loaded;
+      }
+      emitLoadingProgress(done);
+    };
+
+    emitLoadingProgress(true);
 
     // Stage 1: Fetch and process the small assets in parallel first so large binary
     // payloads (busytex.wasm + texlive-basic.data) are not held in RAM simultaneously
@@ -661,33 +815,38 @@ async function ensureEngineInitialized(wasmBaseUrl) {
     const [busytexJsSource, texliveJsSource, texliveExtraEntries] = await Promise.all([
       busytexJsResp.text(),
       texliveJsResp.text(),
-      texliveExtraResp
-        .arrayBuffer()
-        .then((buf) => decompressGzipIfNeeded(buf))
+      readResponseBytesWithProgress(texliveExtraResp, makeAssetProgressCallback('texliveExtraTar'))
+        .then((bytes) => decompressGzipIfNeeded(bytes))
         .then((tarBytes) => parseUstarTar(tarBytes)),
     ]);
 
-    // Stage 2: Fetch and compile busytex.wasm (29 MB) before fetching the 100 MB data bundle.
-    // Pass wasmResp directly to compileStreaming when Content-Type is application/wasm
-    // to avoid calling wasmResp.clone() (which buffers 29 MB in an unconsumed tee branch).
+    // Stage 2: Fetch and compile busytex.wasm (~29 MB) with stream progress tracking,
+    // then immediately release the raw bytes before fetching the 100 MB data bundle.
     let wasmModule;
     {
       const wasmResp = await fetchAsset(assetUrls.busytexWasm);
-      const wasmContentType = (wasmResp.headers.get('content-type') || '').toLowerCase();
-      if (
-        typeof WebAssembly.compileStreaming === 'function' &&
-        wasmContentType.includes('application/wasm')
-      ) {
-        wasmModule = await WebAssembly.compileStreaming(wasmResp);
-      } else {
-        const bytes = await wasmResp.arrayBuffer();
-        wasmModule = await WebAssembly.compile(bytes);
-      }
+      let wasmBytes = await readResponseBytesWithProgress(
+        wasmResp,
+        makeAssetProgressCallback('busytexWasm')
+      );
+      wasmModule = await WebAssembly.compile(wasmBytes);
+      wasmBytes = null;
     }
 
-    // Stage 3: Fetch and read texlive-basic.data (100 MB) as ArrayBuffer
+    // Stage 3: Fetch and read texlive-basic.data (~100 MB) with stream progress tracking
     const texliveDataResp = await fetchAsset(assetUrls.texliveData);
-    let texliveDataBuffer = await texliveDataResp.arrayBuffer();
+    let texliveDataBytes = await readResponseBytesWithProgress(
+      texliveDataResp,
+      makeAssetProgressCallback('texliveData')
+    );
+    let texliveDataBuffer =
+      texliveDataBytes.byteOffset === 0 &&
+      texliveDataBytes.byteLength === texliveDataBytes.buffer.byteLength
+        ? texliveDataBytes.buffer
+        : texliveDataBytes.slice().buffer;
+    texliveDataBytes = null;
+
+    emitLoadingProgress(true, 'Initializing WASM pdflatex engine...');
 
     let busytexFactory;
     try {
@@ -1142,20 +1301,66 @@ export function parseLatexLog(logText, defaultFile = 'main.tex') {
     }
 
     // 2. File-line-error style (`./main.tex:12: Undefined control sequence.`)
-    const fleMatch = line.match(/^(?:\.\/)?([^:\s]+\.(?:tex|sty|cls|bib|def|clo)):(\d+):\s*(.+)$/i);
-    if (fleMatch) {
+    const fleMatch = line.match(
+      /^(?:\.\/)?([^:\s()<>"]+\.(?:tex|sty|cls|bib|def|clo|ltx)):(\d+):\s*(.+)$/i
+    );
+    if (fleMatch && !/^https?:\/\//i.test(fleMatch[1])) {
       const file = normalizeLogFilePath(fleMatch[1]);
       const lineNum = Number.parseInt(fleMatch[2], 10);
-      const msg = fleMatch[3].trim();
-      extractMissingFile(msg);
-      primaryErrorsCount++;
-      diagnostics.push({
-        severity: 'error',
-        file,
-        line: lineNum,
-        message: msg,
-        raw: line,
-      });
+      const messageFirst = fleMatch[3].trim();
+      const rawLines = [line];
+
+      // Capture optional immediate `l.<number>` context emitted by `pdflatex -file-line-error`
+      let detailSuffix = '';
+      let j = i + 1;
+      const maxLookahead = Math.min(lines.length, i + 10);
+      while (j < maxLookahead) {
+        const nextLine = lines[j];
+        if (!nextLine || nextLine.startsWith('! ') || /^!pdfTeX\b/i.test(nextLine)) break;
+        if (/^(?:\.\/)?([^:\s()<>"]+\.(?:tex|sty|cls|bib|def|clo|ltx)):(\d+):\s*/i.test(nextLine)) {
+          break;
+        }
+        const lMatch = nextLine.match(/^l\.(\d+)\s*(.*)$/);
+        if (lMatch) {
+          rawLines.push(nextLine);
+          const snippet = lMatch[2].trim();
+          if (snippet) {
+            detailSuffix = ` (near \`${snippet}\`)`;
+          }
+          j++;
+          if (j < maxLookahead && lines[j] && /^\s+\S/.test(lines[j])) {
+            rawLines.push(lines[j]);
+            j++;
+          }
+          break;
+        }
+        // Only consume short continuation lines that belong to the error block (not warnings/page output)
+        if (/^(?:LaTeX|Package|Class|pdfTeX|Overfull|Underfull|\[|\()/.test(nextLine)) {
+          break;
+        }
+        rawLines.push(nextLine);
+        j++;
+      }
+
+      const rawBlock = rawLines.join('\n').trim();
+      extractMissingFile(rawBlock);
+
+      const isSecondaryFatal =
+        primaryErrorsCount > 0 &&
+        /^(Emergency stop\.?|==>\s*Fatal error occurred)/i.test(messageFirst);
+
+      if (!isSecondaryFatal) {
+        primaryErrorsCount++;
+        diagnostics.push({
+          severity: 'error',
+          file,
+          line: lineNum,
+          message: `${messageFirst}${detailSuffix}`,
+          raw: rawBlock,
+        });
+      }
+
+      i = Math.max(i, j - 1);
       continue;
     }
 
@@ -1224,6 +1429,51 @@ export function parseLatexLog(logText, defaultFile = 'main.tex') {
   };
 }
 
+const SYSTEM_COMPILE_ERROR_RE =
+  /!pdfTeX\s+error|\bpdfTeX\s+error\b|I can't find the format file|Fatal format file error|mktexpk.*failed|cannot open Type 1 font file|cannot open .*font.*for reading|RuntimeError|memory access out of bounds|Aborted\(/i;
+
+/**
+ * Classify a failed compilation (`!ok`) into `'SYSTEM_WASM'` vs `'USER_SYNTAX'`.
+ * Detects `!pdfTeX error` and fatal WASM/font/format errors when no user syntax
+ * or missing-package errors are present, while preserving `'USER_SYNTAX'` for
+ * normal TeX/LaTeX syntax and missing-package failures.
+ *
+ * @param {{
+ *   diagnostics: Array<{ severity: string, message?: string, raw?: string }>,
+ *   missingPackages: Iterable<string>,
+ *   logText: string,
+ *   stderr: string
+ * }} info
+ * @returns {'USER_SYNTAX' | 'SYSTEM_WASM'}
+ */
+export function classifyCompileError({ diagnostics, missingPackages, logText, stderr }) {
+  const errorDiags = (diagnostics || []).filter((d) => d && d.severity === 'error');
+  const missingList = Array.from(missingPackages || []);
+  const hasUserMissingPackage = missingList.some((pkg) => !/\.fmt$/i.test(String(pkg)));
+
+  const hasSystemError =
+    SYSTEM_COMPILE_ERROR_RE.test(logText || '') ||
+    SYSTEM_COMPILE_ERROR_RE.test(stderr || '') ||
+    errorDiags.some(
+      (d) =>
+        SYSTEM_COMPILE_ERROR_RE.test(String(d.message || '')) ||
+        SYSTEM_COMPILE_ERROR_RE.test(String(d.raw || ''))
+    );
+
+  const hasUserSyntaxError =
+    hasUserMissingPackage ||
+    errorDiags.some(
+      (d) =>
+        !SYSTEM_COMPILE_ERROR_RE.test(String(d.message || '')) &&
+        !SYSTEM_COMPILE_ERROR_RE.test(String(d.raw || ''))
+    );
+
+  if (hasSystemError && !hasUserSyntaxError) {
+    return 'SYSTEM_WASM';
+  }
+  return 'USER_SYNTAX';
+}
+
 /**
  * Compile a project file snapshot using BusyTeX `pdflatex` inside MEMFS.
  *
@@ -1282,6 +1532,7 @@ async function executeCompile(files, mainFile = 'main.tex') {
   const auxPath = `${workDir}/${stem}.aux`;
   const bblPath = `${workDir}/${stem}.bbl`;
   const blgPath = `${workDir}/${stem}.blg`;
+  const bcfPath = `${workDir}/${stem}.bcf`;
 
   const hasBibFile = Object.keys(files || {}).some((name) => {
     const safe = sanitizeProjectPath(name);
@@ -1319,6 +1570,7 @@ async function executeCompile(files, mainFile = 'main.tex') {
       'pdflatex',
       '--no-shell-escape',
       '-interaction=nonstopmode',
+      '-file-line-error',
       '--output-format=pdf',
       '--fmt',
       PDFLATEX_FMT,
@@ -1356,8 +1608,18 @@ async function executeCompile(files, mainFile = 'main.tex') {
         missingLookupPaths: passResult.enoentTexAssets,
       });
       if (fetchedBytes instanceof Uint8Array && fetchedBytes.byteLength > 0) {
-        FS.writeFile(`/texmf/texmf-dist/tex/latex/${pkgFile}`, fetchedBytes);
-        appendLsREntry(FS, 'tex/latex', pkgFile);
+        const safePkgRel = sanitizeProjectPath(pkgFile);
+        if (!safePkgRel) continue;
+        const targetPath = `${DYNAMIC_PKG_ROOT}/${safePkgRel}`;
+        if (!targetPath.startsWith(`${DYNAMIC_PKG_ROOT}/`)) continue;
+        const pkgLastSlash = targetPath.lastIndexOf('/');
+        const parentDir = targetPath.slice(0, pkgLastSlash);
+        const pkgFilename = targetPath.slice(pkgLastSlash + 1);
+        if (!pkgFilename) continue;
+        mkdirRecursive(FS, parentDir);
+        FS.writeFile(targetPath, fetchedBytes);
+        const relDir = parentDir.slice('/texmf/texmf-dist/'.length);
+        appendLsREntry(FS, relDir, pkgFilename);
         resolvedAnyDynamicPackage = true;
       }
     }
@@ -1454,6 +1716,21 @@ async function executeCompile(files, mainFile = 'main.tex') {
       missingPackagesSet.add(pkg);
     }
 
+    // Detect biblatex/biber usage (`.bcf` control file or Biber rerun notice) and warn clearly
+    const hasBcfFile = FS.analyzePath(bcfPath).exists;
+    if (hasBcfFile || /Please\s*\(re\)run\s+Biber/i.test(logText)) {
+      bibDiagnostics.push({
+        severity: 'warning',
+        file: safeMainRel,
+        line: null,
+        message:
+          'Biber (biblatex default backend) is not supported in WebAssembly BusyTeX. Use \\usepackage[backend=bibtex]{biblatex} or classic BibTeX (\\bibliographystyle + \\bibliography) instead.',
+        raw: hasBcfFile
+          ? `Found ${stem}.bcf requiring Biber; use backend=bibtex or classic BibTeX.`
+          : 'Log requested Biber; use backend=bibtex or classic BibTeX.',
+      });
+    }
+
     // Read generated PDF only when compilation succeeded cleanly
     let pdfBytes = null;
     if (passResult.exitCode === 0 && !parsed.hasErrors && FS.analyzePath(pdfPath).exists) {
@@ -1478,6 +1755,15 @@ async function executeCompile(files, mainFile = 'main.tex') {
     const durationMs = Math.round(performance.now() - start);
 
     const diagnostics = [...parsed.diagnostics, ...bibDiagnostics];
+    const errorType = ok
+      ? null
+      : classifyCompileError({
+          diagnostics,
+          missingPackages: missingPackagesSet,
+          logText,
+          stderr: passResult.stderr,
+        });
+
     if (!ok && diagnostics.filter((d) => d.severity === 'error').length === 0) {
       const fallbackMessage =
         passResult.stderr.trim() ||
@@ -1490,8 +1776,6 @@ async function executeCompile(files, mainFile = 'main.tex') {
         raw: fallbackMessage,
       });
     }
-
-    const errorType = ok ? null : 'USER_SYNTAX';
 
     postStatus('ready', {
       cached: state.cached,

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Upload local WebAssembly & TeX Live assets from `public/wasm/` to a Cloudflare R2 bucket
- * with accurate MIME types and long-lived immutable cache headers.
+ * with accurate MIME types and 24-hour revalidating cache headers (`stale-while-revalidate`).
  *
  * Usage:
  *   node scripts/upload-wasm-r2.mjs --bucket web-latex-wasm
@@ -18,7 +18,7 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const WASM_DIR = path.join(ROOT_DIR, 'public', 'wasm');
 
-const CACHE_CONTROL = 'public, max-age=31536000, immutable';
+const CACHE_CONTROL = 'public, max-age=86400, stale-while-revalidate=604800';
 
 const WASM_FILES = [
   { file: 'busytex.js', contentType: 'application/javascript' },

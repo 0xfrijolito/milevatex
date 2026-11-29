@@ -21,6 +21,9 @@
  * @property {'idle' | 'loading' | 'ready' | 'compiling' | 'error'} stage
  * @property {boolean} [cached]
  * @property {string} [message]
+ * @property {number} [progress]
+ * @property {number} [loadedBytes]
+ * @property {number} [totalBytes]
  *
  * @typedef {object} CompileResult
  * @property {boolean} ok
@@ -58,75 +61,13 @@
  * @property {() => void} destroy
  */
 
+import {
+  normalizeWasmBaseUrl,
+  queryServiceWorkerCacheStatus,
+  waitForServiceWorkerControl,
+} from './wasm-utils.js';
+
 const DEFAULT_COMPILE_TIMEOUT_MS = 45000;
-
-/**
- * Resolve `wasmBaseUrl` against the document location so the worker fetches
- * `/wasm/*` cleanly regardless of whether it runs from `/src/worker.js` (dev)
- * or `/assets/worker-*.js` (production build).
- *
- * @param {string} rawUrl
- * @returns {string}
- */
-function resolveWasmBaseUrl(rawUrl) {
-  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
-  const base = trimmed || './wasm/';
-  if (/^https?:\/\//i.test(base)) {
-    return base.endsWith('/') ? base : `${base}/`;
-  }
-  if (typeof window !== 'undefined' && window.location) {
-    const resolved = new URL(base, window.location.href).href;
-    return resolved.endsWith('/') ? resolved : `${resolved}/`;
-  }
-  return base.endsWith('/') ? base : `${base}/`;
-}
-
-/**
- * Query the active Service Worker (`public/sw.js`) for `/wasm/` cache status.
- * Matches cached URLs against the active `wasmBaseUrl` (supports both same-origin
- * `./wasm/` and cross-origin Cloudflare R2 URLs).
- *
- * @param {string} [wasmBaseUrl]
- * @returns {Promise<{ cached: boolean, cachedCount: number } | null>}
- */
-async function queryServiceWorkerCacheStatus(wasmBaseUrl = '') {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
-    return null;
-  }
-  const controller = navigator.serviceWorker.controller;
-  if (!controller) return null;
-
-  return new Promise((resolve) => {
-    const channel = new MessageChannel();
-    const timer = setTimeout(() => resolve(null), 500);
-    channel.port1.onmessage = (event) => {
-      clearTimeout(timer);
-      const data = event.data;
-      if (data && data.type === 'CACHE_STATUS') {
-        const urls = Array.isArray(data.cachedUrls) ? data.cachedUrls : [];
-        const matchingUrls = wasmBaseUrl
-          ? urls.filter((u) => typeof u === 'string' && u.startsWith(wasmBaseUrl))
-          : urls;
-        const hasCoreWasm =
-          matchingUrls.some((u) => u.includes('busytex.wasm')) &&
-          matchingUrls.some((u) => u.includes('texlive-basic.data')) &&
-          matchingUrls.some((u) => u.includes('texlive-extra.tar.gz'));
-        resolve({
-          cached: hasCoreWasm || matchingUrls.length >= 5,
-          cachedCount: matchingUrls.length,
-        });
-      } else {
-        resolve(null);
-      }
-    };
-    try {
-      controller.postMessage({ type: 'GET_CACHE_STATUS' }, [channel.port2]);
-    } catch {
-      clearTimeout(timer);
-      resolve(null);
-    }
-  });
-}
 
 /**
  * Prepare a clone-safe snapshot for `postMessage` so binary `Uint8Array` views
@@ -176,7 +117,7 @@ function cloneFilesSnapshot(filesSnapshot) {
  * @returns {CompilerBridge}
  */
 export function createCompilerBridge(options = {}) {
-  const wasmBaseUrl = resolveWasmBaseUrl(options.wasmBaseUrl ?? './wasm/');
+  const wasmBaseUrl = normalizeWasmBaseUrl(options.wasmBaseUrl ?? './wasm/');
   const onStatusChange = options.onStatusChange ?? (() => {});
   const onTelemetry = options.onTelemetry ?? (() => {});
 
@@ -210,15 +151,26 @@ export function createCompilerBridge(options = {}) {
     }
   }
 
-  function emitStatus(stage, cached, message) {
+  function emitStatus(stage, cached, message, extra = {}) {
     if (typeof cached === 'boolean') {
       lastKnownCached = cached;
     }
-    onStatusChange({
+    /** @type {CompilerStatusEvent} */
+    const statusEvent = {
       stage,
       cached: typeof cached === 'boolean' ? cached : lastKnownCached,
       message,
-    });
+    };
+    if (typeof extra.progress === 'number' && Number.isFinite(extra.progress)) {
+      statusEvent.progress = extra.progress;
+    }
+    if (typeof extra.loadedBytes === 'number' && Number.isFinite(extra.loadedBytes)) {
+      statusEvent.loadedBytes = extra.loadedBytes;
+    }
+    if (typeof extra.totalBytes === 'number' && Number.isFinite(extra.totalBytes)) {
+      statusEvent.totalBytes = extra.totalBytes;
+    }
+    onStatusChange(statusEvent);
   }
 
   function settleInitSuccess() {
@@ -334,7 +286,11 @@ export function createCompilerBridge(options = {}) {
 
       if (msg.type === 'STATUS') {
         const cached = typeof msg.cached === 'boolean' ? msg.cached : lastKnownCached;
-        emitStatus(msg.stage, cached, msg.message);
+        emitStatus(msg.stage, cached, msg.message, {
+          progress: msg.progress,
+          loadedBytes: msg.loadedBytes,
+          totalBytes: msg.totalBytes,
+        });
 
         if (msg.stage === 'ready') {
           settleInitSuccess();
@@ -444,7 +400,16 @@ export function createCompilerBridge(options = {}) {
       });
       initWaitPromise = p;
 
-      queryServiceWorkerCacheStatus(wasmBaseUrl)
+      const swControlPromise =
+        !worker && typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+          ? waitForServiceWorkerControl(1500)
+          : Promise.resolve(false);
+
+      swControlPromise
+        .then(() => {
+          if (destroyed || initWaitPromise !== p) return null;
+          return queryServiceWorkerCacheStatus(wasmBaseUrl);
+        })
         .then((swStatus) => {
           if (destroyed || initWaitPromise !== p) return;
           if (swStatus && typeof swStatus.cached === 'boolean') {

@@ -4,6 +4,7 @@ export function createDrawerController({ elements, onJumpToLine }) {
   const {
     outputDrawerEl,
     outputDrawerHeaderEl,
+    outputDrawerToggleEl,
     outputDrawerBodyEl,
     drawerChevronEl,
     drawerBadgeEl,
@@ -22,8 +23,9 @@ export function createDrawerController({ elements, onJumpToLine }) {
     if (outputDrawerEl) {
       outputDrawerEl.dataset.expanded = String(drawerExpanded);
     }
-    if (outputDrawerHeaderEl) {
-      outputDrawerHeaderEl.setAttribute('aria-expanded', String(drawerExpanded));
+    const ariaTarget = outputDrawerToggleEl || outputDrawerHeaderEl;
+    if (ariaTarget) {
+      ariaTarget.setAttribute('aria-expanded', String(drawerExpanded));
     }
     if (outputDrawerBodyEl) {
       outputDrawerBodyEl.hidden = !drawerExpanded;
@@ -117,17 +119,23 @@ export function createDrawerController({ elements, onJumpToLine }) {
   }
 
   // Bind events
-  outputDrawerHeaderEl?.addEventListener('click', (e) => {
-    if (e.target.closest('.drawer-mode-btn')) return;
-    setExpanded(!drawerExpanded);
-  });
-
-  outputDrawerHeaderEl?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
+  if (outputDrawerToggleEl) {
+    outputDrawerToggleEl.addEventListener('click', () => {
       setExpanded(!drawerExpanded);
-    }
-  });
+    });
+  } else {
+    outputDrawerHeaderEl?.addEventListener('click', (e) => {
+      if (e.target.closest('.drawer-mode-btn')) return;
+      setExpanded(!drawerExpanded);
+    });
+
+    outputDrawerHeaderEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        setExpanded(!drawerExpanded);
+      }
+    });
+  }
 
   drawerTabProblemsBtn?.addEventListener('click', (e) => {
     e.stopPropagation();

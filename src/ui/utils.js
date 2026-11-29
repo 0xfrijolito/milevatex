@@ -84,11 +84,55 @@ export function createToastManager(toastContainerEl) {
     if (!toastContainerEl) return;
     const toast = document.createElement('div');
     toast.className = `toast toast--${variant}`;
-    toast.textContent = message;
+    toast.setAttribute('role', variant === 'error' ? 'alert' : 'status');
+
+    const msgSpan = document.createElement('span');
+    msgSpan.className = 'toast-message';
+    msgSpan.textContent = message;
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast-close';
+    closeBtn.setAttribute('aria-label', 'Dismiss notification');
+    closeBtn.title = 'Dismiss';
+    closeBtn.textContent = '×';
+
+    toast.append(msgSpan, closeBtn);
     toastContainerEl.appendChild(toast);
-    setTimeout(() => {
+
+    let dismissed = false;
+    let remainingMs = Math.max(0, Number(durationMs) || 3200);
+    let startedAt = 0;
+    let timerId = null;
+
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
       toast.remove();
-    }, durationMs);
+    };
+
+    const startTimer = () => {
+      if (dismissed || timerId !== null) return;
+      startedAt = Date.now();
+      timerId = setTimeout(dismiss, remainingMs);
+    };
+
+    const pauseTimer = () => {
+      if (dismissed || timerId === null) return;
+      clearTimeout(timerId);
+      timerId = null;
+      remainingMs = Math.max(0, remainingMs - (Date.now() - startedAt));
+    };
+
+    closeBtn.addEventListener('click', dismiss);
+    toast.addEventListener('mouseenter', pauseTimer);
+    toast.addEventListener('mouseleave', startTimer);
+
+    startTimer();
   }
 
   return { showToast };
