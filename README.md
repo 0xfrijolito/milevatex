@@ -53,6 +53,8 @@ web-latex/
 │   ├── crypto.js               # Zero-dependency Web Crypto AES-256-GCM room key derivation, frame cipher & #room!k= hash helpers
 │   ├── snapshots.js            # Local IndexedDB snapshot history (web-latex-snapshots), line-by-line diff & workspace restore
 │   ├── persistence.js          # Offline IndexedDB room snapshot persistence & cleanup (delete/list/clear)
+│   ├── yjs-utils.js            # Shared minimal-diff Y.Text synchronization helper (syncYTextContent)
+│   ├── idb-utils.js            # Shared promise-based IndexedDB helpers (open, get, put, delete, clear, keys)
 │   ├── wasm-utils.js           # Shared WASM base URL normalization and Service Worker cache status helpers
 │   ├── synctex.js              # Pure JS SyncTeX (-synctex=-1) parser with forwardSync and backwardSync lookups
 │   ├── package-resolver.js     # Phase 2 dynamic TeX package CDN resolver (ls-R index + IndexedDB web-latex-texmf-cache)
@@ -91,6 +93,7 @@ web-latex/
 ├── DEPLOY.md                   # Step-by-step Cloudflare Workers + Durable Objects + R2 deployment guide
 ├── SPEC.md                     # Original MVP architectural specification (historical reference)
 ├── LICENSE                     # MIT License
+├── jsconfig.json               # ES2022 + bundler JSDoc static type-checking & editor DX configuration
 ├── vite.config.js              # Vite config (vendor manualChunks splitting; strips dist/wasm when remote)
 ├── wrangler.jsonc              # Cloudflare Workers + CollabRoom Durable Object + static assets config
 └── r2-cors.json                # CORS policy for Cloudflare R2 WASM hosting
@@ -188,7 +191,7 @@ Unit tests cover:
 
 ### End-to-End WASM `pdflatex` Fixture Tests
 
-The repository includes an automated 10-fixture end-to-end test suite that exercises the real `src/worker.js` message protocol (`INIT`, `COMPILE`, `STATUS`, `RESULT`) directly against local `public/wasm/*` assets with zero network calls:
+The repository includes an automated 17-fixture end-to-end test suite that exercises the real `src/worker.js` message protocol (`INIT`, `COMPILE`, `STATUS`, `RESULT`) directly against local `public/wasm/*` assets with zero network calls:
 
 ```bash
 npm run test:fixtures
@@ -196,10 +199,11 @@ npm run test:fixtures
 
 What it verifies:
 
-1. **Starter document** — Compiles `DEFAULT_STARTER_LATEX` from `src/collaboration.js` and validates `%PDF-` / `%%EOF` framing.
-2. **7 Algebraic Geometry chapters (`latex-test-files/`)** — Compiles `capitulo_13_curvas_algebraicas_planas.tex` through `capitulo_19_grupo_fundamental.tex` (heavy multi-page Spanish mathematical LaTeX using `microtype`, `tikz`, `tcolorbox`, `mathtools`, `babel-spanish`, `booktabs`, `enumitem`) and verifies 0 errors, 0 missing packages, and valid PDF output.
-3. **Multi-file + BibTeX + PNG project** — Compiles `main.tex` referencing `\input{sections/intro.tex}`, `\includegraphics{fig.png}` (inline binary PNG), and `\bibliography{refs}` (`refs.bib` + `\cite{knuth1984}`) across `pdflatex` + `bibtex8` passes and verifies 0 errors, no BibTeX/undefined-citation failures, and valid PDF output.
-4. **Negative syntax test** — Compiles an intentionally broken `.tex` document and asserts structured `errorType: 'USER_SYNTAX'`, `pdfBytes: null`, and parsed error diagnostics.
+1. **Starter document (1 fixture)** — Compiles `DEFAULT_STARTER_LATEX` from `src/collaboration.js` and validates `%PDF-` / `%%EOF` framing.
+2. **7 Classic LaTeX Templates (`src/templates.js`)** — Compiles all 7 built-in templates (**Academic Article**, **AMS Math Paper**, **Thesis / Report**, **Homework / Problem Set**, **Academic CV**, **Formal Letter**, and **16:9 Widescreen Slides**) including BibTeX passes where applicable, verifying 0 errors, 0 missing packages, and valid PDF output.
+3. **7 Algebraic Geometry chapters (`latex-test-files/`)** — Compiles `capitulo_13_curvas_algebraicas_planas.tex` through `capitulo_19_grupo_fundamental.tex` (heavy multi-page Spanish mathematical LaTeX using `microtype`, `tikz`, `tcolorbox`, `mathtools`, `babel-spanish`, `booktabs`, `enumitem`) and verifies 0 errors, 0 missing packages, and valid PDF output.
+4. **Multi-file + BibTeX + PNG project (1 fixture)** — Compiles `main.tex` referencing `\input{sections/intro.tex}`, `\includegraphics{fig.png}` (inline binary PNG), and `\bibliography{refs}` (`refs.bib` + `\cite{knuth1984}`) across `pdflatex` + `bibtex8` passes and verifies 0 errors, no BibTeX/undefined-citation failures, and valid PDF output.
+5. **Negative syntax test (1 fixture)** — Compiles an intentionally broken `.tex` document and asserts structured `errorType: 'USER_SYNTAX'`, `pdfBytes: null`, and parsed error diagnostics.
 
 *(Requires the 5 compiler assets in `public/wasm/`.)*
 
