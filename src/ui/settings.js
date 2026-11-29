@@ -26,8 +26,13 @@ export function createSettingsController({
     clearCacheBtn,
   } = elements;
 
+  const narrowViewportQuery =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 900px)')
+      : null;
+
   let activeSidebarPanel = 'files'; // 'files' | 'room'
-  let sidebarCollapsed = window.innerWidth <= 900;
+  let sidebarCollapsed = narrowViewportQuery ? narrowViewportQuery.matches : window.innerWidth <= 900;
   let swCachedCount = 0;
   let swCoreCached = false;
 
@@ -220,6 +225,20 @@ export function createSettingsController({
 
   refreshCacheBtn?.addEventListener('click', () => queryServiceWorkerCache());
   clearCacheBtn?.addEventListener('click', () => clearServiceWorkerCache());
+
+  if (narrowViewportQuery) {
+    const handleViewportChange = (event) => {
+      if (event.matches && !sidebarCollapsed) {
+        sidebarCollapsed = true;
+        applySidebarClasses();
+      }
+    };
+    if (typeof narrowViewportQuery.addEventListener === 'function') {
+      narrowViewportQuery.addEventListener('change', handleViewportChange);
+    } else if (typeof narrowViewportQuery.addListener === 'function') {
+      narrowViewportQuery.addListener(handleViewportChange);
+    }
+  }
 
   const savedBorderWidth = safeStorageGet(BORDER_WIDTH_KEY);
   if (savedBorderWidth && ALLOWED_BORDER_WIDTHS.has(savedBorderWidth)) {

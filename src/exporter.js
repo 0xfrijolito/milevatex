@@ -125,13 +125,14 @@ function addFileEntry(zip, safePath, entry) {
 
 /**
  * Packages project files (`main.tex`, entries from `ydoc.getMap('files')`) and
- * optional compiled `main.pdf` into a downloadable ZIP archive.
+ * optional compiled PDF into a downloadable ZIP archive.
  *
  * @param {object} [params]
  * @param {Map<string, any> | { forEach: Function } | Record<string, any> | null} [params.filesMap=null]
  *   Y.Map, JS Map, or plain object mapping filename -> { type: 'text' | 'binary', content: string | Uint8Array | ArrayBuffer | Array }
  * @param {string} [params.mainTex=''] - Contents of main.tex (preferred over filesMap['main.tex'] when provided)
- * @param {Uint8Array | ArrayBuffer | null} [params.pdfBytes=null] - Latest compiled main.pdf bytes
+ * @param {Uint8Array | ArrayBuffer | null} [params.pdfBytes=null] - Latest compiled PDF bytes
+ * @param {string} [params.pdfFilename='main.pdf'] - Output PDF filename inside the ZIP archive
  * @param {string} [params.filename='project.zip'] - Output zip filename
  * @param {boolean} [params.autoDownload=true] - Trigger browser file download
  * @returns {Promise<{ blob: Blob, filename: string, fileCount: number }>}
@@ -140,6 +141,7 @@ export async function exportProjectZip({
   filesMap = null,
   mainTex = '',
   pdfBytes = null,
+  pdfFilename = 'main.pdf',
   filename = 'project.zip',
   autoDownload = true,
 } = {}) {
@@ -194,11 +196,12 @@ export async function exportProjectZip({
     }
   }
 
-  // Include latest compiled main.pdf when non-empty (always takes precedence over any stale entry).
+  // Include latest compiled PDF when non-empty (always takes precedence over any stale entry).
   const pdfUint8 = toUint8Array(pdfBytes);
   if (pdfUint8 && pdfUint8.byteLength > 0) {
-    zip.file('main.pdf', pdfUint8, { binary: true });
-    addedPaths.add('main.pdf');
+    const safePdfName = sanitizeZipPath(pdfFilename) || 'main.pdf';
+    zip.file(safePdfName, pdfUint8, { binary: true });
+    addedPaths.add(safePdfName);
   }
 
   const blob = await zip.generateAsync({

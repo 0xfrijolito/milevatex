@@ -23,7 +23,17 @@ export function createExplorerController({
     fileListEl,
   } = elements;
 
+  const activeDeleteTimers = new Set();
+
+  function clearPendingDeleteTimers() {
+    for (const timerId of activeDeleteTimers) {
+      clearTimeout(timerId);
+    }
+    activeDeleteTimers.clear();
+  }
+
   function renderFileList(files) {
+    clearPendingDeleteTimers();
     if (!fileListEl) return;
     fileListEl.textContent = '';
     const session = getActiveSession();
@@ -52,7 +62,7 @@ export function createExplorerController({
       if (file.type === 'binary') {
         sigil.className = 'file-sigil file-sigil--binary';
         sigil.textContent = '@';
-      } else if (file.name.endsWith('.tex')) {
+      } else if (/\.tex$/i.test(file.name)) {
         sigil.className = 'file-sigil file-sigil--tex';
         sigil.textContent = '#';
       } else {
@@ -165,6 +175,7 @@ export function createExplorerController({
         const resetDeleteConfirm = () => {
           if (confirmTimer !== null) {
             clearTimeout(confirmTimer);
+            activeDeleteTimers.delete(confirmTimer);
             confirmTimer = null;
           }
           if (!confirmPending) return;
@@ -187,7 +198,14 @@ export function createExplorerController({
             deleteBtn.title = `Click again to delete ${file.name}`;
             deleteBtn.setAttribute('aria-label', `Confirm delete ${file.name}`);
             li.classList.add('is-confirming-delete');
-            confirmTimer = setTimeout(resetDeleteConfirm, 3000);
+            confirmTimer = setTimeout(() => {
+              if (confirmTimer !== null) {
+                activeDeleteTimers.delete(confirmTimer);
+                confirmTimer = null;
+              }
+              resetDeleteConfirm();
+            }, 3000);
+            activeDeleteTimers.add(confirmTimer);
             return;
           }
           resetDeleteConfirm();
@@ -283,6 +301,7 @@ export function createExplorerController({
   }
 
   function cleanupDom() {
+    clearPendingDeleteTimers();
     if (fileListEl) fileListEl.textContent = '';
     if (newFileForm) newFileForm.hidden = true;
   }
@@ -311,9 +330,9 @@ export function createExplorerController({
         showToast(`"${normalizedName}" already exists.`, 'warn');
         return;
       }
-      const starter = normalizedName.endsWith('.bib')
+      const starter = /\.bib$/i.test(normalizedName)
         ? '@article{example2026,\n  author  = {Author, A.},\n  title   = {Sample Reference},\n  journal = {Journal of LaTeX},\n  year    = {2026}\n}\n'
-        : normalizedName.endsWith('.tex')
+        : /\.tex$/i.test(normalizedName)
         ? `% ${normalizedName}\n`
         : '';
       session.collab.setFile(normalizedName, {

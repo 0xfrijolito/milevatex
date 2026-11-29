@@ -1200,7 +1200,9 @@ export function initCollaboration(options = {}) {
     ? 'cloudflare-ws+y-webrtc'
     : wsProvider
     ? 'cloudflare-ws'
-    : 'y-webrtc';
+    : webrtcProvider
+    ? 'y-webrtc'
+    : 'local';
 
   let localUser = createOrLoadLocalUser();
   awareness.setLocalStateField('user', { ...localUser });
