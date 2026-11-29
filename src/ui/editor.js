@@ -840,6 +840,25 @@ export function createEditorController({
     }
   }
 
+  function insertAtCursor(text) {
+    const session = getActiveSession();
+    if (!session || typeof text !== 'string' || !text) return false;
+    const view =
+      session.activeFile === DEFAULT_MAIN_FILE ? session.mainEditorView : session.auxEditorView;
+    if (!view) return false;
+
+    const { from, to } = view.state.selection.main;
+    const nextPos = from + text.length;
+    view.dispatch({
+      changes: { from, to, insert: text },
+      selection: { anchor: nextPos },
+      effects: EditorView.scrollIntoView(nextPos, { y: 'nearest' }),
+    });
+    view.focus();
+    updateCursorStatus(view);
+    return true;
+  }
+
   function cleanupDom() {
     if (editorMainHost) {
       editorMainHost.textContent = '';
@@ -865,6 +884,7 @@ export function createEditorController({
     openFile,
     closeTab,
     jumpToLine,
+    insertAtCursor,
     updateCursorStatus,
     applyDiagnostics,
     syncRemoteAuxFile,

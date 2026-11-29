@@ -19,6 +19,21 @@ import {
   waitForServiceWorkerControl,
 } from '../src/wasm-utils.js';
 import {
+  LATEX_TEMPLATES,
+  getTemplateById,
+  filterTemplates,
+  applyTemplateToCollab,
+} from '../src/templates.js';
+import {
+  normalizeDoi,
+  generateCitationKey,
+  formatBibtexEntry,
+  parseBibtexEntries,
+  appendBibtexEntry,
+  lookupCitationByDoi,
+  searchCitations,
+} from '../src/citations.js';
+import {
   initCollaboration,
   normalizeRoomInput,
   parseRoomIdFromHash,
@@ -2080,5 +2095,204 @@ describe('Audit hardening regressions (quota, awareness, persistence, wasm-utils
     );
     assert.equal(await queryServiceWorkerCacheStatus('./wasm/'), null);
     assert.equal(await waitForServiceWorkerControl(50), false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 8. LaTeX Templates Catalog (src/templates.js)
+// ---------------------------------------------------------------------------
+
+describe('LaTeX Templates catalog (src/templates.js)', () => {
+  it('provides classic templates with unique IDs, main.tex, and working filter/lookup', () => {
+    assert.ok(LATEX_TEMPLATES.length >= 6);
+    const ids = new Set();
+    for (const tpl of LATEX_TEMPLATES) {
+      assert.ok(tpl.id && !ids.has(tpl.id), `Duplicate or missing template id: ${tpl.id}`);
+      ids.add(tpl.id);
+      assert.ok(typeof tpl.files['main.tex'] === 'string' && tpl.files['main.tex'].includes('\\begin{document}'));
+    }
+
+    assert.equal(getTemplateById('academic-article')?.name, 'Academic Article');
+    assert.equal(getTemplateById('nonexistent'), undefined);
+
+    const mathTemplates = filterTemplates('', 'Math');
+    assert.ok(mathTemplates.length >= 2);
+    assert.ok(mathTemplates.every((t) => t.category === 'Math'));
+
+    const bibMatches = filterTemplates('bibtex', 'All');
+    assert.ok(bibMatches.some((t) => t.id === 'academic-article'));
+  });
+
+  it('applyTemplateToCollab populates main.tex and multi-file auxiliary entries cleanly', () => {
+    const collab = initCollaboration({
+      roomId: 'room-tpl01',
+      isNewRoom: true,
+      wsBaseUrl: false,
+      enableWebrtc: false,
+      enablePersistence: false,
+    });
+
+    try {
+      const thesis = getTemplateById('thesis-report');
+      assert.ok(thesis);
+      const res = applyTemplateToCollab(collab, thesis);
+      assert.equal(res.mainFile, 'main.tex');
+      assert.equal(res.fileCount, 4);
+      assert.match(collab.mainText.toString(), /\\documentclass\[11pt,a4paper\]\{report\}/);
+      assert.match(collab.getFile('chapters/introduction.tex')?.content || '', /\\chapter\{Introduction\}/);
+      assert.match(collab.getFile('refs.bib')?.content || '', /@book\{knuth1984texbook/);
+    } finally {
+      collab.destroy();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 9. DOI Citation Lookup & BibTeX Helpers (src/citations.js)
+// ---------------------------------------------------------------------------
+
+describe('DOI citation lookup & BibTeX helpers (src/citations.js)', () => {
+  it('normalizeDoi extracts clean DOIs from raw IDs, doi: prefixes, and https://doi.org URLs', () => {
+    assert.equal(normalizeDoi('10.1145/3290605.3300233'), '10.1145/3290605.3300233');
+    assert.equal(normalizeDoi('https://doi.org/10.1038/nature12373'), '10.1038/nature12373');
+    assert.equal(normalizeDoi('http://dx.doi.org/10.1000/182.'), '10.1000/182');
+    assert.equal(normalizeDoi('doi: 10.48550/arXiv.1706.03762;'), '10.48550/arXiv.1706.03762');
+    assert.equal(normalizeDoi('attention is all you need'), null);
+    assert.equal(normalizeDoi(''), null);
+  });
+
+  it('generates clean citation keys, escapes BibTeX values, parses .bib files, and deduplicates/disambiguates entries', () => {
+    const key = generateCitationKey({
+      authors: ['Vaswani, Ashish', 'Shazeer, Noam'],
+      year: '2017',
+      title: 'Attention Is All You Need',
+    });
+    assert.equal(key, 'vaswani2017attention');
+
+    const bib = formatBibtexEntry({
+      key,
+      type: 'inproceedings',
+      authors: ['Vaswani, Ashish', 'Shazeer, Noam'],
+      title: 'Attention & Scaling: 100% Self-Attention',
+      venue: 'NeurIPS',
+      year: '2017',
+      doi: '10.48550/arXiv.1706.03762',
+    });
+    assert.match(bib, /^@inproceedings\{vaswani2017attention,/);
+    assert.match(bib, /Attention \\& Scaling: 100\\% Self-Attention/);
+    assert.match(bib, /doi\s*=\s*\{10\.48550\/arXiv\.1706\.03762\}/);
+
+    const parsed = parseBibtexEntries(bib);
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].key, 'vaswani2017attention');
+    assert.equal(parsed[0].doi, '10.48550/arXiv.1706.03762');
+
+    // Duplicate DOI is skipped cleanly
+    const dup = appendBibtexEntry(bib, {
+      key: 'vaswani2017attention',
+      title: 'Attention & Scaling: 100% Self-Attention',
+      doi: '10.48550/arXiv.1706.03762',
+      bibtex: bib,
+    });
+    assert.equal(dup.added, false);
+    assert.equal(dup.duplicate, true);
+    assert.equal(dup.key, 'vaswani2017attention');
+
+    // Same key with different DOI is disambiguated with 'a' suffix
+    const disambig = appendBibtexEntry(bib, {
+      key: 'vaswani2017attention',
+      title: 'Another Attention Paper',
+      doi: '10.1000/different',
+      bibtex: '@article{vaswani2017attention,\n  title = {Another Attention Paper},\n  doi = {10.1000/different}\n}',
+    });
+    assert.equal(disambig.added, true);
+    assert.equal(disambig.key, 'vaswani2017attentiona');
+    assert.equal(parseBibtexEntries(disambig.content).length, 2);
+  });
+
+  it('lookupCitationByDoi resolves via Crossref, falls back to DataCite, and searchCitations supports keyword queries', async () => {
+    // 1. Crossref DOI hit
+    const crossrefFetch = async (url) => {
+      assert.match(url, /api\.crossref\.org\/works\/10\.1038%2Fnature12373/);
+      return new Response(
+        JSON.stringify({
+          message: {
+            DOI: '10.1038/nature12373',
+            type: 'journal-article',
+            title: ['A <i>Sample</i> Nature Paper'],
+            author: [{ family: 'Curie', given: 'Marie' }],
+            'container-title': ['Nature'],
+            published: { 'date-parts': [[2013]] },
+            volume: '500',
+            page: '10-14',
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+
+    const res1 = await lookupCitationByDoi('https://doi.org/10.1038/nature12373', {
+      fetchFn: crossrefFetch,
+    });
+    assert.equal(res1.source, 'crossref');
+    assert.equal(res1.key, 'curie2013sample');
+    assert.equal(res1.title, 'A Sample Nature Paper');
+    assert.equal(res1.type, 'article');
+    assert.match(res1.bibtex, /pages\s*=\s*\{10--14\}/);
+
+    // 2. Crossref 404 -> DataCite fallback hit
+    const dataciteFetch = async (url) => {
+      if (url.includes('api.crossref.org')) {
+        return new Response('Not Found', { status: 404 });
+      }
+      assert.match(url, /api\.datacite\.org\/dois\//);
+      return new Response(
+        JSON.stringify({
+          data: {
+            attributes: {
+              doi: '10.5281/zenodo.12345',
+              titles: [{ title: 'Open Dataset Archive' }],
+              creators: [{ familyName: 'Noether', givenName: 'Emmy' }],
+              publicationYear: 2024,
+              publisher: 'Zenodo',
+              types: { bibtex: 'misc' },
+            },
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+
+    const res2 = await lookupCitationByDoi('10.5281/zenodo.12345', { fetchFn: dataciteFetch });
+    assert.equal(res2.source, 'datacite');
+    assert.equal(res2.key, 'noether2024open');
+    assert.equal(res2.year, '2024');
+
+    // 3. Keyword search via searchCitations
+    const searchFetch = async (url) => {
+      assert.match(url, /api\.crossref\.org\/works\?query=texbook/);
+      return new Response(
+        JSON.stringify({
+          message: {
+            items: [
+              {
+                DOI: '10.1000/texbook',
+                type: 'book',
+                title: ['The TeXbook'],
+                author: [{ family: 'Knuth', given: 'Donald E.' }],
+                issued: { 'date-parts': [[1984]] },
+                publisher: 'Addison-Wesley',
+              },
+            ],
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+
+    const searchRes = await searchCitations('texbook', { fetchFn: searchFetch });
+    assert.equal(searchRes.mode, 'search');
+    assert.equal(searchRes.results.length, 1);
+    assert.equal(searchRes.results[0].key, 'knuth1984texbook');
   });
 });

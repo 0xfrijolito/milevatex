@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { LATEX_TEMPLATES } from '../src/templates.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -328,6 +329,21 @@ async function main() {
       expectSuccess: true,
       minPdfBytes: 10_000,
     },
+    ...LATEX_TEMPLATES.map((tpl) => {
+      const files = {};
+      for (const [name, content] of Object.entries(tpl.files)) {
+        files[name] = { type: 'text', content };
+      }
+      const hasBib = Object.keys(tpl.files).some((n) => /\.bib$/i.test(n));
+      return {
+        label: `[template] ${tpl.id}`,
+        mainFile: tpl.mainFile || 'main.tex',
+        files,
+        expectSuccess: true,
+        assertNoBibtexFailure: hasBib,
+        minPdfBytes: 8_000,
+      };
+    }),
     ...texFixtures.map((filename) => ({
       label: filename,
       mainFile: filename,
@@ -463,7 +479,7 @@ async function main() {
 
   console.log('-'.repeat(header.length));
   console.log(
-    `Summary: ${rows.length - failedCount}/${rows.length} passed (${texFixtures.length} geometry chapters + starter doc + multi-file/bib/png + negative test)`
+    `Summary: ${rows.length - failedCount}/${rows.length} passed (${LATEX_TEMPLATES.length} templates + ${texFixtures.length} geometry chapters + starter doc + multi-file/bib/png + negative test)`
   );
 
   if (failedCount > 0) {

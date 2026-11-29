@@ -6,12 +6,15 @@ import {
   parseSignalingUrls,
 } from './collaboration.js';
 import { createCompilerBridge } from './compiler-bridge.js';
+import { applyTemplateToCollab } from './templates.js';
+import { createCitationsController } from './ui/citations.js';
 import { createDrawerController } from './ui/drawer.js';
 import { createEditorController } from './ui/editor.js';
 import { createExplorerController } from './ui/explorer.js';
 import { createFrontpageController } from './ui/frontpage.js';
 import { createLayoutController } from './ui/layout.js';
 import { createSettingsController } from './ui/settings.js';
+import { createTemplatesController } from './ui/templates.js';
 import { copyTextToClipboard, createToastManager } from './ui/utils.js';
 
 const APP_DEFAULT_TITLE = 'Web LaTeX — Collaborative Client-Side LaTeX Editor';
@@ -136,13 +139,18 @@ function bootstrap() {
 
   let editor = null;
   let explorer = null;
+  let citations = null;
 
   const settings = createSettingsController({
     elements: {
       workspaceEl,
       activityFilesBtn: document.getElementById('activity-files'),
+      activityTemplatesBtn: document.getElementById('activity-templates'),
+      activityCitationsBtn: document.getElementById('activity-citations'),
       activityRoomBtn: document.getElementById('activity-room'),
       sidebarPanelFiles: document.getElementById('sidebar-panel-files'),
+      sidebarPanelTemplates: document.getElementById('sidebar-panel-templates'),
+      sidebarPanelCitations: document.getElementById('sidebar-panel-citations'),
       sidebarPanelRoom: document.getElementById('sidebar-panel-room'),
       sidebarBackdropEl: document.getElementById('sidebar-backdrop'),
       userNameInput: document.getElementById('input-user-name'),
@@ -172,6 +180,9 @@ function bootstrap() {
     },
     onClearLocalRooms: () => {
       frontpage.clearAllRecentRooms?.();
+    },
+    onCitationsPanelOpen: () => {
+      citations?.refreshLocalBibliography(activeSession);
     },
     showToast,
   });
@@ -255,6 +266,74 @@ function bootstrap() {
       }
       editor.jumpToLine(file, line);
     },
+  });
+
+  createTemplatesController({
+    elements: {
+      templatesSearchInput: document.getElementById('templates-search-input'),
+      templatesCategoriesEl: document.getElementById('templates-categories'),
+      templatesListEl: document.getElementById('templates-list'),
+      templatesCountEl: document.getElementById('templates-count-badge'),
+      frontpageTemplatesGridEl: document.getElementById('fp-templates-grid'),
+    },
+    getActiveSession: () => activeSession,
+    onApplyComplete: (template) => {
+      const session = activeSession;
+      if (!session) return;
+      session.compileTarget = template.mainFile || DEFAULT_MAIN_FILE;
+      editor.openFile(session.compileTarget);
+      const files = session.collab.listFiles();
+      const peers = session.collab.getPeers();
+      syncCompileTargetOptions(session, files);
+      explorer.renderFileList(files, peers);
+      editor.renderTabs(peers);
+      citations?.refreshLocalBibliography(session);
+    },
+    onCreateRoomWithTemplate: (template) => {
+      navigateToCreateRoom(template);
+    },
+    onMobileCloseSidebar: () => {
+      if (layout.isMobileViewport()) {
+        settings.closeSidebar?.();
+      }
+    },
+    showToast,
+  });
+
+  citations = createCitationsController({
+    elements: {
+      citationsForm: document.getElementById('citations-search-form'),
+      citationsQueryInput: document.getElementById('citations-query-input'),
+      citationsSearchBtn: document.getElementById('btn-citations-search'),
+      citationsTargetBibSelect: document.getElementById('citations-target-bib'),
+      citationsStatusEl: document.getElementById('citations-status'),
+      citationsResultsListEl: document.getElementById('citations-results-list'),
+      citationsLocalCountEl: document.getElementById('citations-local-count'),
+      citationsLocalFilterInput: document.getElementById('citations-local-filter'),
+      citationsLocalListEl: document.getElementById('citations-local-list'),
+    },
+    getActiveSession: () => activeSession,
+    onInsertCite: (citeCommand) => {
+      if (layout.isMobileViewport()) {
+        layout.setMobilePane('editor');
+      }
+      if (activeSession && /\.bib$/i.test(activeSession.activeFile)) {
+        editor.openFile(activeSession.compileTarget || DEFAULT_MAIN_FILE);
+      }
+      return editor.insertAtCursor(citeCommand);
+    },
+    onOpenBibFile: (bibFile) => {
+      if (layout.isMobileViewport()) {
+        layout.setMobilePane('editor');
+      }
+      editor.openFile(bibFile);
+    },
+    onMobileCloseSidebar: () => {
+      if (layout.isMobileViewport()) {
+        settings.closeSidebar?.();
+      }
+    },
+    showToast,
   });
 
   const swReadyPromise = Promise.resolve(settings.registerServiceWorker());
@@ -713,6 +792,7 @@ function bootstrap() {
 
     editor.cleanupDom();
     explorer.cleanupDom();
+    citations?.cleanup();
     if (peersAvatarsEl) peersAvatarsEl.textContent = '';
     if (mobilePeersBadgeEl) mobilePeersBadgeEl.textContent = '1';
 
@@ -745,7 +825,7 @@ function bootstrap() {
     window.scrollTo(0, 0);
   }
 
-  function enterRoom(roomId, { isNewRoom = false } = {}) {
+  function enterRoom(roomId, { isNewRoom = false, template = null } = {}) {
     if (activeSession && activeSession.roomId === roomId) {
       currentView = 'room';
       if (frontpageEl) frontpageEl.hidden = true;
@@ -768,8 +848,22 @@ function bootstrap() {
     const collab = initCollaboration({
       roomId,
       isNewRoom,
+      ...(template?.files?.[DEFAULT_MAIN_FILE]
+        ? { initialMainTex: template.files[DEFAULT_MAIN_FILE] }
+        : {}),
       ...(CONFIGURED_SIGNALING_URLS.length > 0 ? { signaling: CONFIGURED_SIGNALING_URLS } : {}),
     });
+
+    if (template) {
+      try {
+        applyTemplateToCollab(collab, template, { clearExistingAux: false });
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to initialize template files',
+          'error'
+        );
+      }
+    }
 
     frontpage.recordRecentRoom(collab.roomId);
 
@@ -881,6 +975,7 @@ function bootstrap() {
       const peers = collab.getPeers();
       editor.renderTabs(peers);
       explorer.renderFileList(files, peers);
+      citations?.refreshLocalBibliography(session);
     });
 
     session.unsubPeers = collab.observePeers((peers) => {
@@ -903,21 +998,26 @@ function bootstrap() {
     editor.renderTabs(initialPeers);
     explorer.renderFileList(initialFiles, initialPeers);
     syncCompileTargetOptions(session, initialFiles);
+    citations?.refreshLocalBibliography(session);
     renderPeers(initialPeers);
     renderConnectionStatus(collab.getConnectionStatus());
     renderWasmStatus();
     renderWasmProgress();
     editor.updateCursorStatus(session.mainEditorView);
 
+    if (template) {
+      showToast(`Created room with "${template.name}" template`, 'success');
+    }
+
     if (settings.isCoreCached()) {
       ensureCompilerWarm();
     }
   }
 
-  function navigateToCreateRoom() {
+  function navigateToCreateRoom(template = null) {
     const roomId = generateRoomId();
     window.history.pushState({ view: 'room', roomId }, '', `#${roomId}`);
-    enterRoom(roomId, { isNewRoom: true });
+    enterRoom(roomId, { isNewRoom: true, template });
   }
 
   function navigateToExistingRoom(roomId) {

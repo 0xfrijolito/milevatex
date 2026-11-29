@@ -55,13 +55,18 @@ export function createSettingsController({
   onCacheStateChange,
   onThemeChange,
   onClearLocalRooms,
+  onCitationsPanelOpen,
   showToast,
 }) {
   const {
     workspaceEl,
     activityFilesBtn,
+    activityTemplatesBtn,
+    activityCitationsBtn,
     activityRoomBtn,
     sidebarPanelFiles,
+    sidebarPanelTemplates,
+    sidebarPanelCitations,
     sidebarPanelRoom,
     sidebarBackdropEl,
     userNameInput,
@@ -166,16 +171,20 @@ export function createSettingsController({
   function applySidebarClasses() {
     workspaceEl?.classList.toggle('is-sidebar-collapsed', sidebarCollapsed);
 
-    const filesActive = !sidebarCollapsed && activeSidebarPanel === 'files';
-    const roomActive = !sidebarCollapsed && activeSidebarPanel === 'room';
+    const panels = [
+      ['files', activityFilesBtn, sidebarPanelFiles],
+      ['templates', activityTemplatesBtn, sidebarPanelTemplates],
+      ['citations', activityCitationsBtn, sidebarPanelCitations],
+      ['room', activityRoomBtn, sidebarPanelRoom],
+    ];
 
-    activityFilesBtn?.classList.toggle('is-active', filesActive);
-    activityFilesBtn?.setAttribute('aria-pressed', String(filesActive));
-    activityRoomBtn?.classList.toggle('is-active', roomActive);
-    activityRoomBtn?.setAttribute('aria-pressed', String(roomActive));
+    for (const [key, btn, panelEl] of panels) {
+      const isActive = !sidebarCollapsed && activeSidebarPanel === key;
+      btn?.classList.toggle('is-active', isActive);
+      btn?.setAttribute('aria-pressed', String(isActive));
+      if (panelEl) panelEl.hidden = !isActive;
+    }
 
-    if (sidebarPanelFiles) sidebarPanelFiles.hidden = !filesActive;
-    if (sidebarPanelRoom) sidebarPanelRoom.hidden = !roomActive;
     if (sidebarBackdropEl) sidebarBackdropEl.hidden = sidebarCollapsed;
   }
 
@@ -336,6 +345,13 @@ export function createSettingsController({
 
   // Bind events
   activityFilesBtn?.addEventListener('click', () => setSidebarState('files'));
+  activityTemplatesBtn?.addEventListener('click', () => setSidebarState('templates'));
+  activityCitationsBtn?.addEventListener('click', () => {
+    setSidebarState('citations');
+    if (!sidebarCollapsed && activeSidebarPanel === 'citations') {
+      onCitationsPanelOpen?.();
+    }
+  });
   activityRoomBtn?.addEventListener('click', () => {
     setSidebarState('room');
     if (!sidebarCollapsed && activeSidebarPanel === 'room') {

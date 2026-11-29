@@ -179,6 +179,15 @@
           </div>
         </section>
 
+        <!-- CLASSIC LATEX TEMPLATES GALLERY -->
+        <section class="fp-section" aria-label="Classic LaTeX Templates">
+          <div class="fp-section-header">
+            <h2 class="fp-section-title">CLASSIC TEMPLATES</h2>
+            <span class="fp-section-tag">1-CLICK STARTERS // COMPILES IN WASM</span>
+          </div>
+          <div id="fp-templates-grid" class="fp-templates-grid"></div>
+        </section>
+
         <!-- CORE ARCHITECTURE PILLARS -->
         <section class="fp-section" aria-label="Core Architecture Pillars">
           <div class="fp-section-header">
@@ -415,6 +424,34 @@
             </svg>
           </button>
           <button
+            id="activity-templates"
+            class="activity-btn"
+            type="button"
+            title="LaTeX Templates Explorer"
+            aria-label="LaTeX Templates Explorer"
+            aria-pressed="false"
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="3" y="3" width="6" height="6" />
+              <rect x="11" y="3" width="6" height="6" />
+              <rect x="3" y="11" width="6" height="6" />
+              <rect x="11" y="11" width="6" height="6" />
+            </svg>
+          </button>
+          <button
+            id="activity-citations"
+            class="activity-btn"
+            type="button"
+            title="Citations &amp; DOI Lookup"
+            aria-label="Citations &amp; DOI Lookup"
+            aria-pressed="false"
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M4.5 3.5h9l2 2v11h-11v-13z" />
+              <path d="M7.5 8h5M7.5 11h5M7.5 14h3" />
+            </svg>
+          </button>
+          <button
             id="activity-room"
             class="activity-btn"
             type="button"
@@ -481,6 +518,107 @@
 
             <div id="sidebar-drop-hint" class="sidebar-footer-hint">
               Drop files or .zip here (2 MB/file, 6 MB room)
+            </div>
+          </div>
+
+          <!-- TEMPLATES EXPLORER PANEL -->
+          <div id="sidebar-panel-templates" class="sidebar-panel" hidden>
+            <div class="sidebar-header">
+              <span class="sidebar-title">TEMPLATES</span>
+              <span id="templates-count-badge" class="count-badge">7</span>
+            </div>
+            <div class="templates-controls">
+              <input
+                id="templates-search-input"
+                class="inline-input"
+                type="search"
+                placeholder="Filter templates..."
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="Filter LaTeX templates"
+              />
+              <div
+                id="templates-categories"
+                class="template-cat-bar"
+                role="group"
+                aria-label="Template categories"
+              ></div>
+            </div>
+            <ul id="templates-list" class="templates-list" aria-label="LaTeX Templates"></ul>
+          </div>
+
+          <!-- CITATIONS & DOI LOOKUP PANEL -->
+          <div id="sidebar-panel-citations" class="sidebar-panel" hidden>
+            <div class="sidebar-header">
+              <span class="sidebar-title">CITATIONS / DOI</span>
+              <span class="count-badge" title="Powered by Crossref, DataCite &amp; doi.org">API</span>
+            </div>
+            <div class="citations-body">
+              <form id="citations-search-form" class="citations-search-form" novalidate>
+                <label class="settings-label" for="citations-query-input">
+                  DOI OR PAPER TITLE / AUTHOR
+                </label>
+                <div class="citations-search-row">
+                  <input
+                    id="citations-query-input"
+                    class="inline-input"
+                    type="text"
+                    placeholder="10.1145/3290605.3300233 or title"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button id="btn-citations-search" class="btn-mini btn-mini--accent" type="submit">
+                    LOOKUP
+                  </button>
+                </div>
+                <div class="citations-target-row">
+                  <label class="settings-label" for="citations-target-bib">TARGET .BIB</label>
+                  <select
+                    id="citations-target-bib"
+                    class="preview-target-select citations-bib-select"
+                    aria-label="Target BibTeX file"
+                  >
+                    <option value="refs.bib">refs.bib (auto-create)</option>
+                  </select>
+                </div>
+              </form>
+
+              <div
+                id="citations-status"
+                class="citations-status"
+                role="status"
+                aria-live="polite"
+                hidden
+              ></div>
+
+              <ul
+                id="citations-results-list"
+                class="citations-results-list"
+                aria-label="DOI search results"
+              ></ul>
+
+              <div class="citations-local-section">
+                <div class="project-section-bar citations-local-bar">
+                  <span class="project-section-label">PROJECT .BIB ENTRIES</span>
+                  <span id="citations-local-count" class="count-badge">0</span>
+                </div>
+                <div class="citations-local-filter-wrap">
+                  <input
+                    id="citations-local-filter"
+                    class="inline-input"
+                    type="search"
+                    placeholder="Filter project citations..."
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-label="Filter project bibliography entries"
+                  />
+                </div>
+                <ul
+                  id="citations-local-list"
+                  class="citations-local-list"
+                  aria-label="Project BibTeX entries"
+                ></ul>
+              </div>
             </div>
           </div>
 
