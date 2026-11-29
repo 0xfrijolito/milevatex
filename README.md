@@ -16,21 +16,24 @@
 
 ## Core Features
 
-- **Real-Time Collaboration & Hardened Relay (`CloudflareWsProvider` + `CollabRoom`)** — Powered by [Yjs](https://yjs.dev/) and `y-codemirror.next` with `#room-xxxxxxxx` hash routing and a landing frontpage to create, join, or revisit recent rooms. In production, rooms synchronize across devices over a Cloudflare Durable Object (`CollabRoom` using the WebSocket Hibernation API) with automatic `> 512 KiB` binary frame chunking, per-socket rate limiting (**120 msg/s** and **4 MiB/s** byte cap), `clientId` spoofing protection, explicit `1008`/`1009` close-code error surfacing, optional `ALLOWED_ORIGINS` origin allowlisting, and zero server-side database writes. Locally or offline, `y-webrtc` + `BroadcastChannel` seamlessly syncs same-browser tabs (plus optional custom `wss://` WebRTC signaling servers).
-- **Collaborative Multi-File Workspace, Folder Tree & `.zip` Import/Export** — Create, upload, inline-rename, and delete project files (`.tex`, `.bib`, `.sty`, `.cls`, images, and binary assets) with a **2 MiB per-file** cap and **6 MiB total room quota** (`MAX_ROOM_TOTAL_BYTES`). Nested paths (e.g., `sections/intro.tex`) group under a collapsible folder tree in the Explorer sidebar. All text files are backed by collaborative `Y.Text` instances for live multi-cursor editing, while remote peers' active files appear as colored presence dots on editor tabs and Explorer rows. Upload/drop `.zip` archives to import multi-file projects, or export the entire workspace + latest compiled PDF into `project.zip` (lazy-loaded via `jszip`).
-- **CodeMirror 6 Authoring + Find & Replace** — Custom LaTeX syntax highlighting, built-in **Find & Replace** (`Ctrl+F` / `Ctrl+H`) via `@codemirror/search`, preserved per-tab cursor/scroll state when switching auxiliary files, inline diagnostic gutter markers, and live theme reconfiguration without remounting the editor.
+- **Real-Time Collaboration, Hardened Relay & Optional E2E Encryption (`CloudflareWsProvider` + `CollabRoom`)** — Powered by [Yjs](https://yjs.dev/) and `y-codemirror.next` with `#room-xxxxxxxx` hash routing and a landing frontpage to create, join, or revisit recent rooms. In production, rooms synchronize across devices over a Cloudflare Durable Object (`CollabRoom` using the WebSocket Hibernation API) with automatic `> 512 KiB` binary frame chunking, per-socket rate limiting (**120 msg/s** and **4 MiB/s** byte cap), `clientId` spoofing protection, explicit `1008`/`1009` close-code error surfacing, optional `ALLOWED_ORIGINS` origin allowlisting, and zero server-side database writes. Enable **End-to-End Encrypted Rooms** (`#room-xxxxxxxx!k=...`) using zero-dependency Web Crypto **AES-256-GCM** (`src/crypto.js`): sync and awareness payloads are encrypted client-side before transport and the room key remains strictly inside the URL fragment (never transmitted to HTTP servers and completely opaque to the Cloudflare Durable Object). Locally or offline, `y-webrtc` + `BroadcastChannel` seamlessly syncs same-browser tabs (plus optional custom `wss://` WebRTC signaling servers).
+- **Collaborative Multi-File Workspace, Live Document Outline & `.zip` Import/Export** — Create, upload, inline-rename, individually download (`↓`), and delete project files (`.tex`, `.bib`, `.sty`, `.cls`, images, and binary assets) with a **2 MiB per-file** cap and **6 MiB total room quota** (`MAX_ROOM_TOTAL_BYTES`). Nested paths (e.g., `sections/intro.tex`) group under a collapsible folder tree in the Explorer sidebar alongside a **Live Document Outline** (`\chapter`, `\section`, `\subsection`) with click-to-jump navigation and active-section tracking. All text files are backed by collaborative `Y.Text` instances for live multi-cursor editing, while remote peers' active files appear as colored presence dots on editor tabs and Explorer rows. Upload/drop `.zip` archives to import multi-file projects, or export the entire workspace + latest compiled PDF into `project.zip` (lazy-loaded via `jszip`).
+- **Pro CodeMirror 6 Authoring, Contextual Autocompletion & Formatting Toolbar** — Custom LaTeX syntax highlighting, **project-aware contextual autocompletion** (`@codemirror/autocomplete`) for `\cite` (live `.bib` keys), `\ref`/`\eqref` (project `\label`s), `\includegraphics` (workspace images/PDFs), `\input`/`\include` (`.tex` files), and `\bibliography` (`.bib` stems), built-in **Find & Replace** (`Ctrl+F` / `Ctrl+H`) via `@codemirror/search`, preserved per-tab cursor/scroll state, and inline diagnostic gutter markers. Includes a collapsible **Editor Formatting Toolbar** (`Ctrl+/` line comment toggle, bold, italic, code, section, equation, list), categorized **Math Symbols** palette, interactive **`booktabs` Table Wizard**, **Clipboard Image Paste** (`Ctrl+V` saves pasted images into `figures/` and inserts a `figure` snippet), **Keyboard Shortcuts modal** (`?`), live **LaTeX Word Counter** in the status bar, and persisted **Editor Preferences** (font size, word wrap, and spellcheck) that reconfigure live without remounting.
+- **Local Snapshot History & Real-Time Collaborative Comments** — Save manual or post-compile automatic workspace snapshots locally in IndexedDB (`web-latex-snapshots`, up to 25 per room) with a built-in **line-by-line diff preview** and one-click **Restore** (`src/snapshots.js`). Coordinate with collaborators in the **Comments** sidebar backed by a real-time shared `Y.Array('comments')`, complete with optional `file:line` jump links, open/all filtering, unread/open badge counts, and resolve/reopen controls.
 - **Classic LaTeX Templates Explorer** — Built-in gallery (available both on the landing frontpage and in the editor Activity Bar) with 7 classic ready-to-compile templates (**Academic Article**, **AMS Math Paper**, **Thesis / Report**, **Homework / Problem Set**, **Academic CV**, **Formal Letter**, and **16:9 Widescreen Slides**), category filters, search, one-click **Apply to Room**, or **New Room** creation.
 - **DOI Citation Lookup & BibTeX Inserter** — Dedicated **Citations / DOI** sidebar connected directly to public CORS-enabled scholarly APIs (**Crossref REST API**, **DataCite REST API**, and **`doi.org`** BibTeX content negotiation — zero API keys required). Paste a DOI (or search by title/author), preview clean BibTeX, append deduplicated entries to any workspace `.bib` file (auto-creating `refs.bib` if needed), and insert `\cite{key}` directly at the editor cursor, alongside a live filterable list of all existing project `.bib` citations.
 - **Offline IndexedDB Room Persistence & Cleanup** — `src/persistence.js` automatically saves each room's Yjs document state in IndexedDB (`web-latex-rooms`) with debounced snapshots, `Ctrl+S` immediate local flush, and flushes on tab hide/close so edits survive reloads and offline sessions. Removing a room from Recent Rooms (or evicting older rooms past the history cap) deletes its IndexedDB snapshot (`deletePersistedRoom`), and Settings provides a one-click **Clear Local Rooms** action (`clearAllPersistedRooms`).
-- **100% Client-Side `pdflatex` + BibTeX (BusyTeX WASM)** — Runs precompiled BusyTeX (`busytex.wasm`) inside an isolated ES Module Web Worker (`src/worker.js`) over Emscripten's in-memory filesystem (`MEMFS`) with Transferable `Uint8Array` payloads. Triggered strictly on demand (**Compile** or `Ctrl+Enter`, never on keystroke), supporting:
+- **100% Client-Side `pdflatex` + BibTeX (BusyTeX WASM)** — Runs precompiled BusyTeX (`busytex.wasm`) inside an isolated ES Module Web Worker (`src/worker.js`) over Emscripten's in-memory filesystem (`MEMFS`) with Transferable `Uint8Array` payloads. Triggered on demand (**Compile** or `Ctrl+Enter`) or via optional debounced **Auto-Compile**, supporting:
   - `-file-line-error` flags for accurate multi-file `file:line` error reporting alongside classic TeX `! ` diagnostics.
-  - Automatic multi-pass `pdflatex` reruns (up to 3 passes) to stabilize cross-references, TOCs, and citations.
+  - Automatic multi-pass `pdflatex` reruns (up to 3 passes) to stabilize cross-references, TOCs, and citations, plus an optional **Fast Draft Mode** (single pass skipping BibTeX and reruns for rapid iteration).
+  - Real BusyTeX **SyncTeX** (`-synctex=-1`) index generation (`src/synctex.js`) enabling forward (`Ctrl+Shift+J` / toolbar **Sync → PDF**) and backward (**`← Code`**) navigation between editor lines and PDF pages.
+  - Optional **Partial PDF Preview** on non-fatal compilation errors whenever BusyTeX still emits a valid `%PDF-` artifact.
   - Automatic BibTeX passes via BusyTeX's built-in `bibtex8` engine whenever `.bib` files and `\bibdata{...}` are detected, plus a helpful warning when `biblatex`/`biber` is detected (suggesting `backend=bibtex` or classic BibTeX).
   - Selectable root `.tex` compile target so multi-file projects can build any `.tex` file directly.
   - Structured `.log` parsing with inline CodeMirror diagnostic gutter markers and a collapsible Problems/Raw Log drawer.
   - Cancel and timeout protection (`45s` compile timeout applied strictly to compilation execution after WASM initialization completes).
-- **Bundled TeX Live 2023 + Extra Packages** — Ships with `texlive-basic.data` plus an extra package archive (`texlive-extra.tar.gz`) supporting real-world academic and mathematical documents out of the box, including `microtype`, `tikz`, `pgf`, `tcolorbox`, `mathtools`, `babel-spanish` (`spanish.ldf`), `booktabs`, `enumitem`, and `xcolor`.
-- **Native PDF Preview Toolbar, Live `Stale` Badge & Responsive Layout** — Displays compiled PDFs via browser-native `blob:` URLs with automatic `URL.revokeObjectURL()` cleanup, a live **`Stale`** badge whenever edits occur after the last successful build, a flat preview toolbar offering **Download PDF** and **Open PDF** (new-tab fallback for mobile browsers like iOS Safari and Android Chrome), a resizable split pane with persisted ratio, and a responsive mobile layout with Editor/PDF switching and a compact peer-count badge.
+- **Bundled TeX Live 2023 + Phase 2 Dynamic TeX Package CDN** — Ships with `texlive-basic.data` plus an extra package archive (`texlive-extra.tar.gz`) supporting real-world academic and mathematical documents out of the box, including `microtype`, `tikz`, `pgf`, `tcolorbox`, `mathtools`, `babel-spanish` (`spanish.ldf`), `booktabs`, `enumitem`, and `xcolor`. Optionally configure **`VITE_TEXMF_CDN_URL`** (or set a CDN URL in Settings) to enable **Phase 2 dynamic TeX package resolution** (`src/package-resolver.js`): missing `.sty`/`.cls` packages are resolved against a remote TeX Live `ls-R` index (e.g., on Cloudflare R2), injected into `MEMFS`, and cached offline in IndexedDB (`web-latex-texmf-cache`) with cache inspection and clearing in Settings.
+- **Enhanced PDF Preview, SyncTeX Navigation, Live `Stale` Badge & Responsive Layout** — Displays compiled PDFs via browser-native `blob:` URLs with automatic `URL.revokeObjectURL()` cleanup, preserved **page and zoom controls** (`Prev`/`Next` page navigation and `auto`/`page-fit`/`75%`–`150%` zoom persisted across recompiles), **`← Code`** backward SyncTeX jump, a live **`Stale`** badge whenever edits occur after the last successful build, **Download PDF** and **Open PDF** actions (with a mobile-friendly banner/new-tab fallback for iOS Safari and Android Chrome), a resizable split pane with persisted ratio, and a responsive mobile layout with Editor/PDF switching and a compact peer-count badge.
 - **True Offline App Shell + WASM Service Worker Caching & Download Progress** — `public/sw.js` caches both the App Shell (`web-latex-shell-v1`: network-first HTML navigation + stale-while-revalidate production assets) and `/wasm/*` bundles (`web-latex-wasm-v2`: cache-first for same-origin and cross-origin CORS hosts such as Cloudflare R2) so the app reloads offline and the ~133 MB WebAssembly + TeX Live bundle downloads once per browser. Cold-start compilation coordinates with Service Worker activation and streams live download progress (percentage and byte counters) in the preview pane and status bar.
 - **Solarized Light & Solarized Dark Flat / Brutalist UI (100% Offline Fonts)** — VS Code-inspired 3-pane CSS Grid workspace supporting both official **Solarized Light** and **Solarized Dark** themes with an **Auto / Light / Dark** switcher following `prefers-color-scheme` (backed by a synchronous no-flash inline boot script), persisted structural border weights (`--border-width`), strictly **zero `box-shadow`**, and **100% offline local/system font stacks** with zero external Google Fonts requests.
 
@@ -38,45 +41,52 @@
 
 ## Project Structure
 
-Web LaTeX keeps a flat, framework-free ES module layout with clean boundaries between UI controllers, CRDT sync, IndexedDB persistence, Cloudflare Durable Objects relay, WASM compilation, caching, and export:
+Web LaTeX keeps a flat, framework-free ES module layout with clean boundaries between UI controllers, CRDT sync, E2E crypto, local snapshot history, IndexedDB persistence, Cloudflare Durable Objects relay, WASM compilation, SyncTeX, dynamic package resolution, caching, and export:
 
 ```text
 web-latex/
-├── index.html                  # Frontpage + 3-pane VS Code-inspired editor shell + no-flash theme boot
+├── index.html                  # Frontpage (with E2E room launcher) + 3-pane editor shell + toolbar, modals & theme boot
 ├── style.css                   # Solarized Light & Solarized Dark Flat / Brutalist CSS3 (zero box-shadow)
 ├── src/
-│   ├── main.js                 # App entry point, room lifecycle, compile/export wiring, URL hash routing
-│   ├── collaboration.js        # Y.Doc state, 6 MiB room quota, Y.Text multi-file sync, CloudflareWsProvider, activeFile awareness
+│   ├── main.js                 # App entry point, E2E hash routing, auto-compile, SyncTeX, PDF state, paste-image & snapshots wiring
+│   ├── collaboration.js        # Y.Doc state, 6 MiB room quota, Y.Text multi-file sync, Y.Array comments, E2E CloudflareWsProvider
+│   ├── crypto.js               # Zero-dependency Web Crypto AES-256-GCM room key derivation, frame cipher & #room!k= hash helpers
+│   ├── snapshots.js            # Local IndexedDB snapshot history (web-latex-snapshots), line-by-line diff & workspace restore
 │   ├── persistence.js          # Offline IndexedDB room snapshot persistence & cleanup (delete/list/clear)
 │   ├── wasm-utils.js           # Shared WASM base URL normalization and Service Worker cache status helpers
-│   ├── compiler-bridge.js      # Main-thread Web Worker manager, Blob URL lifecycle, cancel/timeout, progress & telemetry
+│   ├── synctex.js              # Pure JS SyncTeX (-synctex=-1) parser with forwardSync and backwardSync lookups
+│   ├── package-resolver.js     # Phase 2 dynamic TeX package CDN resolver (ls-R index + IndexedDB web-latex-texmf-cache)
+│   ├── latex-intel.js          # Document outline parser, project \label extractor, LaTeX word counter, booktabs & math symbols
+│   ├── compiler-bridge.js      # Main-thread Web Worker manager, draft/partial-PDF/SyncTeX/CDN options, Blob URL & telemetry
 │   ├── exporter.js             # Lazy-loaded JSZip workspace + compiled PDF bundler
 │   ├── templates.js            # Curated classic LaTeX templates catalog & workspace applier
 │   ├── citations.js            # Public DOI/title scholarly API lookup (Crossref/DataCite/doi.org) & BibTeX parser
-│   ├── worker.js               # Isolated Web Worker running BusyTeX WASM, bibtex8, -file-line-error pdflatex, log parser
+│   ├── worker.js               # Isolated Web Worker running BusyTeX WASM, bibtex8, SyncTeX, partial PDF, CDN resolver & log parser
 │   └── ui/
 │       ├── citations.js        # Citations & DOI lookup sidebar controller + live project .bib browser
 │       ├── drawer.js           # Collapsible Problems & Raw Log output drawer with jump-to-line
-│       ├── editor.js           # CodeMirror 6, Find & Replace, Solarized Light/Dark themes, Yjs binding, peer dots
-│       ├── explorer.js         # Folder-tree Explorer sidebar (create, upload/.zip import, inline rename, delete, peer dots)
-│       ├── frontpage.js        # Landing frontpage, room creation/joining, Recent Rooms list & IndexedDB eviction
+│       ├── editor.js           # CodeMirror 6, contextual autocomplete, Ctrl+/ comments, image paste, live prefs & Find/Replace
+│       ├── explorer.js         # Folder-tree Explorer (upload/.zip, rename, download, delete, peer dots) + live Document Outline
+│       ├── frontpage.js        # Landing frontpage, E2E encrypted room creation/joining, Recent Rooms & IndexedDB eviction
+│       ├── history-comments.js # Local Snapshot History (diff/restore) & real-time Collaborative Comments (file:line jump) panels
 │       ├── layout.js           # Resizable split pane (persisted ratio) & responsive mobile Editor/PDF switcher
-│       ├── settings.js         # Theme switcher (Auto/Light/Dark), identity, --border-width, SW cache & local room cleanup
+│       ├── settings.js         # 6-panel switcher, theme, editor/compiler prefs, TeX CDN cache, SW cache & room cleanup
 │       ├── templates.js        # Frontpage & sidebar LaTeX Templates Explorer controller
+│       ├── toolbar.js          # Formatting toolbar, Math Symbols popover, booktabs Table Wizard & Keyboard Shortcuts modal (?)
 │       └── utils.js            # Shared file-type helpers, clipboard, localStorage wrappers, and dismissible toasts
 ├── worker/
-│   └── index.js                # Cloudflare Worker (security headers + static assets) & CollabRoom Durable Object
+│   └── index.js                # Cloudflare Worker (security headers + static assets) & CollabRoom DO (incl. MSG_ENCRYPTED relay)
 ├── public/
 │   ├── sw.js                   # Offline Service Worker (web-latex-shell-v1 App Shell + web-latex-wasm-v2 WASM cache)
 │   ├── _headers                # Cloudflare static asset cache (/assets/*, /wasm/*) & security headers
 │   └── wasm/                   # Local WASM + TeX Live assets (gitignored; .gitkeep tracked)
 ├── scripts/
 │   ├── test-unit.mjs           # Zero-dependency Node built-in unit test suite (node --test)
-│   ├── test-latex-fixtures.mjs # Automated 10-fixture headless WASM pdflatex + BibTeX integration test suite
+│   ├── test-latex-fixtures.mjs # Automated headless WASM pdflatex + BibTeX integration test suite
 │   └── upload-wasm-r2.mjs      # Cloudflare R2 uploader for public/wasm/* with MIME & revalidating cache headers
 ├── .github/workflows/
 │   └── ci.yml                  # GitHub Actions CI (npm ci, syntax check, unit tests, production build, dist check)
-├── latex-test-files/           # 7 real-world Algebraic Geometry chapters (.tex test fixtures)
+├── latex-test-files/           # Real-world Algebraic Geometry chapters (.tex test fixtures)
 ├── .env.example                # Documented Vite build-time environment variable template
 ├── DEPLOY.md                   # Step-by-step Cloudflare Workers + Durable Objects + R2 deployment guide
 ├── SPEC.md                     # Original MVP architectural specification (historical reference)
@@ -147,6 +157,7 @@ Configure build-time Vite environment variables in `.env.local` (see [`.env.exam
 | `VITE_WASM_BASE_URL` | No | `./wasm/` | Base URL serving the 5 BusyTeX / TeX Live assets (e.g., `https://<your-r2-domain>/wasm/`). When set to an `http(s)://` URL, `vite.config.js` automatically excludes `dist/wasm/` from production builds. |
 | `VITE_WS_BASE_URL` | No | Auto same-origin `wss://<host>` on non-localhost; disabled on `localhost` | Base WebSocket URL for the Cloudflare Durable Object `CollabRoom` endpoint (`/ws/<roomId>`). Can also be overridden per-session with `?ws=wss://...` or disabled with `?ws=0`. |
 | `VITE_SIGNALING_URL` | No | *(empty)* | Optional comma-separated `wss://` WebRTC signaling server URL(s) for `y-webrtc` cross-device fallback. When unset, `y-webrtc` uses `BroadcastChannel` for instant same-browser tab sync with zero failing WebSocket retries. Can also be set via `?signaling=wss://...`. |
+| `VITE_TEXMF_CDN_URL` | No | *(empty — disabled)* | Optional base URL for Phase 2 dynamic TeX package resolution (e.g., `https://<your-r2-domain>/texmf/`). Missing `.sty`/`.cls` packages are resolved against `${VITE_TEXMF_CDN_URL}ls-R` (with direct filename fallback) and cached offline in IndexedDB (`web-latex-texmf-cache`). Can also be overridden or cleared at runtime in Settings. |
 
 ### Cloudflare Worker Runtime Variables (`worker/index.js`)
 
@@ -203,8 +214,8 @@ For a complete step-by-step deployment walkthrough (including custom domains and
 Web LaTeX runs on **Cloudflare Workers + Durable Objects (`CollabRoom`) + Cloudflare R2**:
 
 1. **Cloudflare Workers Static Assets (`wrangler.jsonc`, `worker/index.js`)** — Serves the lightweight frontend bundle (`dist/`, `< 1 MB`, cleanly split across `codemirror`, `yjs-collab`, and `jszip` vendor chunks) via `env.ASSETS` with security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Strict-Transport-Security`) and cache rules from `public/_headers`.
-2. **Cloudflare Durable Objects (`worker/index.js` — `CollabRoom`)** — Handles real-time Yjs room synchronization over `/ws/<roomId>` using the **WebSocket Hibernation API** (plus a `/api/collab-health` probe). Rooms are ephemeral relays with zero server-side database writes; document state lives in connected peers' Yjs documents (and locally in IndexedDB), protected by `> 512 KiB` binary frame chunking (`WS_MSG_CHUNK`), per-socket message (120/s) + byte (4 MiB/s) rate limits, `clientId` spoofing prevention, 6 MiB room quotas, and optional `ALLOWED_ORIGINS` enforcement.
-3. **Cloudflare R2** — Hosts the ~133 MB BusyTeX WASM and TeX Live bundles with zero egress fees, CORS enabled (`r2-cors.json`), and `Cache-Control: public, max-age=86400, stale-while-revalidate=604800` so unhashed binaries can be updated cleanly while `public/sw.js` caches them locally in `CacheStorage` (`web-latex-wasm-v2`).
+2. **Cloudflare Durable Objects (`worker/index.js` — `CollabRoom`)** — Handles real-time Yjs room synchronization over `/ws/<roomId>` using the **WebSocket Hibernation API** (plus a `/api/collab-health` probe). Rooms are ephemeral relays with zero server-side database writes; document state lives in connected peers' Yjs documents (and locally in IndexedDB), protected by `> 512 KiB` binary frame chunking (`WS_MSG_CHUNK`), optional client-side AES-256-GCM encrypted frames (`MSG_ENCRYPTED`, opaque to the Durable Object), per-socket message (120/s) + byte (4 MiB/s) rate limits, `clientId` spoofing prevention, 6 MiB room quotas, and optional `ALLOWED_ORIGINS` enforcement.
+3. **Cloudflare R2** — Hosts the ~133 MB BusyTeX WASM and TeX Live bundles (plus optional `/texmf/` trees + `ls-R` index for Phase 2 dynamic package resolution) with zero egress fees, CORS enabled (`r2-cors.json`), and `Cache-Control: public, max-age=86400, stale-while-revalidate=604800` so unhashed binaries can be updated cleanly while `public/sw.js` caches them locally in `CacheStorage` (`web-latex-wasm-v2`).
 4. **Offline App Shell & Local Fallback (`public/sw.js` + `BroadcastChannel` + `y-webrtc` + IndexedDB)** — Caches the App Shell (`web-latex-shell-v1`) and WASM assets (`web-latex-wasm-v2`) for true offline reloads, while `BroadcastChannel` + `y-webrtc` + IndexedDB keep local development (`npm run dev`), offline editing, and same-browser tabs synchronized out of the box.
 
 ### Deploying to Cloudflare
@@ -231,7 +242,7 @@ Web LaTeX runs on **Cloudflare Workers + Durable Objects (`CollabRoom`) + Cloudf
 
 Core modules expose clean extension boundaries for future enhancements (see also the original MVP spec in [`SPEC.md`](./SPEC.md)):
 
-- **Dynamic TeX Package CDN Resolution** — `resolveMissingPackageHook()` in `src/worker.js` intercepts missing `.sty`/`.cls` lookups (`ENOENT` in `MEMFS`) so packages can be fetched on demand from Cloudflare R2 via a TeX Live `ls-R` index and cached in IndexedDB.
+- **Dynamic TeX Package CDN Resolution** — `resolveMissingPackageHook()` in `src/worker.js` delegates missing `.sty`/`.cls` lookups (`ENOENT` in `MEMFS`) to `src/package-resolver.js`, resolving packages on demand from any CORS-enabled TeX Live `ls-R` CDN (such as Cloudflare R2 via `VITE_TEXMF_CDN_URL`) and caching them offline in IndexedDB (`web-latex-texmf-cache`).
 - **Pluggable Collaboration Transport** — `initCollaboration()` in `src/collaboration.js` accepts a custom `providerFactory` so alternative Yjs transports or authenticated persistence adapters can be swapped in without modifying CodeMirror or the compiler.
 - **Structured Compilation Telemetry** — `src/compiler-bridge.js` emits standardized `CompilerTelemetryEvent` payloads (`{ status: 'success' | 'error', durationMs, missingPackages, errorType: 'USER_SYNTAX' | 'SYSTEM_WASM' | 'NETWORK' | null }`) separating user LaTeX syntax errors from system or network failures.
 
