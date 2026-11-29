@@ -384,9 +384,13 @@ export function toggleLatexComment(view) {
  * Creates a CodeMirror 6 `CompletionSource` providing project-aware LaTeX completions
  * for `\cite{...}`, `\ref{...}`, `\includegraphics{...}`, `\input{...}`, and `\bibliography{...}`.
  *
+ * Workspace indices (`\cite`, `\ref`, figures, `.tex` inputs, `.bib` stems) are memoized
+ * per collaboration handle and invalidated automatically via `ydoc` transactions so typing
+ * does not re-scan or re-parse unchanged workspace files on every keystroke.
+ *
  * @param {() => any} getActiveSession
  */
-function createLatexProjectCompletions(getActiveSession) {
+export function createLatexProjectCompletions(getActiveSession) {
   const citeRe =
     /\\(?:cite|citep|citet|autocite|textcite|parencite|nocite)\*?(?:\[[^\]]*\])*\{([^}]*)$/;
   const refRe = /\\(?:ref|eqref|pageref|autoref|cref|Cref|vref)\*?\s*\{([^}]*)$/;
@@ -394,20 +398,144 @@ function createLatexProjectCompletions(getActiveSession) {
   const inputRe = /\\(?:input|include)\s*\{([^}]*)$/;
   const bibRe = /\\bibliography\s*\{([^}]*)$/;
 
-  return function latexProjectCompletions(context) {
-    const session = getActiveSession?.();
-    if (!session?.collab) return null;
+  /** @type {WeakMap<object, any>} */
+  const collabCacheMap = new WeakMap();
 
-    const line = context.state.doc.lineAt(context.pos);
-    const textBefore = line.text.slice(0, context.pos - line.from);
-    if (!textBefore || hasUnescapedPercent(textBefore)) return null;
+  function getCollabCacheState(collab) {
+    let state = collabCacheMap.get(collab);
+    if (state) return state;
 
-    // 1. BibTeX citation keys (\cite{...}, comma-separated multi-cite)
-    const citeMatch = citeRe.exec(textBefore);
-    if (citeMatch) {
-      const files = session.collab.listFiles?.() || [];
-      const seenKeys = new Set();
-      const options = [];
+    state = {
+      hasObservers: false,
+      filesVersion: 0,
+      bibVersion: 0,
+      mainTexVersion: 0,
+      auxTexVersion: 0,
+      /** @type {Map<string, number>} */
+      fileVersions: new Map(),
+      citeCache: null,
+      refCache: null,
+      mainLabelsCache: null,
+      auxTexNamesCache: null,
+      /** @type {Map<string, { version: number, labels: Array<any> }>} */
+      perFileLabels: new Map(),
+      graphicsCache: null,
+      inputCache: null,
+      bibStemCache: null,
+    };
+
+    const ydoc = collab.ydoc;
+    if (ydoc && typeof ydoc.on === 'function') {
+      const bumpAllFiles = () => {
+        state.filesVersion += 1;
+        state.bibVersion += 1;
+        state.auxTexVersion += 1;
+        state.perFileLabels.clear();
+        state.auxTexNamesCache = null;
+      };
+
+      const onAfterTransaction = (tr) => {
+        if (!tr || !tr.changed || tr.changed.size === 0) return;
+
+        // Fast path: editing main.tex only (most frequent keystroke path)
+        if (tr.changed.size === 1 && collab.mainText && tr.changed.has(collab.mainText)) {
+          state.mainTexVersion += 1;
+          return;
+        }
+
+        if (collab.filesMap && tr.changed.has(collab.filesMap)) {
+          bumpAllFiles();
+        }
+
+        if (collab.mainText && tr.changed.has(collab.mainText)) {
+          state.mainTexVersion += 1;
+        }
+
+        if (ydoc.share && typeof ydoc.share.forEach === 'function') {
+          ydoc.share.forEach((sharedType, key) => {
+            if (!tr.changed.has(sharedType)) return;
+            if (key === 'files') {
+              if (!collab.filesMap || !tr.changed.has(collab.filesMap)) {
+                bumpAllFiles();
+              }
+            } else if (key === DEFAULT_MAIN_FILE) {
+              if (!collab.mainText || !tr.changed.has(collab.mainText)) {
+                state.mainTexVersion += 1;
+              }
+            } else if (key.startsWith('file:')) {
+              const fname = key.slice(5);
+              state.fileVersions.set(fname, (state.fileVersions.get(fname) || 0) + 1);
+              if (/\.bib$/i.test(fname)) {
+                state.bibVersion += 1;
+              } else if (/\.tex$/i.test(fname)) {
+                state.auxTexVersion += 1;
+              }
+            }
+          });
+        } else {
+          // Fallback for minimal ydoc mocks without .share
+          bumpAllFiles();
+          state.mainTexVersion += 1;
+        }
+      };
+
+      ydoc.on('afterTransaction', onAfterTransaction);
+      ydoc.on('destroy', () => {
+        ydoc.off?.('afterTransaction', onAfterTransaction);
+      });
+      state.hasObservers = true;
+    }
+
+    collabCacheMap.set(collab, state);
+    return state;
+  }
+
+  function readAuxTextContent(collab, name, rawEntry) {
+    if (typeof collab.getFileText === 'function') {
+      const ytext = collab.getFileText(name);
+      if (ytext && typeof ytext.toString === 'function') {
+        return ytext.toString();
+      }
+    }
+    if (rawEntry && typeof rawEntry.content === 'string') {
+      return rawEntry.content;
+    }
+    const resolved = collab.getFile?.(name);
+    return resolved && resolved.type !== 'binary' ? String(resolved.content ?? '') : '';
+  }
+
+  function getCiteOptions(collab, state) {
+    if (state.hasObservers && state.citeCache && state.citeCache.version === state.bibVersion) {
+      return state.citeCache.options;
+    }
+
+    const seenKeys = new Set();
+    const options = [];
+
+    if (collab.filesMap && typeof collab.filesMap.forEach === 'function') {
+      /** @type {Array<{ name: string, entry: any }>} */
+      const bibEntries = [];
+      collab.filesMap.forEach((entry, name) => {
+        if (!entry || entry.type === 'binary' || !/\.bib$/i.test(name)) return;
+        bibEntries.push({ name, entry });
+      });
+      bibEntries.sort((a, b) => a.name.localeCompare(b.name));
+      for (const { name, entry } of bibEntries) {
+        const content = readAuxTextContent(collab, name, entry);
+        const entries = parseBibtexEntries(content);
+        for (const parsed of entries) {
+          if (!parsed.key || seenKeys.has(parsed.key)) continue;
+          seenKeys.add(parsed.key);
+          options.push({
+            label: parsed.key,
+            type: 'constant',
+            detail: parsed.year || name,
+            info: parsed.title || parsed.author || name,
+          });
+        }
+      }
+    } else {
+      const files = collab.listFiles?.() || [];
       for (const file of files) {
         if (!file || file.type === 'binary' || !/\.bib$/i.test(file.name)) continue;
         const entries = parseBibtexEntries(String(file.content ?? ''));
@@ -422,6 +550,266 @@ function createLatexProjectCompletions(getActiveSession) {
           });
         }
       }
+    }
+
+    if (state.hasObservers) {
+      state.citeCache = { version: state.bibVersion, options };
+    }
+    return options;
+  }
+
+  function getRefOptions(collab, state) {
+    if (
+      state.hasObservers &&
+      state.refCache &&
+      state.refCache.filesVersion === state.filesVersion &&
+      state.refCache.mainTexVersion === state.mainTexVersion &&
+      state.refCache.auxTexVersion === state.auxTexVersion
+    ) {
+      return state.refCache.options;
+    }
+
+    let mainLabels;
+    if (
+      state.hasObservers &&
+      state.mainLabelsCache &&
+      state.mainLabelsCache.version === state.mainTexVersion
+    ) {
+      mainLabels = state.mainLabelsCache.labels;
+    } else {
+      const mainTex = collab.mainText?.toString?.() || '';
+      mainLabels = mainTex ? extractProjectLabels(null, mainTex) : [];
+      if (state.hasObservers) {
+        state.mainLabelsCache = { version: state.mainTexVersion, labels: mainLabels };
+      }
+    }
+
+    const auxLabels = [];
+    if (collab.filesMap && typeof collab.filesMap.forEach === 'function') {
+      let auxTexNames;
+      if (
+        state.hasObservers &&
+        state.auxTexNamesCache &&
+        state.auxTexNamesCache.version === state.filesVersion
+      ) {
+        auxTexNames = state.auxTexNamesCache.names;
+      } else {
+        auxTexNames = [];
+        collab.filesMap.forEach((entry, name) => {
+          if (
+            !entry ||
+            entry.type === 'binary' ||
+            name === DEFAULT_MAIN_FILE ||
+            !/\.tex$/i.test(name)
+          ) {
+            return;
+          }
+          auxTexNames.push(name);
+        });
+        auxTexNames.sort((a, b) => a.localeCompare(b));
+        if (state.hasObservers) {
+          state.auxTexNamesCache = { version: state.filesVersion, names: auxTexNames };
+        }
+      }
+
+      for (const name of auxTexNames) {
+        const fileVer = state.fileVersions.get(name) || 0;
+        const cached = state.hasObservers ? state.perFileLabels.get(name) : null;
+        if (cached && cached.version === fileVer) {
+          for (const lbl of cached.labels) auxLabels.push(lbl);
+          continue;
+        }
+        const content = readAuxTextContent(collab, name, collab.filesMap.get(name));
+        const parsed = content
+          ? extractProjectLabels([{ name, type: 'text', content }], '')
+          : [];
+        if (state.hasObservers) {
+          state.perFileLabels.set(name, { version: fileVer, labels: parsed });
+        }
+        for (const lbl of parsed) auxLabels.push(lbl);
+      }
+    } else {
+      const files = collab.listFiles?.() || [];
+      const extracted = extractProjectLabels(files, '');
+      for (const lbl of extracted) auxLabels.push(lbl);
+    }
+
+    const seenLabels = new Set();
+    const options = [];
+    for (const item of [...mainLabels, ...auxLabels]) {
+      if (!item.label || seenLabels.has(item.label)) continue;
+      seenLabels.add(item.label);
+      options.push({
+        label: item.label,
+        type: 'variable',
+        detail: `${item.file}:${item.line}`,
+        info: item.context || `${item.file}:${item.line}`,
+      });
+    }
+
+    if (state.hasObservers) {
+      state.refCache = {
+        filesVersion: state.filesVersion,
+        mainTexVersion: state.mainTexVersion,
+        auxTexVersion: state.auxTexVersion,
+        options,
+      };
+    }
+    return options;
+  }
+
+  function getGraphicsOptions(collab, state) {
+    if (
+      state.hasObservers &&
+      state.graphicsCache &&
+      state.graphicsCache.version === state.filesVersion
+    ) {
+      return state.graphicsCache.options;
+    }
+
+    const options = [];
+    const pushIfAsset = (name, file) => {
+      if (!file || !name) return;
+      const isAsset =
+        (file.type === 'binary' &&
+          (isImageFile(name, file.mimeType) || /\.(?:pdf|eps)$/i.test(name))) ||
+        isImageFile(name, file.mimeType);
+      if (!isAsset) return;
+      const byteSize =
+        typeof file.size === 'number'
+          ? file.size
+          : file.content instanceof Uint8Array
+          ? file.content.byteLength
+          : null;
+      options.push({
+        label: name,
+        type: 'text',
+        detail: typeof byteSize === 'number' ? formatBytes(byteSize) : 'image',
+        info: file.mimeType || 'Project figure asset',
+      });
+    };
+
+    if (collab.filesMap && typeof collab.filesMap.forEach === 'function') {
+      const entries = [];
+      collab.filesMap.forEach((entry, name) => entries.push([name, entry]));
+      entries.sort((a, b) => a[0].localeCompare(b[0]));
+      for (const [name, entry] of entries) {
+        pushIfAsset(name, entry);
+      }
+    } else {
+      const files = collab.listFiles?.() || [];
+      for (const file of files) {
+        pushIfAsset(file?.name, file);
+      }
+    }
+
+    if (state.hasObservers) {
+      state.graphicsCache = { version: state.filesVersion, options };
+    }
+    return options;
+  }
+
+  function getInputOptions(collab, state) {
+    if (
+      state.hasObservers &&
+      state.inputCache &&
+      state.inputCache.version === state.filesVersion
+    ) {
+      return state.inputCache.options;
+    }
+
+    const options = [];
+    const pushIfTex = (name, file) => {
+      if (!file || file.type === 'binary' || !/\.tex$/i.test(name) || name === DEFAULT_MAIN_FILE) {
+        return;
+      }
+      options.push({
+        label: name,
+        type: 'text',
+        detail: 'TeX file',
+        info: `Include ${name}`,
+      });
+    };
+
+    if (collab.filesMap && typeof collab.filesMap.forEach === 'function') {
+      const entries = [];
+      collab.filesMap.forEach((entry, name) => entries.push([name, entry]));
+      entries.sort((a, b) => a[0].localeCompare(b[0]));
+      for (const [name, entry] of entries) {
+        pushIfTex(name, entry);
+      }
+    } else {
+      const files = collab.listFiles?.() || [];
+      for (const file of files) {
+        pushIfTex(file?.name, file);
+      }
+    }
+
+    if (state.hasObservers) {
+      state.inputCache = { version: state.filesVersion, options };
+    }
+    return options;
+  }
+
+  function getBibStemOptions(collab, state) {
+    if (
+      state.hasObservers &&
+      state.bibStemCache &&
+      state.bibStemCache.version === state.filesVersion
+    ) {
+      return state.bibStemCache.options;
+    }
+
+    const seenStems = new Set();
+    const options = [];
+    const pushIfBib = (name, file) => {
+      if (!file || file.type === 'binary' || !/\.bib$/i.test(name)) return;
+      const stem = name.replace(/\.bib$/i, '');
+      if (!stem || seenStems.has(stem)) return;
+      seenStems.add(stem);
+      options.push({
+        label: stem,
+        type: 'namespace',
+        detail: name,
+        info: `Bibliography file (${name})`,
+      });
+    };
+
+    if (collab.filesMap && typeof collab.filesMap.forEach === 'function') {
+      const entries = [];
+      collab.filesMap.forEach((entry, name) => entries.push([name, entry]));
+      entries.sort((a, b) => a[0].localeCompare(b[0]));
+      for (const [name, entry] of entries) {
+        pushIfBib(name, entry);
+      }
+    } else {
+      const files = collab.listFiles?.() || [];
+      for (const file of files) {
+        pushIfBib(file?.name, file);
+      }
+    }
+
+    if (state.hasObservers) {
+      state.bibStemCache = { version: state.filesVersion, options };
+    }
+    return options;
+  }
+
+  return function latexProjectCompletions(context) {
+    const session = getActiveSession?.();
+    const collab = session?.collab;
+    if (!collab) return null;
+
+    const line = context.state.doc.lineAt(context.pos);
+    const textBefore = line.text.slice(0, context.pos - line.from);
+    if (!textBefore || hasUnescapedPercent(textBefore)) return null;
+
+    const state = getCollabCacheState(collab);
+
+    // 1. BibTeX citation keys (\cite{...}, comma-separated multi-cite)
+    const citeMatch = citeRe.exec(textBefore);
+    if (citeMatch) {
+      const options = getCiteOptions(collab, state);
       if (options.length === 0) return null;
       return {
         from: getCommaArgFrom(context.pos, citeMatch[1]),
@@ -433,21 +821,7 @@ function createLatexProjectCompletions(getActiveSession) {
     // 2. Project \label{...} cross-references (\ref, \eqref, \cref, etc.)
     const refMatch = refRe.exec(textBefore);
     if (refMatch) {
-      const mainTex = session.collab.mainText?.toString?.() || '';
-      const files = session.collab.listFiles?.() || [];
-      const labels = extractProjectLabels(files, mainTex);
-      const seenLabels = new Set();
-      const options = [];
-      for (const item of labels) {
-        if (!item.label || seenLabels.has(item.label)) continue;
-        seenLabels.add(item.label);
-        options.push({
-          label: item.label,
-          type: 'variable',
-          detail: `${item.file}:${item.line}`,
-          info: item.context || `${item.file}:${item.line}`,
-        });
-      }
+      const options = getRefOptions(collab, state);
       if (options.length === 0) return null;
       return {
         from: getCommaArgFrom(context.pos, refMatch[1]),
@@ -459,22 +833,7 @@ function createLatexProjectCompletions(getActiveSession) {
     // 3. Project image & PDF assets (\includegraphics{...})
     const graphicsMatch = graphicsRe.exec(textBefore);
     if (graphicsMatch) {
-      const files = session.collab.listFiles?.() || [];
-      const options = [];
-      for (const file of files) {
-        if (!file || !file.name) continue;
-        const isAsset =
-          (file.type === 'binary' &&
-            (isImageFile(file.name, file.mimeType) || /\.(?:pdf|eps)$/i.test(file.name))) ||
-          isImageFile(file.name, file.mimeType);
-        if (!isAsset) continue;
-        options.push({
-          label: file.name,
-          type: 'text',
-          detail: typeof file.size === 'number' ? formatBytes(file.size) : 'image',
-          info: file.mimeType || 'Project figure asset',
-        });
-      }
+      const options = getGraphicsOptions(collab, state);
       if (options.length === 0) return null;
       const rawArgs = graphicsMatch[1];
       const leadingWs = rawArgs.length - rawArgs.trimStart().length;
@@ -488,24 +847,7 @@ function createLatexProjectCompletions(getActiveSession) {
     // 4. Auxiliary .tex files (\input{...}, \include{...})
     const inputMatch = inputRe.exec(textBefore);
     if (inputMatch) {
-      const files = session.collab.listFiles?.() || [];
-      const options = [];
-      for (const file of files) {
-        if (
-          !file ||
-          file.type === 'binary' ||
-          !/\.tex$/i.test(file.name) ||
-          file.name === DEFAULT_MAIN_FILE
-        ) {
-          continue;
-        }
-        options.push({
-          label: file.name,
-          type: 'text',
-          detail: 'TeX file',
-          info: `Include ${file.name}`,
-        });
-      }
+      const options = getInputOptions(collab, state);
       if (options.length === 0) return null;
       const rawArgs = inputMatch[1];
       const leadingWs = rawArgs.length - rawArgs.trimStart().length;
@@ -519,21 +861,7 @@ function createLatexProjectCompletions(getActiveSession) {
     // 5. Bibliography .bib stems (\bibliography{...})
     const bibMatch = bibRe.exec(textBefore);
     if (bibMatch) {
-      const files = session.collab.listFiles?.() || [];
-      const seenStems = new Set();
-      const options = [];
-      for (const file of files) {
-        if (!file || file.type === 'binary' || !/\.bib$/i.test(file.name)) continue;
-        const stem = file.name.replace(/\.bib$/i, '');
-        if (!stem || seenStems.has(stem)) continue;
-        seenStems.add(stem);
-        options.push({
-          label: stem,
-          type: 'namespace',
-          detail: file.name,
-          info: `Bibliography file (${file.name})`,
-        });
-      }
+      const options = getBibStemOptions(collab, state);
       if (options.length === 0) return null;
       return {
         from: getCommaArgFrom(context.pos, bibMatch[1]),

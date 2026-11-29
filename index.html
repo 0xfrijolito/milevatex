@@ -3,7 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#eee8d5" />
     <title>Web LaTeX — Collaborative Client-Side LaTeX Editor</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
     <link
       rel="icon"
       type="image/svg+xml"
@@ -1037,15 +1039,6 @@
                 >
                   Sync → PDF
                 </button>
-                <button
-                  id="btn-toolbar-shortcuts"
-                  type="button"
-                  class="toolbar-btn"
-                  title="Keyboard Shortcuts (Ctrl+Shift+?)"
-                  aria-label="Keyboard Shortcuts"
-                >
-                  ?
-                </button>
               </div>
             </div>
 
@@ -1139,8 +1132,25 @@
                 >
                   ‹
                 </button>
-                <span id="pdf-page-indicator" class="pdf-page-indicator" title="Current page">
-                  — / —
+                <span
+                  id="pdf-page-indicator"
+                  class="pdf-page-indicator"
+                  title="PDF page jumper — sets the page used by SyncTeX ← Code"
+                >
+                  <input
+                    id="pdf-page-input"
+                    class="pdf-page-input"
+                    type="number"
+                    min="1"
+                    step="1"
+                    inputmode="numeric"
+                    placeholder="—"
+                    aria-label="PDF page number"
+                    title="Enter a PDF page number and press Enter to jump (also sets the target page for ← Code)"
+                    disabled
+                  />
+                  <span class="pdf-page-sep" aria-hidden="true">/</span>
+                  <span id="pdf-page-total" class="pdf-page-total">—</span>
                 </span>
                 <button
                   id="btn-pdf-next"
@@ -1170,7 +1180,7 @@
                   id="btn-synctex-backward"
                   class="btn-mini"
                   type="button"
-                  title="SyncTeX Backward Sync: Jump to code for current PDF page"
+                  title="SyncTeX Backward Sync: Jump to LaTeX source for the indicated PDF page (set the page number if you scrolled manually)"
                   disabled
                 >
                   ← Code
@@ -1325,6 +1335,55 @@
           <p class="shortcuts-note">
             On macOS, use <kbd>Cmd</kbd> in place of <kbd>Ctrl</kbd>.
           </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ACCESSIBLE FLAT CONFIRMATION MODAL -->
+    <div
+      id="confirm-modal"
+      class="modal-backdrop"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="confirm-modal-title"
+      aria-describedby="confirm-modal-message"
+      hidden
+    >
+      <div class="modal-dialog confirm-modal-dialog">
+        <div class="modal-header">
+          <h2 id="confirm-modal-title" class="modal-title">CONFIRM ACTION</h2>
+          <button
+            id="btn-confirm-modal-close"
+            class="btn-mini"
+            type="button"
+            aria-label="Close confirmation dialog"
+          >
+            ESC ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <p id="confirm-modal-message" class="confirm-modal-message"></p>
+          <label
+            id="confirm-modal-checkbox-wrap"
+            class="confirm-modal-checkbox"
+            for="confirm-modal-checkbox"
+            hidden
+          >
+            <input id="confirm-modal-checkbox" type="checkbox" />
+            <span id="confirm-modal-checkbox-label"></span>
+          </label>
+          <div class="confirm-modal-actions">
+            <button id="btn-confirm-modal-cancel" class="btn-mini confirm-modal-btn" type="button">
+              Cancel
+            </button>
+            <button
+              id="btn-confirm-modal-ok"
+              class="btn-mini btn-mini--accent confirm-modal-btn"
+              type="button"
+            >
+              Confirm
+            </button>
+          </div>
         </div>
       </div>
     </div>

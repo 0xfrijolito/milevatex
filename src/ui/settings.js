@@ -1,7 +1,9 @@
 import { SOLARIZED_PEER_COLORS } from '../collaboration.js';
 import { clearPackageCache, getPackageCacheStats } from '../package-resolver.js';
 import * as persistenceMod from '../persistence.js';
+import * as snapshotsMod from '../snapshots.js';
 import { queryServiceWorkerCacheStatus } from '../wasm-utils.js';
+import { showConfirmModal } from './modal.js';
 import { safeStorageGet, safeStorageSet } from './utils.js';
 
 const BORDER_WIDTH_KEY = 'weblatex:border-width';
@@ -89,6 +91,7 @@ export function createSettingsController({
   onCacheStateChange,
   onThemeChange,
   onClearLocalRooms,
+  onClearPackageCache,
   onCitationsPanelOpen,
   onCommentsPanelOpen,
   onHistoryPanelOpen,
@@ -597,6 +600,7 @@ export function createSettingsController({
   clearPkgCacheBtn?.addEventListener('click', async () => {
     try {
       await clearPackageCache();
+      await onClearPackageCache?.();
       await refreshPackageCacheStats();
       showToast?.('Dynamic TeX package cache cleared.', 'info');
     } catch {
@@ -608,15 +612,20 @@ export function createSettingsController({
   clearCacheBtn?.addEventListener('click', () => clearServiceWorkerCache());
 
   clearRoomsBtn?.addEventListener('click', async () => {
-    const confirmed =
-      typeof window !== 'undefined' && typeof window.confirm === 'function'
-        ? window.confirm(
-            'Clear all locally persisted rooms from browser IndexedDB? Active peers in remote rooms are unaffected.'
-          )
-        : true;
+    const { confirmed } = await showConfirmModal({
+      title: 'Clear Local Rooms',
+      message:
+        'Clear all locally persisted rooms from browser IndexedDB? Active peers in remote rooms are unaffected.',
+      confirmLabel: 'Clear Local Rooms',
+      cancelLabel: 'Cancel',
+      danger: true,
+    });
     if (!confirmed) return;
     try {
-      await persistenceMod.clearAllPersistedRooms?.();
+      await Promise.all([
+        persistenceMod.clearAllPersistedRooms?.(),
+        snapshotsMod.clearAllRoomSnapshots?.(),
+      ]);
       onClearLocalRooms?.();
       showToast?.('Cleared all local rooms from browser storage.', 'info');
     } catch {

@@ -7,8 +7,10 @@
  */
 
 const ROOM_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{2,63}$/;
-const PBKDF2_ITERATIONS = 100000;
-const PBKDF2_SALT = 'web-latex-e2e-v1';
+const PBKDF2_ITERATIONS_LEGACY = 100000;
+const PBKDF2_SALT_LEGACY = 'web-latex-e2e-v1';
+const PBKDF2_ITERATIONS_V2 = 310000;
+const PBKDF2_SALT_V2_PREFIX = 'web-latex-e2e-v2:';
 const AES_GCM_IV_BYTES = 12;
 const AES_GCM_TAG_BYTES = 16;
 const RAW_KEY_BYTES = 32;
@@ -199,13 +201,15 @@ export function formatRoomHash(roomId, key) {
  *
  * - If `secret` decodes from base64url to exactly 32 bytes (e.g. from `generateRoomKey()`),
  *   imports it directly as a raw AES-256-GCM key.
- * - Otherwise derives a 256-bit AES-GCM key via PBKDF2-SHA256 (100,000 iterations,
- *   salt `'web-latex-e2e-v1'`).
+ * - Otherwise derives a 256-bit AES-GCM key via PBKDF2-SHA256:
+ *   - When `roomId` is provided: 310,000 iterations with room-scoped salt `'web-latex-e2e-v2:<roomId>'`.
+ *   - When `roomId` is omitted/empty: legacy 100,000 iterations with salt `'web-latex-e2e-v1'`.
  *
  * @param {string} secret
+ * @param {string} [roomId='']
  * @returns {Promise<CryptoKey>}
  */
-export async function deriveAesKey(secret) {
+export async function deriveAesKey(secret, roomId = '') {
   if (typeof secret !== 'string' || secret.length === 0) {
     throw new Error('Encryption secret must be a non-empty string.');
   }
@@ -219,6 +223,10 @@ export async function deriveAesKey(secret) {
     return subtle.importKey('raw', decodedRaw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
   }
 
+  const cleanRoomId = typeof roomId === 'string' ? roomId.trim() : '';
+  const saltText = cleanRoomId ? `${PBKDF2_SALT_V2_PREFIX}${cleanRoomId}` : PBKDF2_SALT_LEGACY;
+  const iterations = cleanRoomId ? PBKDF2_ITERATIONS_V2 : PBKDF2_ITERATIONS_LEGACY;
+
   const keyMaterial = await subtle.importKey(
     'raw',
     textEncoder.encode(secret),
@@ -230,8 +238,8 @@ export async function deriveAesKey(secret) {
   return subtle.deriveKey(
     {
       name: 'PBKDF2',
-      salt: textEncoder.encode(PBKDF2_SALT),
-      iterations: PBKDF2_ITERATIONS,
+      salt: textEncoder.encode(saltText),
+      iterations,
       hash: 'SHA-256',
     },
     keyMaterial,

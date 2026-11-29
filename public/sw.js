@@ -134,16 +134,19 @@ function isShellAssetRequest(request) {
 /**
  * Cache-first handler for `/wasm/*` GET requests (same-origin & cross-origin CORS).
  * - Serves cached responses immediately when present (keyed by `request.url`).
- * - On cache miss, fetches from network and materializes non-opaque `200 OK`
- *   responses via `arrayBuffer()`, stripping `content-encoding`/`transfer-encoding`,
- *   setting exact `content-length`, preserving `content-type` & CORS headers,
- *   caching under `request.url` in `web-latex-wasm-v2`, and returning a fresh Response.
+ * - On cache miss, streams non-opaque `200 OK` responses immediately downstream via a
+ *   passthrough `ReadableStream` (so `src/worker.js` receives live incremental download
+ *   progress without blocking on `arrayBuffer()` or hitting Chromium's `response.clone()`
+ *   tee backpressure bug), while accumulating chunks to write the complete `Response` into
+ *   `web-latex-wasm-v2` once the stream finishes.
+ * - Falls back cleanly to `arrayBuffer()` when `response.body` is unavailable.
  * - Passes Range requests safely through without attempting to cache 206 responses.
  *
  * @param {Request} request
+ * @param {FetchEvent} [event]
  * @returns {Promise<Response>}
  */
-async function handleWasmFetch(request) {
+async function handleWasmFetch(request, event) {
   const isRangeRequest = request.headers.has('range');
   const cacheKey = request.url;
   let cache = null;
@@ -173,31 +176,118 @@ async function handleWasmFetch(request) {
   const response = await fetch(request);
 
   // Only cache complete non-opaque 200 OK non-range, non-HTML responses (never cache SPA index.html fallbacks).
-  // Materialize the body via arrayBuffer() rather than response.clone() so large chunked/gzipped
-  // /wasm/* payloads (30–105 MB) never hit Chromium's ReadableStream tee backpressure NetworkError.
   const contentType = (response.headers.get('content-type') || '').toLowerCase();
   const isHtmlFallback = contentType.includes('text/html');
   if (cache && response.status === 200 && response.type !== 'opaque' && !isRangeRequest && !isHtmlFallback) {
-    // Let body-read failures propagate cleanly instead of returning a disturbed Response
-    const buffer = await response.arrayBuffer();
-    const headers = new Headers(response.headers);
-    headers.delete('content-encoding');
-    headers.delete('transfer-encoding');
-    headers.set('content-length', String(buffer.byteLength));
+    if (!response.body || typeof response.body.getReader !== 'function') {
+      // Fallback when ReadableStream body is unavailable
+      const buffer = await response.arrayBuffer();
+      const headers = new Headers(response.headers);
+      headers.delete('content-encoding');
+      headers.delete('transfer-encoding');
+      headers.set('content-length', String(buffer.byteLength));
 
-    const responseInit = {
-      status: response.status,
-      statusText: response.statusText,
-      headers,
-    };
+      const responseInit = {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      };
 
-    try {
-      await cache.put(cacheKey, new Response(buffer, responseInit));
-    } catch {
-      // Ignore cache write errors (e.g. storage quota exceeded) so the response still returns
+      try {
+        await cache.put(cacheKey, new Response(buffer, responseInit));
+      } catch {
+        // Ignore cache write errors (e.g. storage quota exceeded) so the response still returns
+      }
+
+      return new Response(buffer, responseInit);
     }
 
-    return new Response(buffer, responseInit);
+    // Stream chunks downstream immediately for live download progress while accumulating
+    // chunks to persist the complete response to CacheStorage once the stream finishes
+    // (avoiding Chromium's response.clone() tee backpressure bug on 30–105 MB payloads).
+    const reader = response.body.getReader();
+    /** @type {Uint8Array[]} */
+    const chunks = [];
+    let totalBytes = 0;
+
+    let finishCacheTask = () => {};
+    const cacheDonePromise = new Promise((resolve) => {
+      finishCacheTask = resolve;
+    });
+    if (event && typeof event.waitUntil === 'function') {
+      event.waitUntil(cacheDonePromise);
+    }
+
+    const streamHeaders = new Headers(response.headers);
+    const rawEncoding = (streamHeaders.get('content-encoding') || '').trim().toLowerCase();
+    const hadContentEncoding = Boolean(rawEncoding && rawEncoding !== 'identity');
+    streamHeaders.delete('content-encoding');
+    streamHeaders.delete('transfer-encoding');
+    if (hadContentEncoding) {
+      streamHeaders.delete('content-length');
+    }
+
+    const passthroughStream = new ReadableStream({
+      async pull(controller) {
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) {
+              controller.close();
+              const cacheHeaders = new Headers(response.headers);
+              cacheHeaders.delete('content-encoding');
+              cacheHeaders.delete('transfer-encoding');
+              cacheHeaders.set('content-length', String(totalBytes));
+              const blob = new Blob(chunks, {
+                type: cacheHeaders.get('content-type') || '',
+              });
+              chunks.length = 0;
+              try {
+                await cache.put(
+                  cacheKey,
+                  new Response(blob, {
+                    status: response.status,
+                    statusText: response.statusText,
+                    headers: cacheHeaders,
+                  })
+                );
+              } catch {
+                // Ignore cache write errors (e.g. storage quota exceeded)
+              } finally {
+                finishCacheTask();
+              }
+              return;
+            }
+
+            if (value && value.byteLength > 0) {
+              chunks.push(value);
+              totalBytes += value.byteLength;
+              controller.enqueue(value);
+              return;
+            }
+          }
+        } catch (err) {
+          chunks.length = 0;
+          finishCacheTask();
+          controller.error(err);
+        }
+      },
+      async cancel(reason) {
+        chunks.length = 0;
+        finishCacheTask();
+        try {
+          await reader.cancel(reason);
+        } catch {
+          // Ignore upstream cancel errors
+        }
+      },
+    });
+
+    return new Response(passthroughStream, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: streamHeaders,
+    });
   }
 
   return response;
@@ -325,7 +415,30 @@ function replyToClient(event, payload) {
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil(
+    (async () => {
+      try {
+        const cache = await caches.open(SHELL_CACHE_NAME);
+        const urlsToPrecache = ['./', './index.html'];
+        await Promise.allSettled(
+          urlsToPrecache.map(async (url) => {
+            const response = await fetch(url, { cache: 'no-cache' });
+            const contentType = (response.headers.get('content-type') || '').toLowerCase();
+            if (
+              response.status === 200 &&
+              response.type !== 'opaque' &&
+              contentType.includes('text/html')
+            ) {
+              await cache.put(url, response);
+            }
+          })
+        );
+      } catch {
+        // Non-fatal: precaching is best-effort (e.g. offline install or dev server)
+      }
+      await self.skipWaiting();
+    })()
+  );
 });
 
 self.addEventListener('activate', (event) => {
@@ -348,7 +461,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (isWasmAssetRequest(event.request)) {
-    event.respondWith(handleWasmFetch(event.request));
+    event.respondWith(handleWasmFetch(event.request, event));
     return;
   }
 

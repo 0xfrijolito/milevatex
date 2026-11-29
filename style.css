@@ -8,6 +8,7 @@
 
 :root {
   --border-width: 2px;
+  --border-width-thin: var(--border-width);
   --border-radius: 2px;
   --pane-footer-height: 32px;
   --editor-font-size: 13.5px;
@@ -842,7 +843,7 @@ body.is-resizing-panes .pdf-iframe {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   flex-shrink: 0;
 }
 
@@ -1222,7 +1223,7 @@ body.is-resizing-panes .pdf-iframe {
   justify-content: center;
   width: 14px;
   height: 14px;
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 9px;
@@ -1272,7 +1273,7 @@ body.is-resizing-panes .pdf-iframe {
   font-weight: 700;
   line-height: 1.25;
   color: var(--text-on-accent);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   opacity: 1;
   white-space: nowrap;
@@ -1640,7 +1641,7 @@ body.is-resizing-panes .pdf-iframe {
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   flex-shrink: 0;
 }
@@ -1833,7 +1834,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 1px 4px;
   background: var(--bg-panel);
   color: var(--text-primary);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -2104,7 +2105,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 1px 5px;
   background: var(--bg-panel);
   color: var(--text-primary);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 0.9em;
@@ -2316,11 +2317,16 @@ body.is-resizing-panes .pdf-iframe {
 
 .fp-recent-item {
   display: flex;
-  align-items: stretch;
+  flex-direction: column;
   border: var(--border-width) solid var(--border-ink);
   border-radius: var(--border-radius);
   background: var(--bg-app);
   overflow: hidden;
+}
+
+.fp-recent-row {
+  display: flex;
+  align-items: stretch;
 }
 
 .fp-recent-join {
@@ -2345,10 +2351,34 @@ body.is-resizing-panes .pdf-iframe {
   background: var(--bg-panel);
 }
 
+.fp-recent-id-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .fp-recent-id {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.fp-recent-e2e-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  background: var(--accent-compile);
+  color: var(--text-on-accent);
+  border: var(--border-width) solid var(--border-ink);
+  border-radius: var(--border-radius);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  flex-shrink: 0;
 }
 
 .fp-recent-time {
@@ -2378,6 +2408,42 @@ body.is-resizing-panes .pdf-iframe {
 .fp-recent-remove:hover {
   background: var(--accent-red);
   color: var(--text-on-accent);
+}
+
+.fp-recent-key-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border-top: var(--border-width) solid var(--border-ink);
+}
+
+.fp-recent-key-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.fp-recent-key-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fp-recent-key-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.fp-recent-key-submit,
+.fp-recent-key-cancel {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 11px;
+  flex-shrink: 0;
 }
 
 /* Feature Pillars Section */
@@ -2929,7 +2995,7 @@ body.is-resizing-panes .pdf-iframe {
   justify-content: space-between;
   gap: 8px;
   padding-top: 6px;
-  border-top: 1px solid var(--border-ink);
+  border-top: var(--border-width-thin) solid var(--border-ink);
 }
 
 .fp-template-meta {
@@ -2960,7 +3026,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 0 6px;
   background: var(--bg-elevated);
   color: var(--text-muted);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -3019,7 +3085,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 1px 5px;
   background: var(--bg-panel);
   color: var(--text-primary);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -3045,7 +3111,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 1px 5px;
   background: var(--bg-panel);
   color: var(--text-primary);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -3122,7 +3188,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 5px 7px;
   background: var(--bg-app);
   color: var(--text-primary);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-left: 4px solid var(--accent-blue);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
@@ -3194,7 +3260,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 1px 5px;
   background: var(--bg-panel);
   color: var(--text-primary);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -3225,7 +3291,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 6px;
   background: var(--bg-panel);
   color: var(--text-primary);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -3245,7 +3311,7 @@ body.is-resizing-panes .pdf-iframe {
 
 .citations-local-filter-wrap {
   padding: 6px 8px;
-  border-bottom: 1px solid var(--border-ink);
+  border-bottom: var(--border-width-thin) solid var(--border-ink);
   background: var(--bg-panel);
 }
 
@@ -3264,7 +3330,7 @@ body.is-resizing-panes .pdf-iframe {
   gap: 5px;
   padding: 6px 7px;
   background: var(--bg-app);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
 }
 
@@ -3296,7 +3362,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 0 4px;
   background: var(--bg-panel);
   color: var(--text-muted);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -3408,7 +3474,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 0 3px;
   background: var(--accent-orange);
   color: var(--text-on-accent);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 9px;
@@ -3519,7 +3585,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 0 3px;
   background: var(--bg-elevated);
   color: var(--accent-compile);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-size: 9px;
   font-weight: 700;
@@ -3607,7 +3673,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 0 7px;
   background: var(--bg-elevated);
   color: var(--text-primary);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -3690,7 +3756,7 @@ body.is-resizing-panes .pdf-iframe {
   gap: 3px;
   padding-bottom: 6px;
   margin-bottom: 6px;
-  border-bottom: 1px solid var(--border-ink);
+  border-bottom: var(--border-width-thin) solid var(--border-ink);
 }
 
 .math-tab-btn {
@@ -3698,7 +3764,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 0 6px;
   background: var(--bg-panel);
   color: var(--text-muted);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -3732,7 +3798,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 2px 4px;
   background: var(--bg-app);
   color: var(--text-primary);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -3781,7 +3847,7 @@ body.is-resizing-panes .pdf-iframe {
 .table-wizard-preview {
   padding: 4px 6px;
   background: var(--bg-panel);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -3808,13 +3874,59 @@ body.is-resizing-panes .pdf-iframe {
 }
 
 .pdf-page-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   color: var(--text-primary);
-  padding: 0 4px;
+  padding: 0 2px;
   white-space: nowrap;
   user-select: none;
+}
+
+.pdf-page-input {
+  width: 40px;
+  height: 24px;
+  padding: 0 4px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-ink);
+  border-radius: var(--border-radius);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.pdf-page-input::-webkit-inner-spin-button,
+.pdf-page-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.pdf-page-input:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+}
+
+.pdf-page-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: var(--bg-panel);
+}
+
+.pdf-page-sep {
+  color: var(--text-muted);
+}
+
+.pdf-page-total {
+  min-width: 14px;
+  text-align: left;
+  color: var(--text-muted);
 }
 
 .pdf-zoom-select {
@@ -3974,7 +4086,7 @@ body.is-resizing-panes .pdf-iframe {
   min-width: 20px;
   height: 20px;
   padding: 0 3px;
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   color: var(--text-on-accent);
   font-family: var(--font-mono);
@@ -4012,7 +4124,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 1px 6px;
   background: var(--bg-panel);
   color: var(--accent-blue);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -4030,7 +4142,7 @@ body.is-resizing-panes .pdf-iframe {
   display: inline-flex;
   align-items: center;
   padding: 1px 5px;
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 9px;
@@ -4089,7 +4201,7 @@ body.is-resizing-panes .pdf-iframe {
 .snapshot-preview {
   padding: 4px 6px;
   background: var(--bg-panel);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -4101,7 +4213,7 @@ body.is-resizing-panes .pdf-iframe {
 
 .snapshot-diff {
   margin-top: 4px;
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   background: var(--bg-elevated);
   overflow: hidden;
@@ -4110,7 +4222,7 @@ body.is-resizing-panes .pdf-iframe {
 .snapshot-diff-head {
   padding: 3px 6px;
   background: var(--bg-panel);
-  border-bottom: 1px solid var(--border-ink);
+  border-bottom: var(--border-width-thin) solid var(--border-ink);
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 700;
@@ -4261,7 +4373,7 @@ body.is-resizing-panes .pdf-iframe {
   gap: 12px;
   padding: 8px 10px;
   background: var(--bg-app);
-  border-bottom: 1px solid var(--border-ink);
+  border-bottom: var(--border-width-thin) solid var(--border-ink);
 }
 
 .shortcut-row:last-child {
@@ -4285,7 +4397,7 @@ body.is-resizing-panes .pdf-iframe {
   padding: 1px 5px;
   background: var(--bg-panel);
   color: var(--text-primary);
-  border: 1px solid var(--border-ink);
+  border: var(--border-width-thin) solid var(--border-ink);
   border-radius: var(--border-radius);
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -4305,13 +4417,93 @@ body.is-resizing-panes .pdf-iframe {
   color: var(--text-muted);
 }
 
+/* ============================================================================
+ * ACCESSIBLE FLAT CONFIRMATION MODAL — ZERO box-shadow
+ * ============================================================================ */
+.confirm-modal-dialog {
+  max-width: 440px;
+}
+
+.confirm-modal-dialog--danger .modal-header {
+  border-bottom-color: var(--accent-red);
+}
+
+.confirm-modal-dialog--danger .modal-title {
+  color: var(--accent-red);
+}
+
+.confirm-modal-message {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  white-space: pre-line;
+  word-break: break-word;
+}
+
+.confirm-modal-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border: var(--border-width) solid var(--border-ink);
+  border-radius: var(--border-radius);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.confirm-modal-checkbox:hover {
+  background: var(--bg-hover);
+}
+
+.confirm-modal-checkbox input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent-blue);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.confirm-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: var(--border-width) solid var(--border-ink);
+}
+
+.confirm-modal-btn {
+  min-width: 84px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 11.5px;
+}
+
+.confirm-modal-btn.btn-mini--danger {
+  background: var(--accent-red);
+  color: var(--text-on-accent);
+}
+
+.confirm-modal-btn.btn-mini--danger:hover:not(:disabled) {
+  background: var(--border-ink);
+  color: var(--text-on-ink);
+}
+
 /* Focus-visible outlines for new interactive controls */
 .toolbar-btn:focus-visible,
 .math-tab-btn:focus-visible,
 .math-symbol-btn:focus-visible,
 .comment-loc-btn:focus-visible,
 .outline-btn:focus-visible,
-.outline-toggle-btn:focus-visible {
+.outline-toggle-btn:focus-visible,
+.pdf-page-input:focus-visible,
+.confirm-modal-btn:focus-visible {
   outline: var(--border-width) solid var(--accent-blue);
   outline-offset: -2px;
 }

@@ -128,7 +128,8 @@ function bootstrap() {
   const pdfStatusLabelEl = document.getElementById('pdf-status-label');
   const placeholderPdfNameEl = document.getElementById('placeholder-pdf-name');
   const pdfPrevBtn = document.getElementById('btn-pdf-prev');
-  const pdfPageIndicatorEl = document.getElementById('pdf-page-indicator');
+  const pdfPageInputEl = document.getElementById('pdf-page-input');
+  const pdfPageTotalEl = document.getElementById('pdf-page-total');
   const pdfNextBtn = document.getElementById('btn-pdf-next');
   const pdfZoomSelectEl = document.getElementById('pdf-zoom-select');
   const synctexBackwardBtn = document.getElementById('btn-synctex-backward');
@@ -272,6 +273,9 @@ function bootstrap() {
     },
     onClearLocalRooms: () => {
       frontpage.clearAllRecentRooms?.();
+    },
+    onClearPackageCache: () => {
+      compiler.clearPackageCache?.();
     },
     onCitationsPanelOpen: () => {
       citations?.refreshLocalBibliography(activeSession);
@@ -527,7 +531,6 @@ function bootstrap() {
       tableColsInput: document.getElementById('toolbar-table-cols'),
       tablePreviewEl: document.getElementById('toolbar-table-preview'),
       topShortcutsBtn: document.getElementById('btn-shortcuts-help'),
-      toolbarShortcutsBtn: document.getElementById('btn-toolbar-shortcuts'),
       shortcutsModalEl: document.getElementById('shortcuts-modal'),
       shortcutsCloseBtn: document.getElementById('btn-shortcuts-close'),
     },
@@ -912,10 +915,25 @@ function bootstrap() {
       pdfNextBtn.disabled = !hasPdf || (totalPages !== null && currentPage >= totalPages);
     }
 
-    if (pdfPageIndicatorEl) {
-      pdfPageIndicatorEl.textContent = hasPdf
-        ? `${currentPage} / ${totalPages ?? '?'}`
-        : '— / —';
+    if (pdfPageInputEl) {
+      pdfPageInputEl.disabled = !hasPdf;
+      if (hasPdf) {
+        if (totalPages !== null) {
+          pdfPageInputEl.max = String(totalPages);
+        } else {
+          pdfPageInputEl.removeAttribute('max');
+        }
+        if (document.activeElement !== pdfPageInputEl) {
+          pdfPageInputEl.value = String(currentPage);
+        }
+      } else {
+        pdfPageInputEl.value = '';
+        pdfPageInputEl.removeAttribute('max');
+      }
+    }
+
+    if (pdfPageTotalEl) {
+      pdfPageTotalEl.textContent = hasPdf ? String(totalPages ?? '?') : '—';
     }
 
     if (pdfZoomSelectEl) {
@@ -928,7 +946,7 @@ function bootstrap() {
     if (synctexBackwardBtn) {
       synctexBackwardBtn.disabled = !hasSynctex;
       synctexBackwardBtn.title = hasSynctex
-        ? `Jump to LaTeX source for PDF page ${currentPage}`
+        ? `SyncTeX Backward Sync: Jump to LaTeX source for PDF page ${currentPage} (adjust the page box if you scrolled manually)`
         : 'Compile (non-draft) to enable SyncTeX backward sync';
     }
 
@@ -999,6 +1017,37 @@ function bootstrap() {
     showToast(`Synced to PDF page ${session.pdfPage}`, 'info', 1800);
   }
 
+  function resolveRequestedPdfPage(session, rawValue) {
+    const fallback = session?.pdfPage || 1;
+    const parsed = Number.parseInt(String(rawValue ?? '').trim(), 10);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      return fallback;
+    }
+    const maxPage =
+      typeof session?.pdfPageCount === 'number' && session.pdfPageCount > 0
+        ? session.pdfPageCount
+        : null;
+    return maxPage ? Math.min(parsed, maxPage) : parsed;
+  }
+
+  function commitPdfPageInput({ reloadFrame = true } = {}) {
+    const session = activeSession;
+    if (!session || !pdfPageInputEl) return 1;
+    const hasPdf = Boolean(
+      session.pdfUrl || (session.pdfBytes && session.pdfBytes.byteLength > 0)
+    );
+    if (!hasPdf) return 1;
+    const nextPage = resolveRequestedPdfPage(session, pdfPageInputEl.value);
+    const changed = nextPage !== session.pdfPage;
+    session.pdfPage = nextPage;
+    pdfPageInputEl.value = String(nextPage);
+    if (reloadFrame && session.pdfUrl && changed) {
+      applyPdfFrameSrc(session, { forceReload: true });
+    }
+    updatePdfToolbar(session);
+    return nextPage;
+  }
+
   function handleBackwardSync() {
     const session = activeSession;
     if (!session) return;
@@ -1006,7 +1055,10 @@ function bootstrap() {
       showToast('Compile (with Fast Draft off) to enable SyncTeX.', 'warn', 2600);
       return;
     }
-    const page = session.pdfPage || 1;
+    const page =
+      pdfPageInputEl && !pdfPageInputEl.disabled && pdfPageInputEl.value.trim()
+        ? commitPdfPageInput({ reloadFrame: true })
+        : session.pdfPage || 1;
     const target = backwardSync(session.synctexIndex, page);
     if (!target || !target.file) {
       showToast(`No source mapping found for page ${page}.`, 'warn', 2400);
@@ -1386,7 +1438,7 @@ function bootstrap() {
       }
     }
 
-    frontpage.recordRecentRoom(collab.roomId);
+    frontpage.recordRecentRoom(collab.roomId, { encrypted: Boolean(collab.isEncrypted) });
 
     const session = {
       roomId: collab.roomId,
@@ -1643,6 +1695,28 @@ function bootstrap() {
     updatePdfToolbar(session);
   });
 
+  pdfPageInputEl?.addEventListener('focus', () => {
+    pdfPageInputEl.select();
+  });
+
+  pdfPageInputEl?.addEventListener('change', () => {
+    commitPdfPageInput({ reloadFrame: true });
+  });
+
+  pdfPageInputEl?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitPdfPageInput({ reloadFrame: true });
+      pdfPageInputEl.blur();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if (activeSession) {
+        pdfPageInputEl.value = String(activeSession.pdfPage || 1);
+      }
+      pdfPageInputEl.blur();
+    }
+  });
+
   pdfNextBtn?.addEventListener('click', () => {
     const session = activeSession;
     if (!session || !session.pdfUrl) return;
@@ -1712,6 +1786,7 @@ function bootstrap() {
   mobileOpenPdfBtn?.addEventListener('click', triggerPdfOpenTab);
 
   window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented) return;
     if (!activeSession) return;
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();

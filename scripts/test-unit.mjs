@@ -1,8 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import JSZip from 'jszip';
 import * as Y from 'yjs';
+import * as awarenessProtocol from 'y-protocols/awareness';
 
 import { parseLatexLog } from '../src/worker.js';
 import { exportProjectZip } from '../src/exporter.js';
@@ -42,9 +46,14 @@ import {
   decryptFrame,
 } from '../src/crypto.js';
 import {
+  saveRoomSnapshot,
+  listRoomSnapshots,
+  clearRoomSnapshots,
+  clearAllRoomSnapshots,
   computeLineDiff,
   restoreSnapshotToCollab,
 } from '../src/snapshots.js';
+import { computeSnapshotSignature } from '../src/ui/history-comments.js';
 import {
   parseSynctex,
   forwardSync,
@@ -53,6 +62,8 @@ import {
 import {
   parseLsRIndex,
   createPackageResolver,
+  getPackageCacheStats,
+  clearPackageCache,
 } from '../src/package-resolver.js';
 import {
   parseDocumentOutline,
@@ -61,6 +72,11 @@ import {
   buildBooktabsTableSnippet,
   MATH_SYMBOL_GROUPS,
 } from '../src/latex-intel.js';
+import {
+  parseRecentRooms,
+  serializeRecentRooms,
+  resolveEncryptedRoomKeyInput,
+} from '../src/ui/frontpage.js';
 import {
   initCollaboration,
   normalizeRoomInput,
@@ -108,6 +124,8 @@ const {
   MAX_WS_PAYLOAD_BYTES,
   MAX_WS_MESSAGES_PER_SECOND,
   MAX_WS_BYTES_PER_SECOND,
+  CONTENT_SECURITY_POLICY,
+  SECURITY_HEADERS,
 } = await import('../worker/index.js');
 
 // ---------------------------------------------------------------------------
@@ -2495,5 +2513,735 @@ Hello world with \\textbf{bold} text and $x^2 + y^2$. % ignored comment
     assert.match(table, /\\toprule/);
     assert.match(table, /\\bottomrule/);
     assert.ok(Array.isArray(MATH_SYMBOL_GROUPS) && MATH_SYMBOL_GROUPS.length >= 4);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 11. P0 Bug Fix Regression Tests (Awareness Dedup, 6 MiB Sync Burst, SW Streaming, Encrypted Recent Rooms)
+// ---------------------------------------------------------------------------
+
+describe('P0 bug fix regressions', () => {
+  it('ignores cursor-only awareness updates in observePeers/observeConnection while firing on activeFile, name/color, and peer count changes', () => {
+    const collab = initCollaboration({
+      roomId: 'room-p0aware1',
+      isNewRoom: true,
+      wsBaseUrl: false,
+      enableWebrtc: false,
+      enablePersistence: false,
+    });
+
+    const peerEvents = [];
+    const connEvents = [];
+    const unsubPeers = collab.observePeers((peers) => peerEvents.push(peers));
+    const unsubConn = collab.observeConnection((status) => connEvents.push(status));
+
+    try {
+      // 1. Repeated cursor-only awareness changes (as emitted by y-codemirror.next on every keystroke)
+      for (let pos = 0; pos < 10; pos++) {
+        collab.awareness.setLocalStateField('cursor', { anchor: pos, head: pos });
+      }
+      assert.equal(peerEvents.length, 0, 'Cursor-only awareness updates must not trigger observePeers');
+      assert.equal(
+        connEvents.length,
+        0,
+        'Cursor-only awareness updates must not trigger observeConnection'
+      );
+
+      // 2. Changing activeFile fires observePeers once (and not observeConnection)
+      collab.setActiveFile('sections/intro.tex');
+      assert.equal(peerEvents.length, 1);
+      assert.equal(peerEvents[0].find((p) => p.isLocal)?.activeFile, 'sections/intro.tex');
+      assert.equal(connEvents.length, 0);
+
+      // Re-setting the exact same activeFile does not re-fire
+      collab.setActiveFile('sections/intro.tex');
+      assert.equal(peerEvents.length, 1);
+
+      // 3. Updating local user name/color fires observePeers
+      collab.setLocalUser({ name: 'Ada Lovelace', color: '#268bd2' });
+      assert.equal(peerEvents.length, 2);
+      const updatedLocal = peerEvents[1].find((p) => p.isLocal);
+      assert.equal(updatedLocal?.name, 'Ada Lovelace');
+      assert.equal(updatedLocal?.color, '#268bd2');
+      assert.equal(connEvents.length, 0);
+
+      // 4. Remote peer joining triggers both observePeers and observeConnection (peerCount 1 -> 2)
+      const remoteDoc = new Y.Doc();
+      const remoteAwareness = new awarenessProtocol.Awareness(remoteDoc);
+      try {
+        remoteAwareness.setLocalStateField('user', {
+          name: 'Emmy Noether',
+          initials: 'EN',
+          color: '#d33682',
+        });
+        remoteAwareness.setLocalStateField('activeFile', 'main.tex');
+        const joinUpdate = awarenessProtocol.encodeAwarenessUpdate(remoteAwareness, [
+          remoteAwareness.clientID,
+        ]);
+        awarenessProtocol.applyAwarenessUpdate(collab.awareness, joinUpdate, 'remote-test');
+
+        assert.equal(peerEvents.length, 3);
+        assert.equal(peerEvents[2].length, 2);
+        assert.equal(connEvents.length, 1);
+        assert.equal(connEvents[0].peerCount, 2);
+
+        // Remote cursor-only update must NOT fire observePeers or observeConnection
+        remoteAwareness.setLocalStateField('cursor', { anchor: 42, head: 50 });
+        const cursorUpdate = awarenessProtocol.encodeAwarenessUpdate(remoteAwareness, [
+          remoteAwareness.clientID,
+        ]);
+        awarenessProtocol.applyAwarenessUpdate(collab.awareness, cursorUpdate, 'remote-test');
+
+        assert.equal(peerEvents.length, 3);
+        assert.equal(connEvents.length, 1);
+      } finally {
+        remoteAwareness.destroy();
+        remoteDoc.destroy();
+      }
+    } finally {
+      unsubPeers();
+      unsubConn();
+      collab.destroy();
+    }
+  });
+
+  it('allows a full 6 MiB initial SyncStep2 chunked burst through CollabRoom rate limits', () => {
+    assert.equal(MAX_WS_BYTES_PER_SECOND, 10 * 1024 * 1024);
+
+    function makeServerSock() {
+      let attachment = null;
+      return {
+        sent: [],
+        closed: false,
+        closeCode: null,
+        closeReason: null,
+        send(data) {
+          this.sent.push(new Uint8Array(data));
+        },
+        close(code, reason) {
+          this.closed = true;
+          this.closeCode = code;
+          this.closeReason = reason;
+        },
+        serializeAttachment(val) {
+          attachment = structuredClone(val);
+        },
+        deserializeAttachment() {
+          return attachment ? structuredClone(attachment) : null;
+        },
+      };
+    }
+
+    const wsSender = makeServerSock();
+    const wsReceiver = makeServerSock();
+    const ctx = {
+      sockets: [wsSender, wsReceiver],
+      getWebSockets() {
+        return this.sockets;
+      },
+      acceptWebSocket(ws) {
+        this.sockets.push(ws);
+      },
+    };
+    const room = new CollabRoom(ctx, {});
+
+    // Simulate CloudflareWsProvider._sendRaw chunking a 6 MiB (MAX_ROOM_TOTAL_BYTES) payload
+    const chunkPayloadBytes = WS_MAX_FRAME_BYTES - 9;
+    const totalPayloadBytes = MAX_ROOM_TOTAL_BYTES; // 6 MiB
+    const totalChunks = Math.ceil(totalPayloadBytes / chunkPayloadBytes);
+    assert.ok(totalChunks >= 12 && totalChunks <= MAX_WS_MESSAGES_PER_SECOND);
+
+    for (let idx = 0; idx < totalChunks; idx++) {
+      const start = idx * chunkPayloadBytes;
+      const end = Math.min(start + chunkPayloadBytes, totalPayloadBytes);
+      const frame = new Uint8Array(9 + (end - start));
+      const view = new DataView(frame.buffer);
+      frame[0] = WS_MSG_CHUNK;
+      view.setUint32(1, 0x00abcdef, false);
+      view.setUint16(5, idx, false);
+      view.setUint16(7, totalChunks, false);
+      room.webSocketMessage(wsSender, frame);
+    }
+
+    assert.equal(wsSender.closed, false, '6 MiB sync burst must not trip 1008 rate limit');
+    assert.equal(wsSender.closeCode, null);
+    assert.equal(wsReceiver.sent.length, totalChunks, 'All 6 MiB chunks must be relayed intact');
+  });
+
+  it('streams /wasm/* responses immediately in public/sw.js and caches the full body on completion', async () => {
+    const swSource = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+    const listeners = new Map();
+    const cacheStore = new Map();
+    const waitUntilPromises = [];
+
+    const mockCache = {
+      async match(key) {
+        return cacheStore.get(key) || undefined;
+      },
+      async put(key, res) {
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        cacheStore.set(key, { status: res.status, headers: res.headers, bytes });
+      },
+      async delete(key) {
+        cacheStore.delete(key);
+      },
+    };
+
+    const chunk1 = new Uint8Array([1, 2, 3, 4]);
+    const chunk2 = new Uint8Array([5, 6, 7, 8, 9]);
+    let releaseSecondChunk;
+    const secondChunkGate = new Promise((resolve) => {
+      releaseSecondChunk = resolve;
+    });
+
+    const sandbox = {
+      self: {
+        location: { origin: 'https://app.example' },
+        addEventListener(type, fn) {
+          listeners.set(type, fn);
+        },
+        skipWaiting: async () => {},
+        clients: { claim: async () => {} },
+      },
+      caches: {
+        async open() {
+          return mockCache;
+        },
+        async keys() {
+          return [];
+        },
+      },
+      fetch: async () => {
+        const stream = new ReadableStream({
+          async start(controller) {
+            controller.enqueue(chunk1);
+            await secondChunkGate;
+            controller.enqueue(chunk2);
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            'content-type': 'application/wasm',
+            'content-length': String(chunk1.byteLength + chunk2.byteLength),
+            'access-control-allow-origin': '*',
+          },
+        });
+      },
+      Request,
+      Response,
+      Headers,
+      ReadableStream,
+      Blob,
+      URL,
+      Uint8Array,
+      Promise,
+    };
+
+    vm.runInNewContext(swSource, sandbox, { filename: 'public/sw.js' });
+    const fetchHandler = listeners.get('fetch');
+    assert.equal(typeof fetchHandler, 'function');
+
+    let respondedPromise = null;
+    fetchHandler({
+      request: new Request('https://app.example/wasm/busytex.wasm'),
+      respondWith(p) {
+        respondedPromise = p;
+      },
+      waitUntil(p) {
+        waitUntilPromises.push(p);
+      },
+    });
+
+    // Response must resolve immediately BEFORE the second network chunk arrives
+    const streamedRes = await respondedPromise;
+    assert.equal(streamedRes.status, 200);
+    assert.equal(streamedRes.headers.get('content-type'), 'application/wasm');
+    assert.equal(streamedRes.headers.get('access-control-allow-origin'), '*');
+    assert.equal(streamedRes.headers.get('content-length'), '9');
+
+    const reader = streamedRes.body.getReader();
+    const firstRead = await reader.read();
+    assert.equal(firstRead.done, false);
+    assert.deepEqual(Array.from(firstRead.value), [1, 2, 3, 4]);
+    assert.equal(
+      cacheStore.has('https://app.example/wasm/busytex.wasm'),
+      false,
+      'Must not write incomplete response to CacheStorage mid-stream'
+    );
+
+    // Release remaining chunk and verify full stream + CacheStorage write
+    releaseSecondChunk();
+    const secondRead = await reader.read();
+    assert.equal(secondRead.done, false);
+    assert.deepEqual(Array.from(secondRead.value), [5, 6, 7, 8, 9]);
+    const finalRead = await reader.read();
+    assert.equal(finalRead.done, true);
+
+    await Promise.all(waitUntilPromises);
+    const cached = cacheStore.get('https://app.example/wasm/busytex.wasm');
+    assert.ok(cached, 'Expected complete WASM response to be written to CacheStorage');
+    assert.deepEqual(Array.from(cached.bytes), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert.equal(cached.headers.get('content-length'), '9');
+    assert.equal(cached.headers.get('access-control-allow-origin'), '*');
+  });
+
+  it('stores encrypted flag in recent rooms without persisting keys and validates inline key/link input', () => {
+    const serialized = serializeRecentRooms([
+      {
+        roomId: 'room-secret01',
+        lastVisited: 1700000000000,
+        encrypted: true,
+        key: 'SHOULD_NEVER_BE_STORED',
+        encryptionKey: 'ALSO_STRIPPED',
+      },
+      {
+        roomId: 'room-plain001',
+        lastVisited: 1700000000001,
+        encrypted: false,
+      },
+    ]);
+
+    assert.equal(serialized.includes('SHOULD_NEVER_BE_STORED'), false);
+    assert.equal(serialized.includes('ALSO_STRIPPED'), false);
+
+    const parsed = parseRecentRooms(serialized);
+    assert.deepEqual(parsed, [
+      { roomId: 'room-secret01', lastVisited: 1700000000000, encrypted: true },
+      { roomId: 'room-plain001', lastVisited: 1700000000001, encrypted: false },
+    ]);
+
+    // Legacy entries without `encrypted` default to false
+    const legacy = parseRecentRooms(JSON.stringify([{ roomId: 'room-old00001', lastVisited: 123 }]));
+    assert.deepEqual(legacy, [{ roomId: 'room-old00001', lastVisited: 123, encrypted: false }]);
+
+    // Inline key / passphrase / full #room!k=... resolution
+    assert.deepEqual(resolveEncryptedRoomKeyInput('room-secret01', 'my-passphrase'), {
+      ok: true,
+      roomId: 'room-secret01',
+      key: 'my-passphrase',
+    });
+    assert.deepEqual(
+      resolveEncryptedRoomKeyInput(
+        'room-secret01',
+        'https://web-latex.example/#room-secret01!k=AbCdEf123456'
+      ),
+      {
+        ok: true,
+        roomId: 'room-secret01',
+        key: 'AbCdEf123456',
+      }
+    );
+    assert.deepEqual(
+      resolveEncryptedRoomKeyInput('room-secret01', '#room-secret01!k=XyZ987'),
+      {
+        ok: true,
+        roomId: 'room-secret01',
+        key: 'XyZ987',
+      }
+    );
+
+    // Reject empty input, mismatched room links, and links missing !k=...
+    assert.equal(resolveEncryptedRoomKeyInput('room-secret01', '   ').ok, false);
+    const mismatch = resolveEncryptedRoomKeyInput(
+      'room-secret01',
+      'https://web-latex.example/#room-other99!k=Key123'
+    );
+    assert.equal(mismatch.ok, false);
+    assert.match(mismatch.error, /room-other99/);
+
+    const missingKeyLink = resolveEncryptedRoomKeyInput(
+      'room-secret01',
+      'https://web-latex.example/#room-secret01'
+    );
+    assert.equal(missingKeyLink.ok, false);
+    assert.match(missingKeyLink.error, /!k=/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 12. P1 Security, Data Integrity & Storage Hardening
+// ---------------------------------------------------------------------------
+
+describe('P1 security, data integrity & storage hardening', () => {
+  function createSimpleMockIdb() {
+    const dbs = new Map();
+    return {
+      _dbs: dbs,
+      open(dbName) {
+        const req = {
+          result: null,
+          error: null,
+          onupgradeneeded: null,
+          onsuccess: null,
+          onerror: null,
+          onblocked: null,
+        };
+        queueMicrotask(() => {
+          if (!dbs.has(dbName)) dbs.set(dbName, new Map());
+          const stores = dbs.get(dbName);
+          req.result = {
+            objectStoreNames: { contains: (n) => stores.has(n) },
+            createObjectStore(n) {
+              if (!stores.has(n)) stores.set(n, new Map());
+              return {};
+            },
+            transaction(storeName) {
+              const map = stores.get(storeName);
+              const tx = { error: null, oncomplete: null, onerror: null, onabort: null };
+              tx.objectStore = () => ({
+                get(key) {
+                  const r = { result: undefined, error: null, onsuccess: null, onerror: null };
+                  queueMicrotask(() => {
+                    r.result = map.has(key) ? structuredClone(map.get(key)) : undefined;
+                    r.onsuccess?.({ target: r });
+                    tx.oncomplete?.({ target: tx });
+                  });
+                  return r;
+                },
+                put(val, key) {
+                  const r = { result: key, error: null, onsuccess: null, onerror: null };
+                  map.set(key, structuredClone(val));
+                  queueMicrotask(() => {
+                    r.onsuccess?.({ target: r });
+                    tx.oncomplete?.({ target: tx });
+                  });
+                  return r;
+                },
+                delete(key) {
+                  const r = { result: undefined, error: null, onsuccess: null, onerror: null };
+                  map.delete(key);
+                  queueMicrotask(() => {
+                    r.onsuccess?.({ target: r });
+                    tx.oncomplete?.({ target: tx });
+                  });
+                  return r;
+                },
+                getAllKeys() {
+                  const r = { result: undefined, error: null, onsuccess: null, onerror: null };
+                  queueMicrotask(() => {
+                    r.result = Array.from(map.keys());
+                    r.onsuccess?.({ target: r });
+                    tx.oncomplete?.({ target: tx });
+                  });
+                  return r;
+                },
+                clear() {
+                  const r = { result: undefined, error: null, onsuccess: null, onerror: null };
+                  map.clear();
+                  queueMicrotask(() => {
+                    r.onsuccess?.({ target: r });
+                    tx.oncomplete?.({ target: tx });
+                  });
+                  return r;
+                },
+              });
+              return tx;
+            },
+            close() {},
+          };
+          req.onupgradeneeded?.({ target: req });
+          req.onsuccess?.({ target: req });
+        });
+        return req;
+      },
+    };
+  }
+
+  it('derives room-scoped PBKDF2 v2 keys distinct per room while keeping legacy v1 compatibility', async () => {
+    const passphrase = 'shared-human-passphrase';
+    const keyRoomA1 = await deriveAesKey(passphrase, 'room-alpha1');
+    const keyRoomA2 = await deriveAesKey(passphrase, 'room-alpha1');
+    const keyRoomB = await deriveAesKey(passphrase, 'room-beta02');
+    const keyLegacy = await deriveAesKey(passphrase);
+
+    const plain = new TextEncoder().encode('\\section{Encrypted Proof}');
+    const cipherA = await encryptFrame(keyRoomA1, plain);
+
+    // Same passphrase + same roomId decrypts cleanly
+    const decSameRoom = await decryptFrame(keyRoomA2, cipherA);
+    assert.deepEqual(Array.from(decSameRoom), Array.from(plain));
+
+    // Same passphrase in a different room or legacy unscoped key MUST NOT decrypt
+    assert.equal(await decryptFrame(keyRoomB, cipherA), null);
+    assert.equal(await decryptFrame(keyLegacy, cipherA), null);
+
+    // Raw 256-bit generated keys remain compatible across callers
+    const rawSecret = generateRoomKey();
+    const rawKey1 = await deriveAesKey(rawSecret, 'room-alpha1');
+    const rawKey2 = await deriveAesKey(rawSecret);
+    const cipherRaw = await encryptFrame(rawKey1, plain);
+    assert.deepEqual(Array.from(await decryptFrame(rawKey2, cipherRaw)), Array.from(plain));
+  });
+
+  it('clearRoomSnapshots and clearAllRoomSnapshots remove IndexedDB snapshots cleanly', async () => {
+    const mockIdb = createSimpleMockIdb();
+
+    await saveRoomSnapshot(
+      'room-snap-a',
+      { 'main.tex': { type: 'text', content: 'Doc A' } },
+      { label: 'v1', indexedDB: mockIdb }
+    );
+    await saveRoomSnapshot(
+      'room-snap-b',
+      { 'main.tex': { type: 'text', content: 'Doc B' } },
+      { label: 'v1', indexedDB: mockIdb }
+    );
+
+    assert.equal((await listRoomSnapshots('room-snap-a', { indexedDB: mockIdb })).length, 1);
+    assert.equal((await listRoomSnapshots('room-snap-b', { indexedDB: mockIdb })).length, 1);
+
+    assert.equal(await clearRoomSnapshots('room-snap-a', { indexedDB: mockIdb }), true);
+    assert.equal((await listRoomSnapshots('room-snap-a', { indexedDB: mockIdb })).length, 0);
+    assert.equal((await listRoomSnapshots('room-snap-b', { indexedDB: mockIdb })).length, 1);
+
+    assert.equal(await clearAllRoomSnapshots({ indexedDB: mockIdb }), true);
+    assert.equal((await listRoomSnapshots('room-snap-b', { indexedDB: mockIdb })).length, 0);
+    assert.equal(await clearAllRoomSnapshots({ indexedDB: null }), false);
+  });
+
+  it('stores comments as Y.Map so concurrent toggleResolveComment never duplicates and supports legacy plain objects', () => {
+    const peerA = initCollaboration({
+      roomId: 'room-crdt-c1',
+      isNewRoom: true,
+      wsBaseUrl: false,
+      enableWebrtc: false,
+      enablePersistence: false,
+    });
+    const peerB = initCollaboration({
+      roomId: 'room-crdt-c1',
+      isNewRoom: false,
+      wsBaseUrl: false,
+      enableWebrtc: false,
+      enablePersistence: false,
+    });
+
+    try {
+      const added = peerA.addComment({ text: 'Verify Theorem 3', file: 'main.tex', line: 12 });
+      assert.ok(peerA.commentsArray.get(0) instanceof Y.Map);
+
+      // Sync initial state from A -> B
+      Y.applyUpdate(peerB.ydoc, Y.encodeStateAsUpdate(peerA.ydoc));
+      assert.equal(peerB.listComments().length, 1);
+      assert.equal(peerB.listComments()[0].id, added.id);
+
+      // Concurrent offline resolve on both A and B
+      let bObservedCount = 0;
+      const unsubB = peerB.observeComments(() => {
+        bObservedCount += 1;
+      });
+      peerA.toggleResolveComment(added.id);
+      peerB.toggleResolveComment(added.id);
+      assert.equal(bObservedCount, 1);
+
+      // Merge both ways: must converge to a SINGLE resolved comment with ZERO duplication
+      const updA = Y.encodeStateAsUpdate(peerA.ydoc);
+      const updB = Y.encodeStateAsUpdate(peerB.ydoc);
+      Y.applyUpdate(peerB.ydoc, updA);
+      Y.applyUpdate(peerA.ydoc, updB);
+
+      const listA = peerA.listComments();
+      const listB = peerB.listComments();
+      assert.equal(listA.length, 1);
+      assert.equal(listB.length, 1);
+      assert.equal(listA[0].id, added.id);
+      assert.equal(listA[0].resolved, true);
+      assert.equal(listB[0].resolved, true);
+      unsubB();
+
+      // Legacy plain-object comment backwards compatibility
+      peerA.commentsArray.push([
+        {
+          id: 'c-legacy-01',
+          text: 'Legacy plain object comment',
+          file: 'refs.bib',
+          line: 4,
+          author: 'Euler',
+          initials: 'EU',
+          color: '#268bd2',
+          createdAt: 1700000000000,
+          resolved: false,
+        },
+      ]);
+      assert.equal(peerA.listComments().length, 2);
+      const toggledLegacy = peerA.toggleResolveComment('c-legacy-01');
+      assert.equal(toggledLegacy?.resolved, true);
+      assert.equal(peerA.deleteComment('c-legacy-01'), true);
+      assert.equal(peerA.listComments().length, 1);
+    } finally {
+      peerA.destroy();
+      peerB.destroy();
+    }
+  });
+
+  it('computeSnapshotSignature incorporates auxiliary text and binary files for auto-save dedup', () => {
+    const base = {
+      'main.tex': { type: 'text', content: '\\documentclass{article}' },
+      'refs.bib': { type: 'text', content: '@book{a, title={Alpha}}' },
+      'fig.png': { type: 'binary', content: new Uint8Array([1, 2, 3, 4]) },
+    };
+    const same = {
+      'main.tex': { type: 'text', content: '\\documentclass{article}' },
+      'refs.bib': { type: 'text', content: '@book{a, title={Alpha}}' },
+      'fig.png': { type: 'binary', content: new Uint8Array([1, 2, 3, 4]) },
+    };
+    const auxEdited = {
+      ...base,
+      'refs.bib': { type: 'text', content: '@book{a, title={Beta}}' },
+    };
+    const binEdited = {
+      ...base,
+      'fig.png': { type: 'binary', content: new Uint8Array([1, 2, 3, 9]) },
+    };
+
+    const sigBase = computeSnapshotSignature('room-sig1', base);
+    assert.equal(sigBase, computeSnapshotSignature('room-sig1', same));
+    assert.notEqual(sigBase, computeSnapshotSignature('room-sig1', auxEdited));
+    assert.notEqual(sigBase, computeSnapshotSignature('room-sig1', binEdited));
+  });
+
+  it('scopes TeX CDN package cache keys by CDN URL, returns clean stats, and sends CLEAR_PKG_CACHE to worker', async () => {
+    const mockIdb = createSimpleMockIdb();
+
+    const makeMockFetch = (tag) => async (url) => {
+      if (url.endsWith('/ls-R')) {
+        return new Response('./tex/latex/siunitx:\nsiunitx.sty\n', {
+          status: 200,
+          headers: { 'content-type': 'text/plain' },
+        });
+      }
+      if (url.endsWith('/tex/latex/siunitx/siunitx.sty')) {
+        return new Response(`\\ProvidesPackage{siunitx}[${tag}]`, {
+          status: 200,
+          headers: { 'content-type': 'text/plain' },
+        });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const resolverA = createPackageResolver({
+      cdnBaseUrl: 'https://cdn-a.example/texmf/',
+      fetchFn: makeMockFetch('CDN-A'),
+      indexedDB: mockIdb,
+    });
+    const resolverB = createPackageResolver({
+      cdnBaseUrl: 'http://[::1]:8080/texmf/',
+      fetchFn: makeMockFetch('CDN-B'),
+      indexedDB: mockIdb,
+    });
+
+    const firstA = await resolverA.resolve('siunitx.sty');
+    assert.equal(firstA?.cached, false);
+    assert.equal(new TextDecoder().decode(firstA.bytes), '\\ProvidesPackage{siunitx}[CDN-A]');
+
+    // Switching CDN must NOT return CDN-A's cached bytes
+    const firstB = await resolverB.resolve('siunitx.sty');
+    assert.equal(firstB?.cached, false);
+    assert.equal(new TextDecoder().decode(firstB.bytes), '\\ProvidesPackage{siunitx}[CDN-B]');
+
+    // Re-resolving from CDN-A hits CDN-A's scoped cache
+    const cachedA = await resolverA.resolve('siunitx.sty');
+    assert.equal(cachedA?.cached, true);
+    assert.equal(new TextDecoder().decode(cachedA.bytes), '\\ProvidesPackage{siunitx}[CDN-A]');
+
+    // Stats return clean package names without CDN URL prefixes
+    const stats = await getPackageCacheStats({ indexedDB: mockIdb });
+    assert.deepEqual(stats, { count: 1, packages: ['siunitx.sty'] });
+
+    assert.equal(await clearPackageCache({ indexedDB: mockIdb }), true);
+    assert.deepEqual(await getPackageCacheStats({ indexedDB: mockIdb }), { count: 0, packages: [] });
+
+    // CompilerBridge clearPackageCache posts CLEAR_PKG_CACHE when worker is active
+    const OrigWorker = globalThis.Worker;
+    const posted = [];
+    try {
+      globalThis.Worker = class PkgCacheMockWorker {
+        addEventListener() {}
+        postMessage(msg) {
+          posted.push(msg);
+        }
+        terminate() {}
+      };
+      const bridge = createCompilerBridge({ wasmBaseUrl: './wasm/' });
+      assert.equal(bridge.clearPackageCache(), false); // No worker spawned yet
+      bridge.init().catch(() => {});
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(bridge.clearPackageCache(), true);
+      assert.ok(posted.some((m) => m && m.type === 'CLEAR_PKG_CACHE'));
+      bridge.destroy();
+    } finally {
+      if (OrigWorker === undefined) {
+        delete globalThis.Worker;
+      } else {
+        globalThis.Worker = OrigWorker;
+      }
+    }
+  });
+
+  it('attaches Content-Security-Policy header in Worker and public/_headers and halts reconnect on WS 4029', async () => {
+    const env = {
+      COLLAB_ROOM: { idFromName: () => 'id', get: () => ({ fetch: async () => new Response('ok') }) },
+      ASSETS: { fetch: async () => new Response('<html></html>', { headers: { 'content-type': 'text/html' } }) },
+    };
+
+    const res = await workerEntrypoint.fetch(new Request('https://app.example/'), env);
+    const csp = res.headers.get('Content-Security-Policy');
+    assert.equal(csp, CONTENT_SECURITY_POLICY);
+    assert.equal(SECURITY_HEADERS['Content-Security-Policy'], CONTENT_SECURITY_POLICY);
+    assert.match(csp, /default-src 'self'/);
+    assert.match(csp, /'wasm-unsafe-eval'/);
+    assert.match(csp, /worker-src 'self' blob:/);
+    assert.match(csp, /frame-src 'self' blob:/);
+    assert.match(csp, /connect-src 'self' ws: wss: https:/);
+    assert.match(csp, /img-src 'self' data: blob:/);
+
+    const headersFile = readFileSync(new URL('../public/_headers', import.meta.url), 'utf8');
+    assert.ok(
+      headersFile.includes(`Content-Security-Policy: ${CONTENT_SECURITY_POLICY}`),
+      'public/_headers must include matching Content-Security-Policy'
+    );
+
+    // CloudflareWsProvider treats 4029 (room full) as fatal and stops reconnecting
+    const doc = new Y.Doc();
+    let sock = null;
+    const errors = [];
+    class RoomFullMockWS {
+      constructor(url) {
+        this.url = url;
+        this.readyState = 1;
+        this._listeners = new Map();
+        sock = this;
+      }
+      addEventListener(type, fn) {
+        if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+        this._listeners.get(type).add(fn);
+      }
+      send() {}
+      close() {
+        this.readyState = 3;
+      }
+      emit(type, ev = {}) {
+        for (const fn of this._listeners.get(type) || []) fn(ev);
+      }
+    }
+
+    const provider = new CloudflareWsProvider('wss://example.test/ws/room-full01', doc, {
+      WebSocket: RoomFullMockWS,
+    });
+    provider.on('error', (err) => errors.push(err));
+
+    try {
+      sock.emit('close', { code: 4029, reason: 'Room is full (max 32 peers)' });
+      assert.equal(provider._reconnectTimer, null);
+      assert.ok(
+        errors.some(
+          (e) => e.code === '4029' && e.fatal === true && /Room is full/i.test(e.message)
+        )
+      );
+    } finally {
+      provider.destroy();
+      doc.destroy();
+    }
   });
 });

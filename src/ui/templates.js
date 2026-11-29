@@ -4,6 +4,7 @@ import {
   applyTemplateToCollab,
   filterTemplates,
 } from '../templates.js';
+import { showConfirmModal } from './modal.js';
 
 /**
  * Templates Explorer UI controller managing both:
@@ -48,23 +49,31 @@ export function createTemplatesController({
     }
   }
 
-  function applyTemplateToCurrentRoom(template) {
+  async function applyTemplateToCurrentRoom(template) {
     const session = getActiveSession();
     if (!session) return;
 
     const fileNames = Object.keys(template.files);
     const hasContent =
       session.collab.mainText.length > 0 || session.collab.listFiles().length > 0;
-    if (hasContent && typeof window !== 'undefined' && typeof window.confirm === 'function') {
-      const confirmed = window.confirm(
-        `Apply template "${template.name}" to this room?\n\nThis will overwrite main.tex and add/update: ${fileNames.join(', ')}. (You can undo main.tex edits with Ctrl+Z.)`
-      );
-      if (!confirmed) return;
+    let clearExistingAux = false;
+    if (hasContent) {
+      const { confirmed, checked } = await showConfirmModal({
+        title: 'Apply Template',
+        message: `Apply template "${template.name}" to this room?\n\nThis will overwrite main.tex and add/update: ${fileNames.join(', ')}. (You can undo main.tex edits with Ctrl+Z.)`,
+        confirmLabel: 'Apply Template',
+        cancelLabel: 'Cancel',
+        danger: false,
+        checkboxLabel: 'Remove existing auxiliary files',
+        checkboxChecked: false,
+      });
+      if (!confirmed || getActiveSession() !== session) return;
+      clearExistingAux = checked;
     }
 
     try {
       const result = applyTemplateToCollab(session.collab, template, {
-        clearExistingAux: false,
+        clearExistingAux,
       });
       onApplyComplete?.(template, result);
       onMobileCloseSidebar?.();

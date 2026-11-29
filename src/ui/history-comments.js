@@ -6,6 +6,7 @@ import {
   restoreSnapshotToCollab,
   saveRoomSnapshot,
 } from '../snapshots.js';
+import { showConfirmModal } from './modal.js';
 
 function formatRelativeTime(timestamp) {
   if (!Number.isFinite(timestamp)) return '';
@@ -28,14 +29,151 @@ function formatAbsoluteTime(timestamp) {
   }
 }
 
-function getMainTexFromSnapshot(snapshot) {
-  if (!snapshot || !snapshot.files) return '';
-  const files = snapshot.files;
-  const entry =
-    files instanceof Map ? files.get(DEFAULT_MAIN_FILE) : files[DEFAULT_MAIN_FILE];
+function getFileEntryFromMap(files, name) {
+  if (!files || !name) return undefined;
+  return files instanceof Map ? files.get(name) : files[name];
+}
+
+function getFileEntriesFromMap(files) {
+  if (!files) return [];
+  return files instanceof Map ? Array.from(files.entries()) : Object.entries(files);
+}
+
+function getTextFromEntry(entry) {
   if (typeof entry === 'string') return entry;
-  if (entry && typeof entry.content === 'string') return entry.content;
+  if (entry && entry.type !== 'binary' && typeof entry.content === 'string') return entry.content;
   return '';
+}
+
+function hashStringFast(str) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0xdeadbeef;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(36)}-${(h2 >>> 0).toString(36)}`;
+}
+
+function hashBytesFast(bytes) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0xdeadbeef;
+  const len = bytes.byteLength;
+  if (len <= 65536) {
+    for (let i = 0; i < len; i++) {
+      const b = bytes[i];
+      h1 ^= b;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= b + (i & 0xff);
+      h2 = Math.imul(h2, 0x85ebca6b);
+    }
+  } else {
+    const stride = Math.max(1, Math.floor(len / 4096));
+    for (let i = 0; i < 4096; i++) {
+      h1 ^= bytes[i];
+      h1 = Math.imul(h1, 0x01000193);
+    }
+    for (let i = 4096; i < len - 4096; i += stride) {
+      h2 ^= bytes[i];
+      h2 = Math.imul(h2, 0x85ebca6b);
+    }
+    for (let i = len - 4096; i < len; i++) {
+      h1 ^= bytes[i];
+      h1 = Math.imul(h1, 0x01000193);
+    }
+  }
+  return `${len}:${(h1 >>> 0).toString(36)}-${(h2 >>> 0).toString(36)}`;
+}
+
+/**
+ * Computes a deterministic multi-file signature across every text and binary file
+ * in `filesSnapshot` so auto-snapshot deduplication detects edits to any auxiliary file.
+ *
+ * @param {string} roomId
+ * @param {Record<string, any> | Map<string, any>} filesSnapshot
+ * @returns {string}
+ */
+export function computeSnapshotSignature(roomId, filesSnapshot) {
+  const entries = getFileEntriesFromMap(filesSnapshot);
+  entries.sort(([a], [b]) => a.localeCompare(b));
+
+  const parts = [String(roomId || '')];
+  for (const [name, entry] of entries) {
+    if (!name || entry == null) continue;
+    if (typeof entry === 'string') {
+      parts.push(`${name}:t:${entry.length}:${hashStringFast(entry)}`);
+    } else if (entry.type === 'binary') {
+      let bytes;
+      if (entry.content instanceof Uint8Array) {
+        bytes = entry.content;
+      } else if (entry.content instanceof ArrayBuffer) {
+        bytes = new Uint8Array(entry.content);
+      } else if (ArrayBuffer.isView(entry.content)) {
+        bytes = new Uint8Array(
+          entry.content.buffer,
+          entry.content.byteOffset,
+          entry.content.byteLength
+        );
+      } else {
+        bytes = new Uint8Array(0);
+      }
+      parts.push(`${name}:b:${hashBytesFast(bytes)}`);
+    } else {
+      const text = String(entry.content ?? '');
+      parts.push(`${name}:t:${text.length}:${hashStringFast(text)}`);
+    }
+  }
+  return parts.join('|');
+}
+
+/**
+ * Builds the sorted list of diffable text files present in either `snapshotFiles` or `currentFiles`,
+ * tagging each file as `'added'`, `'deleted'`, `'modified'`, or `'unchanged'`.
+ *
+ * @param {Record<string, any> | Map<string, any>} snapshotFiles
+ * @param {Record<string, any> | Map<string, any>} currentFiles
+ * @returns {Array<{ name: string, status: 'added' | 'deleted' | 'modified' | 'unchanged', snapText: string, curText: string }>}
+ */
+function buildDiffableTextFiles(snapshotFiles, currentFiles) {
+  const names = new Set();
+  for (const [name] of getFileEntriesFromMap(snapshotFiles)) {
+    if (name) names.add(name);
+  }
+  for (const [name] of getFileEntriesFromMap(currentFiles)) {
+    if (name) names.add(name);
+  }
+
+  const items = [];
+  for (const name of names) {
+    const snapEntry = getFileEntryFromMap(snapshotFiles, name);
+    const curEntry = getFileEntryFromMap(currentFiles, name);
+    const snapIsText = snapEntry != null && (typeof snapEntry === 'string' || snapEntry.type !== 'binary');
+    const curIsText = curEntry != null && (typeof curEntry === 'string' || curEntry.type !== 'binary');
+    if (!snapIsText && !curIsText) continue;
+
+    const snapText = snapIsText ? getTextFromEntry(snapEntry) : '';
+    const curText = curIsText ? getTextFromEntry(curEntry) : '';
+    let status = 'unchanged';
+    if (!snapIsText && curIsText) {
+      status = 'added';
+    } else if (snapIsText && !curIsText) {
+      status = 'deleted';
+    } else if (snapText !== curText) {
+      status = 'modified';
+    }
+    items.push({ name, status, snapText, curText });
+  }
+
+  items.sort((a, b) => {
+    if (a.name === DEFAULT_MAIN_FILE && b.name !== DEFAULT_MAIN_FILE) return -1;
+    if (b.name === DEFAULT_MAIN_FILE && a.name !== DEFAULT_MAIN_FILE) return 1;
+    return a.name.localeCompare(b.name);
+  });
+
+  return items;
 }
 
 function buildCompactDiffRows(diffEntries, contextLines = 2, maxRows = 160) {
@@ -98,54 +236,120 @@ export function createHistoryCommentsController({
   } = elements;
 
   let expandedDiffId = null;
+  let selectedDiffFile = DEFAULT_MAIN_FILE;
   let cachedSnapshots = [];
   let lastAutoSavedSignature = null;
   let commentFilter = 'open'; // 'open' | 'all'
   let currentCursorLoc = { file: DEFAULT_MAIN_FILE, line: 1 };
 
-  function renderDiffBox(containerEl, snapshot, currentMainTex) {
-    const snapMain = getMainTexFromSnapshot(snapshot);
-    const diff = computeLineDiff(snapMain, currentMainTex);
-    const compact = buildCompactDiffRows(diff);
-
+  function renderDiffBox(containerEl, snapshot, currentFilesSnapshot) {
+    const fileEntries = buildDiffableTextFiles(snapshot?.files, currentFilesSnapshot);
     const diffWrap = document.createElement('div');
     diffWrap.className = 'snapshot-diff';
 
-    if (compact.length === 0) {
-      const sameMsg = document.createElement('div');
-      sameMsg.className = 'snapshot-diff-empty';
-      sameMsg.textContent = 'No differences in main.tex compared to current editor.';
-      diffWrap.appendChild(sameMsg);
+    if (fileEntries.length === 0) {
+      const emptyMsg = document.createElement('div');
+      emptyMsg.className = 'snapshot-diff-empty';
+      emptyMsg.textContent = 'No text files available to diff.';
+      diffWrap.appendChild(emptyMsg);
       containerEl.appendChild(diffWrap);
       return;
     }
 
+    const activeEntry =
+      fileEntries.find((f) => f.name === selectedDiffFile) ||
+      fileEntries.find((f) => f.name === DEFAULT_MAIN_FILE && f.status !== 'unchanged') ||
+      fileEntries.find((f) => f.status !== 'unchanged') ||
+      fileEntries.find((f) => f.name === DEFAULT_MAIN_FILE) ||
+      fileEntries[0];
+    selectedDiffFile = activeEntry.name;
+
     const header = document.createElement('div');
     header.className = 'snapshot-diff-head';
-    header.textContent = 'main.tex: − snapshot / + current';
+    header.style.display = 'flex';
+    header.style.alignItems = 'center';
+    header.style.justifyContent = 'space-between';
+    header.style.gap = '6px';
+    header.style.flexWrap = 'wrap';
+
+    const fileSelect = document.createElement('select');
+    fileSelect.className = 'preview-target-select citations-bib-select snapshot-diff-file-select';
+    fileSelect.setAttribute('aria-label', 'Select file to diff');
+    for (const item of fileEntries) {
+      const opt = document.createElement('option');
+      opt.value = item.name;
+      const statusTag =
+        item.status === 'added'
+          ? ' [+ added]'
+          : item.status === 'deleted'
+          ? ' [− deleted]'
+          : item.status === 'modified'
+          ? ' [modified]'
+          : '';
+      opt.textContent = `${item.name}${statusTag}`;
+      fileSelect.appendChild(opt);
+    }
+    fileSelect.value = selectedDiffFile;
+
+    const legend = document.createElement('span');
+    legend.className = 'snapshot-diff-legend';
+    legend.textContent = '− snapshot / + current';
+
+    header.append(fileSelect, legend);
     diffWrap.appendChild(header);
 
-    const pre = document.createElement('div');
-    pre.className = 'snapshot-diff-lines';
-    for (const row of compact) {
-      const lineEl = document.createElement('div');
-      if (row.type === 'sep') {
-        lineEl.className = 'diff-line diff-line--sep';
-        lineEl.textContent = row.line;
-      } else if (row.type === 'add') {
-        lineEl.className = 'diff-line diff-line--add';
-        lineEl.textContent = `+ ${row.line}`;
-      } else if (row.type === 'del') {
-        lineEl.className = 'diff-line diff-line--del';
-        lineEl.textContent = `- ${row.line}`;
-      } else {
-        lineEl.className = 'diff-line diff-line--same';
-        lineEl.textContent = `  ${row.line}`;
-      }
-      pre.appendChild(lineEl);
-    }
+    const bodyEl = document.createElement('div');
+    bodyEl.className = 'snapshot-diff-body';
+    diffWrap.appendChild(bodyEl);
 
-    diffWrap.appendChild(pre);
+    const renderSelectedFileDiff = (filename) => {
+      bodyEl.textContent = '';
+      const target = fileEntries.find((f) => f.name === filename) || fileEntries[0];
+      const diff = computeLineDiff(target.snapText, target.curText);
+      const compact = buildCompactDiffRows(diff);
+
+      if (compact.length === 0) {
+        const sameMsg = document.createElement('div');
+        sameMsg.className = 'snapshot-diff-empty';
+        if (target.status === 'added') {
+          sameMsg.textContent = `${target.name} was added in the current workspace (empty file).`;
+        } else if (target.status === 'deleted') {
+          sameMsg.textContent = `${target.name} existed in the snapshot (empty file) and is deleted now.`;
+        } else {
+          sameMsg.textContent = `No differences in ${target.name} compared to current workspace.`;
+        }
+        bodyEl.appendChild(sameMsg);
+        return;
+      }
+
+      const pre = document.createElement('div');
+      pre.className = 'snapshot-diff-lines';
+      for (const row of compact) {
+        const lineEl = document.createElement('div');
+        if (row.type === 'sep') {
+          lineEl.className = 'diff-line diff-line--sep';
+          lineEl.textContent = row.line;
+        } else if (row.type === 'add') {
+          lineEl.className = 'diff-line diff-line--add';
+          lineEl.textContent = `+ ${row.line}`;
+        } else if (row.type === 'del') {
+          lineEl.className = 'diff-line diff-line--del';
+          lineEl.textContent = `- ${row.line}`;
+        } else {
+          lineEl.className = 'diff-line diff-line--same';
+          lineEl.textContent = `  ${row.line}`;
+        }
+        pre.appendChild(lineEl);
+      }
+      bodyEl.appendChild(pre);
+    };
+
+    fileSelect.addEventListener('change', () => {
+      selectedDiffFile = fileSelect.value || DEFAULT_MAIN_FILE;
+      renderSelectedFileDiff(selectedDiffFile);
+    });
+
+    renderSelectedFileDiff(selectedDiffFile);
     containerEl.appendChild(diffWrap);
   }
 
@@ -164,7 +368,15 @@ export function createHistoryCommentsController({
       return;
     }
 
-    const currentMainTex = session?.collab?.mainText?.toString?.() ?? '';
+    const currentFilesSnapshot =
+      typeof session?.collab?.getSnapshot === 'function'
+        ? session.collab.getSnapshot()
+        : {
+            [DEFAULT_MAIN_FILE]: {
+              type: 'text',
+              content: session?.collab?.mainText?.toString?.() ?? '',
+            },
+          };
 
     for (const snap of snapshots) {
       const li = document.createElement('li');
@@ -211,7 +423,12 @@ export function createHistoryCommentsController({
       diffBtn.className = `btn-mini${isDiffOpen ? ' is-active' : ''}`;
       diffBtn.textContent = isDiffOpen ? 'Hide Diff' : 'Diff';
       diffBtn.addEventListener('click', () => {
-        expandedDiffId = expandedDiffId === snap.id ? null : snap.id;
+        if (expandedDiffId === snap.id) {
+          expandedDiffId = null;
+        } else {
+          expandedDiffId = snap.id;
+          selectedDiffFile = '';
+        }
         renderSnapshotsList(getActiveSession(), cachedSnapshots);
       });
 
@@ -219,17 +436,18 @@ export function createHistoryCommentsController({
       restoreBtn.type = 'button';
       restoreBtn.className = 'btn-mini btn-mini--accent';
       restoreBtn.textContent = 'Restore';
-      restoreBtn.addEventListener('click', () => {
+      restoreBtn.addEventListener('click', async () => {
         const active = getActiveSession();
         if (!active || active !== session) return;
         const label = snap.label || (snap.auto ? 'Auto snapshot' : 'this snapshot');
-        const confirmed =
-          typeof window !== 'undefined' && typeof window.confirm === 'function'
-            ? window.confirm(
-                `Restore "${label}" (${formatRelativeTime(snap.createdAt)})? Current project files will be overwritten for all peers.`
-              )
-            : true;
-        if (!confirmed) return;
+        const { confirmed } = await showConfirmModal({
+          title: 'Restore Snapshot',
+          message: `Restore "${label}" (${formatRelativeTime(snap.createdAt)})?\n\nCurrent project files will be overwritten for all peers.`,
+          confirmLabel: 'Restore',
+          cancelLabel: 'Cancel',
+          danger: true,
+        });
+        if (!confirmed || getActiveSession() !== session) return;
         try {
           const res = restoreSnapshotToCollab(active.collab, snap);
           onAfterRestore?.(active, snap);
@@ -268,7 +486,7 @@ export function createHistoryCommentsController({
       li.appendChild(actions);
 
       if (isDiffOpen) {
-        renderDiffBox(li, snap, currentMainTex);
+        renderDiffBox(li, snap, currentFilesSnapshot);
       }
 
       snapshotsListEl.appendChild(li);
@@ -299,12 +517,7 @@ export function createHistoryCommentsController({
     if (!session || !session.collab) return null;
     try {
       const filesSnapshot = session.collab.getSnapshot();
-      const mainText = session.collab.mainText.toString();
-      const fileKeys =
-        filesSnapshot instanceof Map
-          ? Array.from(filesSnapshot.keys()).sort().join('|')
-          : Object.keys(filesSnapshot || {}).sort().join('|');
-      const signature = `${session.roomId}::${fileKeys}::${mainText.length}::${mainText}`;
+      const signature = computeSnapshotSignature(session.roomId, filesSnapshot);
       if (signature === lastAutoSavedSignature) {
         return null;
       }
@@ -490,6 +703,7 @@ export function createHistoryCommentsController({
 
   function cleanup() {
     expandedDiffId = null;
+    selectedDiffFile = DEFAULT_MAIN_FILE;
     cachedSnapshots = [];
     lastAutoSavedSignature = null;
     if (snapshotsListEl) snapshotsListEl.textContent = '';
