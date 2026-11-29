@@ -1,8 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import JSZip from 'jszip';
 import * as Y from 'yjs';
+import * as awarenessProtocol from 'y-protocols/awareness';
 
 import { parseLatexLog } from '../src/worker.js';
 import { exportProjectZip } from '../src/exporter.js';
@@ -61,6 +64,11 @@ import {
   buildBooktabsTableSnippet,
   MATH_SYMBOL_GROUPS,
 } from '../src/latex-intel.js';
+import {
+  parseRecentRooms,
+  serializeRecentRooms,
+  resolveEncryptedRoomKeyInput,
+} from '../src/ui/frontpage.js';
 import {
   initCollaboration,
   normalizeRoomInput,
@@ -2495,5 +2503,349 @@ Hello world with \\textbf{bold} text and $x^2 + y^2$. % ignored comment
     assert.match(table, /\\toprule/);
     assert.match(table, /\\bottomrule/);
     assert.ok(Array.isArray(MATH_SYMBOL_GROUPS) && MATH_SYMBOL_GROUPS.length >= 4);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 11. P0 Bug Fix Regression Tests (Awareness Dedup, 6 MiB Sync Burst, SW Streaming, Encrypted Recent Rooms)
+// ---------------------------------------------------------------------------
+
+describe('P0 bug fix regressions', () => {
+  it('ignores cursor-only awareness updates in observePeers/observeConnection while firing on activeFile, name/color, and peer count changes', () => {
+    const collab = initCollaboration({
+      roomId: 'room-p0aware1',
+      isNewRoom: true,
+      wsBaseUrl: false,
+      enableWebrtc: false,
+      enablePersistence: false,
+    });
+
+    const peerEvents = [];
+    const connEvents = [];
+    const unsubPeers = collab.observePeers((peers) => peerEvents.push(peers));
+    const unsubConn = collab.observeConnection((status) => connEvents.push(status));
+
+    try {
+      // 1. Repeated cursor-only awareness changes (as emitted by y-codemirror.next on every keystroke)
+      for (let pos = 0; pos < 10; pos++) {
+        collab.awareness.setLocalStateField('cursor', { anchor: pos, head: pos });
+      }
+      assert.equal(peerEvents.length, 0, 'Cursor-only awareness updates must not trigger observePeers');
+      assert.equal(
+        connEvents.length,
+        0,
+        'Cursor-only awareness updates must not trigger observeConnection'
+      );
+
+      // 2. Changing activeFile fires observePeers once (and not observeConnection)
+      collab.setActiveFile('sections/intro.tex');
+      assert.equal(peerEvents.length, 1);
+      assert.equal(peerEvents[0].find((p) => p.isLocal)?.activeFile, 'sections/intro.tex');
+      assert.equal(connEvents.length, 0);
+
+      // Re-setting the exact same activeFile does not re-fire
+      collab.setActiveFile('sections/intro.tex');
+      assert.equal(peerEvents.length, 1);
+
+      // 3. Updating local user name/color fires observePeers
+      collab.setLocalUser({ name: 'Ada Lovelace', color: '#268bd2' });
+      assert.equal(peerEvents.length, 2);
+      const updatedLocal = peerEvents[1].find((p) => p.isLocal);
+      assert.equal(updatedLocal?.name, 'Ada Lovelace');
+      assert.equal(updatedLocal?.color, '#268bd2');
+      assert.equal(connEvents.length, 0);
+
+      // 4. Remote peer joining triggers both observePeers and observeConnection (peerCount 1 -> 2)
+      const remoteDoc = new Y.Doc();
+      const remoteAwareness = new awarenessProtocol.Awareness(remoteDoc);
+      try {
+        remoteAwareness.setLocalStateField('user', {
+          name: 'Emmy Noether',
+          initials: 'EN',
+          color: '#d33682',
+        });
+        remoteAwareness.setLocalStateField('activeFile', 'main.tex');
+        const joinUpdate = awarenessProtocol.encodeAwarenessUpdate(remoteAwareness, [
+          remoteAwareness.clientID,
+        ]);
+        awarenessProtocol.applyAwarenessUpdate(collab.awareness, joinUpdate, 'remote-test');
+
+        assert.equal(peerEvents.length, 3);
+        assert.equal(peerEvents[2].length, 2);
+        assert.equal(connEvents.length, 1);
+        assert.equal(connEvents[0].peerCount, 2);
+
+        // Remote cursor-only update must NOT fire observePeers or observeConnection
+        remoteAwareness.setLocalStateField('cursor', { anchor: 42, head: 50 });
+        const cursorUpdate = awarenessProtocol.encodeAwarenessUpdate(remoteAwareness, [
+          remoteAwareness.clientID,
+        ]);
+        awarenessProtocol.applyAwarenessUpdate(collab.awareness, cursorUpdate, 'remote-test');
+
+        assert.equal(peerEvents.length, 3);
+        assert.equal(connEvents.length, 1);
+      } finally {
+        remoteAwareness.destroy();
+        remoteDoc.destroy();
+      }
+    } finally {
+      unsubPeers();
+      unsubConn();
+      collab.destroy();
+    }
+  });
+
+  it('allows a full 6 MiB initial SyncStep2 chunked burst through CollabRoom rate limits', () => {
+    assert.equal(MAX_WS_BYTES_PER_SECOND, 10 * 1024 * 1024);
+
+    function makeServerSock() {
+      let attachment = null;
+      return {
+        sent: [],
+        closed: false,
+        closeCode: null,
+        closeReason: null,
+        send(data) {
+          this.sent.push(new Uint8Array(data));
+        },
+        close(code, reason) {
+          this.closed = true;
+          this.closeCode = code;
+          this.closeReason = reason;
+        },
+        serializeAttachment(val) {
+          attachment = structuredClone(val);
+        },
+        deserializeAttachment() {
+          return attachment ? structuredClone(attachment) : null;
+        },
+      };
+    }
+
+    const wsSender = makeServerSock();
+    const wsReceiver = makeServerSock();
+    const ctx = {
+      sockets: [wsSender, wsReceiver],
+      getWebSockets() {
+        return this.sockets;
+      },
+      acceptWebSocket(ws) {
+        this.sockets.push(ws);
+      },
+    };
+    const room = new CollabRoom(ctx, {});
+
+    // Simulate CloudflareWsProvider._sendRaw chunking a 6 MiB (MAX_ROOM_TOTAL_BYTES) payload
+    const chunkPayloadBytes = WS_MAX_FRAME_BYTES - 9;
+    const totalPayloadBytes = MAX_ROOM_TOTAL_BYTES; // 6 MiB
+    const totalChunks = Math.ceil(totalPayloadBytes / chunkPayloadBytes);
+    assert.ok(totalChunks >= 12 && totalChunks <= MAX_WS_MESSAGES_PER_SECOND);
+
+    for (let idx = 0; idx < totalChunks; idx++) {
+      const start = idx * chunkPayloadBytes;
+      const end = Math.min(start + chunkPayloadBytes, totalPayloadBytes);
+      const frame = new Uint8Array(9 + (end - start));
+      const view = new DataView(frame.buffer);
+      frame[0] = WS_MSG_CHUNK;
+      view.setUint32(1, 0x00abcdef, false);
+      view.setUint16(5, idx, false);
+      view.setUint16(7, totalChunks, false);
+      room.webSocketMessage(wsSender, frame);
+    }
+
+    assert.equal(wsSender.closed, false, '6 MiB sync burst must not trip 1008 rate limit');
+    assert.equal(wsSender.closeCode, null);
+    assert.equal(wsReceiver.sent.length, totalChunks, 'All 6 MiB chunks must be relayed intact');
+  });
+
+  it('streams /wasm/* responses immediately in public/sw.js and caches the full body on completion', async () => {
+    const swSource = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+    const listeners = new Map();
+    const cacheStore = new Map();
+    const waitUntilPromises = [];
+
+    const mockCache = {
+      async match(key) {
+        return cacheStore.get(key) || undefined;
+      },
+      async put(key, res) {
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        cacheStore.set(key, { status: res.status, headers: res.headers, bytes });
+      },
+      async delete(key) {
+        cacheStore.delete(key);
+      },
+    };
+
+    const chunk1 = new Uint8Array([1, 2, 3, 4]);
+    const chunk2 = new Uint8Array([5, 6, 7, 8, 9]);
+    let releaseSecondChunk;
+    const secondChunkGate = new Promise((resolve) => {
+      releaseSecondChunk = resolve;
+    });
+
+    const sandbox = {
+      self: {
+        location: { origin: 'https://app.example' },
+        addEventListener(type, fn) {
+          listeners.set(type, fn);
+        },
+        skipWaiting: async () => {},
+        clients: { claim: async () => {} },
+      },
+      caches: {
+        async open() {
+          return mockCache;
+        },
+        async keys() {
+          return [];
+        },
+      },
+      fetch: async () => {
+        const stream = new ReadableStream({
+          async start(controller) {
+            controller.enqueue(chunk1);
+            await secondChunkGate;
+            controller.enqueue(chunk2);
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            'content-type': 'application/wasm',
+            'content-length': String(chunk1.byteLength + chunk2.byteLength),
+            'access-control-allow-origin': '*',
+          },
+        });
+      },
+      Request,
+      Response,
+      Headers,
+      ReadableStream,
+      Blob,
+      URL,
+      Uint8Array,
+      Promise,
+    };
+
+    vm.runInNewContext(swSource, sandbox, { filename: 'public/sw.js' });
+    const fetchHandler = listeners.get('fetch');
+    assert.equal(typeof fetchHandler, 'function');
+
+    let respondedPromise = null;
+    fetchHandler({
+      request: new Request('https://app.example/wasm/busytex.wasm'),
+      respondWith(p) {
+        respondedPromise = p;
+      },
+      waitUntil(p) {
+        waitUntilPromises.push(p);
+      },
+    });
+
+    // Response must resolve immediately BEFORE the second network chunk arrives
+    const streamedRes = await respondedPromise;
+    assert.equal(streamedRes.status, 200);
+    assert.equal(streamedRes.headers.get('content-type'), 'application/wasm');
+    assert.equal(streamedRes.headers.get('access-control-allow-origin'), '*');
+    assert.equal(streamedRes.headers.get('content-length'), '9');
+
+    const reader = streamedRes.body.getReader();
+    const firstRead = await reader.read();
+    assert.equal(firstRead.done, false);
+    assert.deepEqual(Array.from(firstRead.value), [1, 2, 3, 4]);
+    assert.equal(
+      cacheStore.has('https://app.example/wasm/busytex.wasm'),
+      false,
+      'Must not write incomplete response to CacheStorage mid-stream'
+    );
+
+    // Release remaining chunk and verify full stream + CacheStorage write
+    releaseSecondChunk();
+    const secondRead = await reader.read();
+    assert.equal(secondRead.done, false);
+    assert.deepEqual(Array.from(secondRead.value), [5, 6, 7, 8, 9]);
+    const finalRead = await reader.read();
+    assert.equal(finalRead.done, true);
+
+    await Promise.all(waitUntilPromises);
+    const cached = cacheStore.get('https://app.example/wasm/busytex.wasm');
+    assert.ok(cached, 'Expected complete WASM response to be written to CacheStorage');
+    assert.deepEqual(Array.from(cached.bytes), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert.equal(cached.headers.get('content-length'), '9');
+    assert.equal(cached.headers.get('access-control-allow-origin'), '*');
+  });
+
+  it('stores encrypted flag in recent rooms without persisting keys and validates inline key/link input', () => {
+    const serialized = serializeRecentRooms([
+      {
+        roomId: 'room-secret01',
+        lastVisited: 1700000000000,
+        encrypted: true,
+        key: 'SHOULD_NEVER_BE_STORED',
+        encryptionKey: 'ALSO_STRIPPED',
+      },
+      {
+        roomId: 'room-plain001',
+        lastVisited: 1700000000001,
+        encrypted: false,
+      },
+    ]);
+
+    assert.equal(serialized.includes('SHOULD_NEVER_BE_STORED'), false);
+    assert.equal(serialized.includes('ALSO_STRIPPED'), false);
+
+    const parsed = parseRecentRooms(serialized);
+    assert.deepEqual(parsed, [
+      { roomId: 'room-secret01', lastVisited: 1700000000000, encrypted: true },
+      { roomId: 'room-plain001', lastVisited: 1700000000001, encrypted: false },
+    ]);
+
+    // Legacy entries without `encrypted` default to false
+    const legacy = parseRecentRooms(JSON.stringify([{ roomId: 'room-old00001', lastVisited: 123 }]));
+    assert.deepEqual(legacy, [{ roomId: 'room-old00001', lastVisited: 123, encrypted: false }]);
+
+    // Inline key / passphrase / full #room!k=... resolution
+    assert.deepEqual(resolveEncryptedRoomKeyInput('room-secret01', 'my-passphrase'), {
+      ok: true,
+      roomId: 'room-secret01',
+      key: 'my-passphrase',
+    });
+    assert.deepEqual(
+      resolveEncryptedRoomKeyInput(
+        'room-secret01',
+        'https://web-latex.example/#room-secret01!k=AbCdEf123456'
+      ),
+      {
+        ok: true,
+        roomId: 'room-secret01',
+        key: 'AbCdEf123456',
+      }
+    );
+    assert.deepEqual(
+      resolveEncryptedRoomKeyInput('room-secret01', '#room-secret01!k=XyZ987'),
+      {
+        ok: true,
+        roomId: 'room-secret01',
+        key: 'XyZ987',
+      }
+    );
+
+    // Reject empty input, mismatched room links, and links missing !k=...
+    assert.equal(resolveEncryptedRoomKeyInput('room-secret01', '   ').ok, false);
+    const mismatch = resolveEncryptedRoomKeyInput(
+      'room-secret01',
+      'https://web-latex.example/#room-other99!k=Key123'
+    );
+    assert.equal(mismatch.ok, false);
+    assert.match(mismatch.error, /room-other99/);
+
+    const missingKeyLink = resolveEncryptedRoomKeyInput(
+      'room-secret01',
+      'https://web-latex.example/#room-secret01'
+    );
+    assert.equal(missingKeyLink.ok, false);
+    assert.match(missingKeyLink.error, /!k=/);
   });
 });

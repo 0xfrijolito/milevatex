@@ -1386,7 +1386,7 @@ function bootstrap() {
       }
     }
 
-    frontpage.recordRecentRoom(collab.roomId);
+    frontpage.recordRecentRoom(collab.roomId, { encrypted: Boolean(collab.isEncrypted) });
 
     const session = {
       roomId: collab.roomId,
@@ -1712,6 +1712,7 @@ function bootstrap() {
   mobileOpenPdfBtn?.addEventListener('click', triggerPdfOpenTab);
 
   window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented) return;
     if (!activeSession) return;
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();

@@ -2316,11 +2316,16 @@ body.is-resizing-panes .pdf-iframe {
 
 .fp-recent-item {
   display: flex;
-  align-items: stretch;
+  flex-direction: column;
   border: var(--border-width) solid var(--border-ink);
   border-radius: var(--border-radius);
   background: var(--bg-app);
   overflow: hidden;
+}
+
+.fp-recent-row {
+  display: flex;
+  align-items: stretch;
 }
 
 .fp-recent-join {
@@ -2345,10 +2350,34 @@ body.is-resizing-panes .pdf-iframe {
   background: var(--bg-panel);
 }
 
+.fp-recent-id-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .fp-recent-id {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.fp-recent-e2e-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  background: var(--accent-compile);
+  color: var(--text-on-accent);
+  border: var(--border-width) solid var(--border-ink);
+  border-radius: var(--border-radius);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  flex-shrink: 0;
 }
 
 .fp-recent-time {
@@ -2378,6 +2407,42 @@ body.is-resizing-panes .pdf-iframe {
 .fp-recent-remove:hover {
   background: var(--accent-red);
   color: var(--text-on-accent);
+}
+
+.fp-recent-key-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border-top: var(--border-width) solid var(--border-ink);
+}
+
+.fp-recent-key-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.fp-recent-key-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fp-recent-key-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.fp-recent-key-submit,
+.fp-recent-key-cancel {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 11px;
+  flex-shrink: 0;
 }
 
 /* Feature Pillars Section */

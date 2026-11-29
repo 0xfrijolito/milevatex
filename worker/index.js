@@ -32,7 +32,7 @@ const MAX_REGISTERED_CLIENTS_PER_SOCKET = 16;
 export const MAX_PEERS_PER_ROOM = 32;
 export const MAX_WS_PAYLOAD_BYTES = 600 * 1024; // 600 KiB (client chunks frames at 512 KiB)
 export const MAX_WS_MESSAGES_PER_SECOND = 120;
-export const MAX_WS_BYTES_PER_SECOND = 4 * 1024 * 1024; // 4 MiB/s per socket
+export const MAX_WS_BYTES_PER_SECOND = 10 * 1024 * 1024; // 10 MiB/s per socket (allows 6–8 MiB initial SyncStep2 burst)
 const WS_RATE_WINDOW_MS = 1000;
 
 const SECURITY_HEADERS = Object.freeze({
