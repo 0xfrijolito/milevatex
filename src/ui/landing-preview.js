@@ -19,8 +19,8 @@
 export const DEFAULT_PREVIEW_FILES = Object.freeze({
   'main.tex': [
     '\\documentclass[11pt]{article}',
-    '\\usepackage{amsmath,amssymb,booktabs}',
-    '',
+    '\\usepackage{amsmath,amssymb,amsthm,booktabs}',
+    '\\newtheorem{theorem}{Theorem}',
     '\\title{Spectral Stability on Bounded Domains}',
     '\\author{E. Lindqvist \\and R. Morales}',
     '\\date{November 2026}',
@@ -71,6 +71,7 @@ export const DEFAULT_PREVIEW_FILES = Object.freeze({
     '',
     'Table~\\ref{tab:convergence} confirms quadratic convergence across all refinements.',
     '',
+    '\\bibliographystyle{plain}',
     '\\bibliography{refs}',
     '\\end{document}',
   ].join('\n'),
@@ -1680,6 +1681,12 @@ function splitPreambleAndBody(allLines) {
   const endDocIdx = allLines.findIndex((l) => /\\end\{document\}/.test(l.text));
 
   const preambleLines = beginDocIdx >= 0 ? allLines.slice(0, beginDocIdx) : [];
+  if (beginDocIdx >= 0) {
+    const beforeBegin = allLines[beginDocIdx].text.replace(/\\begin\{document\}[\s\S]*$/, '').trim();
+    if (beforeBegin) {
+      preambleLines.push({ ...allLines[beginDocIdx], text: beforeBegin });
+    }
+  }
   /** @type {SourceLine[]} */
   let bodyLines;
   if (beginDocIdx >= 0) {
@@ -1807,6 +1814,10 @@ function parseBodyBlocks(bodyLines, sharedState) {
       flushParagraph();
       state.hasMaketitle = true;
       blocks.push({ kind: 'maketitle', file: sl.file, line: sl.line, endLine: sl.line });
+      const afterMaketitle = trimmed.replace(/^\\maketitle\b\s*/, '');
+      if (afterMaketitle) {
+        paraBuffer.push({ ...sl, text: afterMaketitle });
+      }
       i += 1;
       continue;
     }
@@ -2493,7 +2504,7 @@ html, body {
 .doc-date {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: var(--sol-base00);
+  color: var(--sol-base01);
   margin-top: 2px;
 }
 .doc-h2 {
@@ -3306,7 +3317,7 @@ export function createLandingPreviewController({ container, onOpenInEditor } = {
     syncedFile = activeFile;
     syncedLine = targetLine;
 
-    if (focus) textarea.focus();
+    if (focus) textarea.focus({ preventScroll: true });
     textarea.setSelectionRange(start, end);
 
     // Scroll textarea to center target line cleanly
@@ -3458,6 +3469,7 @@ export function createLandingPreviewController({ container, onOpenInEditor } = {
       // Clicking a citation link [1] jumps to the corresponding refs.bib entry
       const citeLink = target.closest('a.cite-link');
       if (citeLink) {
+        event.preventDefault();
         const href = citeLink.getAttribute('href') || '';
         if (href.startsWith('#')) {
           const bibEl = doc.getElementById(href.slice(1));

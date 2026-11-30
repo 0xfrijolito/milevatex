@@ -18,6 +18,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { LATEX_TEMPLATES } from '../src/templates.js';
+import { DEFAULT_PREVIEW_FILES } from '../src/ui/landing-preview.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -327,6 +328,19 @@ async function main() {
       mainFile: 'main.tex',
       content: starterLatex,
       expectSuccess: true,
+      minPdfBytes: 10_000,
+    },
+    {
+      label: '[landing-preview] DEFAULT_PREVIEW_FILES',
+      mainFile: 'main.tex',
+      files: Object.fromEntries(
+        Object.entries(DEFAULT_PREVIEW_FILES).map(([name, content]) => [
+          name,
+          { type: 'text', content },
+        ])
+      ),
+      expectSuccess: true,
+      assertNoBibtexFailure: true,
       minPdfBytes: 10_000,
     },
     ...LATEX_TEMPLATES.map((tpl) => {

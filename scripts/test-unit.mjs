@@ -99,7 +99,12 @@ import {
   parseRecentRooms,
   serializeRecentRooms,
   resolveEncryptedRoomKeyInput,
+  createFrontpageController,
 } from '../src/ui/frontpage.js';
+import {
+  DEFAULT_PREVIEW_FILES,
+  renderLatexPreviewHtml,
+} from '../src/ui/landing-preview.js';
 import {
   initCollaboration,
   normalizeRoomInput,
@@ -3684,5 +3689,187 @@ describe('P3 shared utilities, extracted modules & UI helpers', () => {
       if (origHTMLElement === undefined) delete globalThis.HTMLElement;
       else globalThis.HTMLElement = origHTMLElement;
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Landing UX, Default-ON E2E & Interactive LaTeX Preview Regressions
+// ---------------------------------------------------------------------------
+
+describe('Landing UX, default-on E2E & interactive preview verification', () => {
+  it('keeps #fp-e2e-passphrase-wrap visible and toggles .is-muted + disabled/aria-disabled without layout shift', () => {
+    const createMockNode = (initial = {}) => {
+      const listeners = new Map();
+      const attrs = new Map();
+      const classes = new Set();
+      return {
+        hidden: false,
+        disabled: false,
+        checked: false,
+        value: '',
+        textContent: '',
+        ...initial,
+        classList: {
+          toggle(cls, force) {
+            const next = force === undefined ? !classes.has(cls) : Boolean(force);
+            if (next) classes.add(cls);
+            else classes.delete(cls);
+            return next;
+          },
+          contains(cls) {
+            return classes.has(cls);
+          },
+        },
+        setAttribute(k, v) {
+          attrs.set(k, String(v));
+        },
+        getAttribute(k) {
+          return attrs.get(k) ?? null;
+        },
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        dispatch(type, ev = {}) {
+          for (const fn of listeners.get(type) || []) {
+            fn({ preventDefault() {}, stopPropagation() {}, ...ev });
+          }
+        },
+      };
+    };
+
+    const e2eToggleCheckbox = createMockNode({ checked: true });
+    const e2ePassphraseWrap = createMockNode({ hidden: false });
+    const e2ePassphraseInput = createMockNode({ value: '' });
+    const e2ePassphraseHintEl = createMockNode();
+    const createRoomBtn = createMockNode();
+    const headerCreateRoomBtn = createMockNode();
+
+    const createdCalls = [];
+    const ctrl = createFrontpageController({
+      elements: {
+        createRoomBtn,
+        headerCreateRoomBtn,
+        e2eToggleCheckbox,
+        e2ePassphraseWrap,
+        e2ePassphraseInput,
+        e2ePassphraseHintEl,
+      },
+      onCreateRoom: (opts) => createdCalls.push(opts),
+      onJoinRoom: () => {},
+    });
+
+    // 1. Default ON state on bootstrap
+    assert.equal(e2ePassphraseWrap.hidden, false, 'Passphrase wrap must remain visible');
+    assert.equal(e2ePassphraseWrap.classList.contains('is-muted'), false);
+    assert.equal(e2ePassphraseInput.disabled, false);
+    assert.equal(e2ePassphraseInput.getAttribute('aria-disabled'), 'false');
+    assert.match(e2ePassphraseHintEl.textContent, /URL #... fragment/);
+    assert.deepEqual(ctrl.getCreateRoomOptions(), { encrypted: true, passphrase: '' });
+
+    // Typing a passphrase while enabled passes trimmed passphrase
+    e2ePassphraseInput.value = '  correct horse battery  ';
+    assert.deepEqual(ctrl.getCreateRoomOptions(), {
+      encrypted: true,
+      passphrase: 'correct horse battery',
+    });
+    createRoomBtn.dispatch('click');
+    assert.deepEqual(createdCalls[0], {
+      encrypted: true,
+      passphrase: 'correct horse battery',
+    });
+
+    // 2. Unchecking keeps wrap visible (hidden === false) and mutes/disables input
+    e2eToggleCheckbox.checked = false;
+    e2eToggleCheckbox.dispatch('change');
+    assert.equal(e2ePassphraseWrap.hidden, false, 'Unchecking must NEVER hide #fp-e2e-passphrase-wrap');
+    assert.equal(e2ePassphraseWrap.classList.contains('is-muted'), true);
+    assert.equal(e2ePassphraseInput.disabled, true);
+    assert.equal(e2ePassphraseInput.getAttribute('aria-disabled'), 'true');
+    assert.match(e2ePassphraseHintEl.textContent, /Encryption is off/);
+    assert.deepEqual(ctrl.getCreateRoomOptions(), { encrypted: false, passphrase: '' });
+    headerCreateRoomBtn.dispatch('click');
+    assert.deepEqual(createdCalls[1], { encrypted: false, passphrase: '' });
+
+    // 3. Re-checking restores active state cleanly
+    e2eToggleCheckbox.checked = true;
+    e2eToggleCheckbox.dispatch('change');
+    assert.equal(e2ePassphraseWrap.hidden, false);
+    assert.equal(e2ePassphraseWrap.classList.contains('is-muted'), false);
+    assert.equal(e2ePassphraseInput.disabled, false);
+    assert.equal(e2ePassphraseInput.getAttribute('aria-disabled'), 'false');
+    assert.deepEqual(ctrl.getCreateRoomOptions(), {
+      encrypted: true,
+      passphrase: 'correct horse battery',
+    });
+  });
+
+  it('verifies index.html & style.css invariants: E2E default-on, dedicated recent-rooms band, flush nav scroll, and zero box-shadow', () => {
+    const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const styleCss = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+    // 1. #fp-e2e-toggle checked by default; #fp-e2e-passphrase-wrap has no hidden attribute
+    const toggleTag = indexHtml.match(/<input[^>]*id="fp-e2e-toggle"[^>]*>/)?.[0] || '';
+    assert.match(toggleTag, /\bchecked\b/, '#fp-e2e-toggle must be checked by default in index.html');
+    const wrapTag = indexHtml.match(/<div[^>]*id="fp-e2e-passphrase-wrap"[^>]*>/)?.[0] || '';
+    assert.ok(wrapTag && !/\bhidden\b/.test(wrapTag), '#fp-e2e-passphrase-wrap must not have hidden attribute');
+
+    // 2. #recent-rooms-section lives outside .fp-launcher-card as its own dedicated section
+    const launcherStart = indexHtml.indexOf('<div class="fp-launcher-card">');
+    const heroSectionEnd = indexHtml.indexOf('</section>', launcherStart);
+    const recentRoomsPos = indexHtml.indexOf('id="recent-rooms-section"');
+    assert.ok(launcherStart > 0 && heroSectionEnd > launcherStart);
+    assert.ok(
+      recentRoomsPos > heroSectionEnd,
+      '#recent-rooms-section must be placed outside the Hero/.fp-launcher-card section'
+    );
+    assert.match(
+      styleCss,
+      /\.fp-recent-list\s*\{[\s\S]*?display:\s*grid;[\s\S]*?grid-template-columns:\s*repeat\(auto-fill,\s*minmax\(260px,\s*1fr\)\)/,
+      '.fp-recent-list must render as a responsive multi-column CSS Grid'
+    );
+
+    // 3. Smooth scrolling + flush scroll-margin-top matching exact .fp-header height
+    assert.match(styleCss, /--fp-header-height:\s*60px;/);
+    assert.match(styleCss, /\.fp-header\s*\{[\s\S]*?height:\s*var\(--fp-header-height\);/);
+    assert.match(
+      styleCss,
+      /\.fp-band\[id\],\s*#top\s*\{\s*scroll-margin-top:\s*calc\(var\(--fp-header-height\)\s*-\s*1px\);/
+    );
+    assert.match(styleCss, /html\s*\{[\s\S]*?scroll-behavior:\s*smooth;/);
+    assert.match(
+      styleCss,
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?scroll-behavior:\s*auto;/
+    );
+
+    // 4. Zero non-none box-shadow declarations across the entire stylesheet
+    const strippedComments = styleCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const shadowMatches = strippedComments.match(/box-shadow\s*:[^;}]+/gi) || [];
+    for (const decl of shadowMatches) {
+      assert.match(decl, /^box-shadow\s*:\s*none\b/i, `Disallowed box-shadow rule found: ${decl}`);
+    }
+  });
+
+  it('renderLatexPreviewHtml escapes XSS, renders math/BibTeX/booktabs, tags SyncTeX lines, and keeps pdflatex-ready preamble', () => {
+    assert.match(DEFAULT_PREVIEW_FILES['main.tex'], /\\usepackage\{[^}]*\bamsthm\b[^}]*\}/);
+    assert.match(DEFAULT_PREVIEW_FILES['main.tex'], /\\newtheorem\{theorem\}\{Theorem\}/);
+    assert.match(DEFAULT_PREVIEW_FILES['main.tex'], /\\bibliographystyle\{plain\}/);
+
+    const html = renderLatexPreviewHtml(DEFAULT_PREVIEW_FILES, {
+      activeFile: 'main.tex',
+      highlightLine: 24,
+    });
+    assert.equal(/<script\b/i.test(html), false);
+    assert.equal(/box-shadow/i.test(html), false);
+    assert.ok(html.includes('class="doc-eq is-synctex" data-source-file="main.tex" data-source-line="24"'));
+    assert.ok(html.includes('href="#bib-minkowski1907">1</a>'));
+    assert.ok(html.includes('<table class="doc-booktabs">'));
+
+    const xssHtml = renderLatexPreviewHtml({
+      'main.tex': '\\title{<img src=x onerror=alert(1)>}\\begin{document}\\maketitle <script>evil()</script>\\end{document}',
+    });
+    assert.equal(/<script\b|<img\b|<[^>]*\bonerror\s*=/i.test(xssHtml), false);
+    assert.ok(xssHtml.includes('&lt;img src=x onerror=alert(1)&gt;'));
+    assert.ok(xssHtml.includes('&lt;script&gt;evil()&lt;/script&gt;'));
   });
 });

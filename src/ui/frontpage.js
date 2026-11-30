@@ -161,7 +161,7 @@ export function createFrontpageController({
     }
     e2ePassphraseHintEl.textContent = enabled
       ? 'Your key stays strictly inside the URL #... fragment and is never sent to our relay.'
-      : 'Encryption is off. Toggle above to protect this room with a URL-fragment AES-256-GCM key.';
+      : 'Encryption is off. Toggle above to protect this room with an AES-256-GCM key.';
   }
 
   function syncE2ePassphraseVisibility() {

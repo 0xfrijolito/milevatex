@@ -10,7 +10,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "node -e \"const fs=require('node:fs'),p=require('node:path'),{execFileSync}=require('node:child_process');const f=['vite.config.js','public/sw.js'].filter(x=>fs.existsSync(x));const w=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const x=p.join(d,e.name);if(e.isDirectory())w(x);else if(e.name.endsWith('.js')||e.name.endsWith('.mjs'))f.push(x)}};['src','worker','scripts'].forEach(w);f.forEach(x=>execFileSync(process.execPath,['--check',x],{stdio:'inherit'}));console.log('Syntax check passed ('+f.length+' files).')\"",
-    "test": "node --test scripts/test-unit.mjs",
+    "test": "node --test scripts/test-unit.mjs scripts/test-landing-preview.mjs",
     "test:fixtures": "node scripts/test-latex-fixtures.mjs",
     "deploy": "npx wrangler deploy",
     "upload:wasm": "node scripts/upload-wasm-r2.mjs"

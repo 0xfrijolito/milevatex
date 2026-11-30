@@ -2344,6 +2344,7 @@ html[data-theme='dark']:not([data-initial-view='room']) body.view-frontpage,
 
 .fp-lead code,
 .fp-field-hint code,
+.fp-showcase-caption code,
 .fp-feature-desc code,
 .fp-feature-desc kbd,
 .fp-workflow-desc code,
@@ -3111,14 +3112,24 @@ button.fp-mock-outline-row:focus-visible {
   box-sizing: border-box;
 }
 
-.fp-mock-gutter-line {
+.fp-mock-gutter-line,
+.fp-mock-gutter-ln {
   display: block;
 }
 
 .fp-mock-gutter-line.is-active,
-.fp-mock-gutter-line.is-synctex {
-  color: var(--accent-orange);
+.fp-mock-gutter-line.is-synctex,
+.fp-mock-gutter-ln.is-active,
+.fp-mock-gutter-ln.is-synctex {
+  color: var(--sol-base03);
+  background: var(--sol-base3);
+  border-left: 2px solid var(--accent-orange);
   font-weight: 700;
+}
+
+.fp-mock-gutter-line.is-synctex,
+.fp-mock-gutter-ln.is-synctex {
+  border-left-color: var(--accent-cyan);
 }
 
 .fp-mock-textarea {
@@ -3369,6 +3380,10 @@ button.fp-mock-outline-row:focus-visible {
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--sol-base01);
+}
+
+.fp-showcase-caption strong {
+  color: var(--sol-base03);
 }
 
 .fp-caption-label {

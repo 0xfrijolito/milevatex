@@ -17,6 +17,7 @@ import { createEditorController } from './ui/editor.js';
 import { createExplorerController } from './ui/explorer.js';
 import { createFrontpageController } from './ui/frontpage.js';
 import { createHistoryCommentsController } from './ui/history-comments.js';
+import { createLandingPreviewController } from './ui/landing-preview.js';
 import { createLayoutController } from './ui/layout.js';
 import { createSettingsController } from './ui/settings.js';
 import { createTemplatesController } from './ui/templates.js';
@@ -200,6 +201,25 @@ function bootstrap() {
       navigateToCreateRoom({ encrypted, passphrase }),
     onJoinRoom: (target) => navigateToExistingRoom(target),
   });
+
+  const showcaseContainer = frontpageEl?.querySelector?.('.fp-showcase') || null;
+  if (showcaseContainer) {
+    createLandingPreviewController({
+      container: showcaseContainer,
+      onOpenInEditor: (previewFiles) => {
+        const opts = frontpage.getCreateRoomOptions?.() || {};
+        navigateToCreateRoom({
+          template: {
+            name: 'Live Preview Draft',
+            mainFile: DEFAULT_MAIN_FILE,
+            files: previewFiles,
+          },
+          encrypted: Boolean(opts.encrypted),
+          passphrase: opts.passphrase || '',
+        });
+      },
+    });
+  }
 
   let editor = null;
   let explorer = null;
