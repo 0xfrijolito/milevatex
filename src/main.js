@@ -23,7 +23,16 @@ import { createTemplatesController } from './ui/templates.js';
 import { createToolbarController } from './ui/toolbar.js';
 import { copyTextToClipboard, createToastManager, formatBytes } from './ui/utils.js';
 
-const APP_DEFAULT_TITLE = 'Web LaTeX — Collaborative Client-Side LaTeX Editor';
+const APP_DEFAULT_TITLE = 'MilevaTeX — Free Online Collaborative LaTeX Editor';
+const LANDING_ANCHOR_HASHES = new Set([
+  'top',
+  'how-it-works',
+  'features',
+  'templates',
+  'philosophy',
+  'technology',
+  'faq',
+]);
 const AUTO_COMPILE_DEBOUNCE_MS = 3500;
 const DOC_ANALYSIS_DEBOUNCE_MS = 250;
 
@@ -229,7 +238,6 @@ function bootstrap() {
       userNameInput: document.getElementById('input-user-name'),
       colorSwatchesEl: document.getElementById('color-swatches'),
       themeControlsEl: document.getElementById('theme-controls'),
-      frontpageThemeBtn: document.getElementById('btn-frontpage-theme'),
       editorThemeBtn: document.getElementById('btn-editor-theme'),
       borderWeightControlsEl: document.getElementById('border-weight-controls'),
       fontSizeControlsEl: document.getElementById('font-size-controls'),
@@ -1379,14 +1387,23 @@ function bootstrap() {
     unmountRoomSession();
     currentView = 'frontpage';
 
+    delete document.documentElement.dataset.initialView;
     if (appShellEl) appShellEl.hidden = true;
+    if (workspaceEl) workspaceEl.hidden = true;
     if (frontpageEl) frontpageEl.hidden = false;
     document.body.classList.remove('view-editor');
     document.body.classList.add('view-frontpage');
+    settings.setLandingThemeLock?.(true);
     document.title = APP_DEFAULT_TITLE;
     frontpage.clearJoinError();
     frontpage.renderRecentRooms();
-    window.scrollTo(0, 0);
+
+    const rawHash = (window.location.hash || '').replace(/^#/, '').trim();
+    if (!rawHash || rawHash === 'top') {
+      window.scrollTo(0, 0);
+    } else if (LANDING_ANCHOR_HASHES.has(rawHash)) {
+      document.getElementById(rawHash)?.scrollIntoView?.();
+    }
   }
 
   function enterRoom(roomId, { isNewRoom = false, template = null, encryptionKey = null } = {}) {
@@ -1397,22 +1414,28 @@ function bootstrap() {
       (activeSession.encryptionKey || null) === normalizedKey
     ) {
       currentView = 'room';
+      delete document.documentElement.dataset.initialView;
       if (frontpageEl) frontpageEl.hidden = true;
       if (appShellEl) appShellEl.hidden = false;
+      if (workspaceEl) workspaceEl.hidden = false;
       document.body.classList.remove('view-frontpage');
       document.body.classList.add('view-editor');
-      document.title = `#${roomId} — Web LaTeX`;
+      settings.setLandingThemeLock?.(false);
+      document.title = `#${roomId} — MilevaTeX`;
       return;
     }
 
     unmountRoomSession();
     currentView = 'room';
 
+    delete document.documentElement.dataset.initialView;
     if (frontpageEl) frontpageEl.hidden = true;
     if (appShellEl) appShellEl.hidden = false;
+    if (workspaceEl) workspaceEl.hidden = false;
     document.body.classList.remove('view-frontpage');
     document.body.classList.add('view-editor');
-    document.title = `#${roomId} — Web LaTeX`;
+    settings.setLandingThemeLock?.(false);
+    document.title = `#${roomId} — MilevaTeX`;
 
     const collab = initCollaboration({
       roomId,
@@ -1638,6 +1661,11 @@ function bootstrap() {
   }
 
   function syncViewWithLocation() {
+    const rawHash = (window.location.hash || '').replace(/^#/, '').trim();
+    if (!rawHash || LANDING_ANCHOR_HASHES.has(rawHash)) {
+      showFrontpage();
+      return;
+    }
     const { roomId, key } = parseRoomHashWithKey(window.location.hash);
     if (roomId) {
       enterRoom(roomId, { isNewRoom: false, encryptionKey: key });

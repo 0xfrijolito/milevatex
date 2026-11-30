@@ -48,15 +48,70 @@ export const SECURITY_HEADERS = Object.freeze({
 });
 
 /**
- * Clones a Response to attach baseline security headers without overwriting any already set.
+ * Resolves static asset Cache-Control headers for Cloudflare Workers Static Assets
+ * (mirroring `public/_headers`).
+ * @param {string} pathname
+ * @returns {string | null}
+ */
+function resolveAssetCacheControl(pathname) {
+  if (pathname === '/sw.js') {
+    return 'no-cache, no-store, must-revalidate';
+  }
+  if (pathname.startsWith('/assets/')) {
+    return 'public, max-age=31536000, immutable';
+  }
+  if (pathname.startsWith('/wasm/')) {
+    return 'public, max-age=86400, stale-while-revalidate=604800';
+  }
+  if (pathname === '/robots.txt' || pathname === '/sitemap.xml') {
+    return 'public, max-age=3600';
+  }
+  if (
+    pathname === '/og-image.png' ||
+    pathname === '/icon.svg' ||
+    pathname === '/favicon.ico' ||
+    pathname === '/favicon-32x32.png' ||
+    pathname === '/favicon-48x48.png' ||
+    pathname === '/apple-touch-icon.png' ||
+    pathname === '/icon-192.png' ||
+    pathname === '/icon-512.png' ||
+    pathname === '/manifest.webmanifest'
+  ) {
+    return 'public, max-age=86400, stale-while-revalidate=604800';
+  }
+  if (pathname === '/' || pathname === '/index.html') {
+    return 'public, max-age=0, must-revalidate';
+  }
+  return null;
+}
+
+/**
+ * Clones a Response to attach baseline security headers, static cache headers, and
+ * non-canonical preview noindex directives without overwriting existing headers.
  * @param {Response} response
+ * @param {URL} [url]
  * @returns {Response}
  */
-function withSecurityHeaders(response) {
+function withSecurityHeaders(response, url) {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     if (!headers.has(name)) {
       headers.set(name, value);
+    }
+  }
+  if (url) {
+    const cacheControl = resolveAssetCacheControl(url.pathname);
+    if (cacheControl && !headers.has('Cache-Control')) {
+      headers.set('Cache-Control', cacheControl);
+    }
+    const host = url.hostname.toLowerCase();
+    if (
+      (host.endsWith('.workers.dev') ||
+        url.pathname.startsWith('/api/') ||
+        url.pathname.startsWith('/ws/')) &&
+      !headers.has('X-Robots-Tag')
+    ) {
+      headers.set('X-Robots-Tag', 'noindex, nofollow');
     }
   }
   return new Response(response.body, {
@@ -389,15 +444,25 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // Canonicalize www.milevatex.com -> https://milevatex.com
+    if (url.hostname.toLowerCase() === 'www.milevatex.com') {
+      const canonical = new URL(url.pathname + url.search, 'https://milevatex.com');
+      return Response.redirect(canonical.toString(), 301);
+    }
+
     if (url.pathname === '/api/collab-health') {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
-        return new Response('Method Not Allowed', { status: 405 });
+        return new Response('Method Not Allowed', {
+          status: 405,
+          headers: { 'X-Robots-Tag': 'noindex, nofollow' },
+        });
       }
       return Response.json(
         { ok: true, transport: 'cloudflare-durable-object-ws' },
         {
           headers: {
             'Cache-Control': 'no-store',
+            'X-Robots-Tag': 'noindex, nofollow',
           },
         }
       );
@@ -405,28 +470,32 @@ export default {
 
     const wsMatch = /^\/ws\/([^/]+)$/.exec(url.pathname);
     if (wsMatch) {
+      const noIndexHeaders = { 'X-Robots-Tag': 'noindex, nofollow' };
       if (request.method !== 'GET') {
-        return new Response('Method Not Allowed', { status: 405 });
+        return new Response('Method Not Allowed', { status: 405, headers: noIndexHeaders });
       }
       let roomId = '';
       try {
         roomId = decodeURIComponent(wsMatch[1]);
       } catch {
-        return new Response('Invalid room ID encoding', { status: 400 });
+        return new Response('Invalid room ID encoding', { status: 400, headers: noIndexHeaders });
       }
       if (!ROOM_ID_PATTERN.test(roomId)) {
-        return new Response('Invalid room ID', { status: 400 });
+        return new Response('Invalid room ID', { status: 400, headers: noIndexHeaders });
       }
       const allowedOrigins = parseAllowedOrigins(env?.ALLOWED_ORIGINS);
       if (allowedOrigins.length > 0) {
         const origin = (request.headers.get('Origin') || '').trim().replace(/\/+$/, '').toLowerCase();
         if (!origin || !allowedOrigins.includes(origin)) {
-          return new Response('Forbidden', { status: 403 });
+          return new Response('Forbidden', { status: 403, headers: noIndexHeaders });
         }
       }
       const upgradeHeader = request.headers.get('Upgrade') || '';
       if (upgradeHeader.toLowerCase() !== 'websocket') {
-        return new Response('Expected Upgrade: websocket', { status: 426 });
+        return new Response('Expected Upgrade: websocket', {
+          status: 426,
+          headers: noIndexHeaders,
+        });
       }
 
       const id = env.COLLAB_ROOM.idFromName(roomId);
@@ -435,6 +504,6 @@ export default {
     }
 
     const assetResponse = await env.ASSETS.fetch(request);
-    return withSecurityHeaders(assetResponse);
+    return withSecurityHeaders(assetResponse, url);
   },
 };

@@ -3,58 +3,232 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#eee8d5" />
-    <title>Web LaTeX — Collaborative Client-Side LaTeX Editor</title>
-    <link rel="manifest" href="./manifest.webmanifest" />
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='2' fill='%23073642'/%3E%3Crect x='2' y='2' width='28' height='28' rx='1' fill='%23fdf6e3' stroke='%23073642' stroke-width='2'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-weight='700' font-size='15' fill='%23073642'%3ET%3C/text%3E%3Crect x='21' y='6' width='5' height='5' fill='%23859900'/%3E%3C/svg%3E"
+
+    <!-- Primary SEO Meta -->
+    <title>MilevaTeX — Free Online Collaborative LaTeX Editor</title>
+    <meta
+      name="description"
+      content="Write and compile LaTeX to PDF in your browser with MilevaTeX. Free, open-source, real-time collaborative editor with offline WASM pdflatex &amp; E2E encryption."
     />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <link rel="canonical" href="https://milevatex.com/" />
+
+    <!-- Theme & PWA -->
+    <meta name="application-name" content="MilevaTeX" />
+    <meta name="theme-color" content="#eee8d5" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+
+    <!-- Favicons (SVG primary + PNG/ICO/Apple fallbacks) -->
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="icon" type="image/png" sizes="48x48" href="./favicon-48x48.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
+    <link rel="icon" href="./favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="MilevaTeX" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://milevatex.com/" />
+    <meta property="og:title" content="MilevaTeX — Free Online Collaborative LaTeX Editor" />
+    <meta
+      property="og:description"
+      content="A quiet, zero-database online LaTeX editor. Co-author in real time, look up DOIs, and compile real pdflatex PDFs right in your browser—even offline."
+    />
+    <meta property="og:image" content="https://milevatex.com/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="MilevaTeX — Free online collaborative LaTeX editor in Solarized8 Light with client-side WebAssembly pdflatex"
+    />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="MilevaTeX — Free Online Collaborative LaTeX Editor" />
+    <meta
+      name="twitter:description"
+      content="Free, open-source collaborative LaTeX editor with offline browser pdflatex (WASM), DOI citation lookup, and optional AES-256-GCM encryption."
+    />
+    <meta name="twitter:image" content="https://milevatex.com/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="MilevaTeX — Free online collaborative LaTeX editor in Solarized8 Light"
+    />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://milevatex.com/#website",
+            "url": "https://milevatex.com/",
+            "name": "MilevaTeX",
+            "alternateName": "MilevaTeX Online LaTeX Editor",
+            "description": "Free, open-source collaborative online LaTeX editor powered by client-side WebAssembly pdflatex, Yjs CRDT real-time sync, and optional AES-256-GCM end-to-end encryption.",
+            "inLanguage": "en"
+          },
+          {
+            "@type": ["SoftwareApplication", "SoftwareSourceCode"],
+            "@id": "https://milevatex.com/#app",
+            "name": "MilevaTeX",
+            "url": "https://milevatex.com/",
+            "applicationCategory": "DeveloperApplication",
+            "applicationSubCategory": "LaTeX Editor",
+            "operatingSystem": "Web Browser (Chrome, Firefox, Safari, Edge)",
+            "browserRequirements": "Requires WebAssembly and Web Workers",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "description": "Collaborative, zero-database online LaTeX editor that compiles pdflatex 100% locally in your browser via BusyTeX WebAssembly with real-time Yjs CRDT rooms, SyncTeX, DOI citation lookup, and one-click .zip export.",
+            "image": "https://milevatex.com/og-image.png",
+            "screenshot": "https://milevatex.com/og-image.png",
+            "softwareHelp": {
+              "@type": "CreativeWork",
+              "url": "https://github.com/0xfrijolito/web-latex"
+            },
+            "codeRepository": "https://github.com/0xfrijolito/web-latex",
+            "license": "https://github.com/0xfrijolito/web-latex/blob/main/LICENSE",
+            "featureList": [
+              "100% client-side WebAssembly pdflatex compilation in a dedicated Web Worker",
+              "Real-time collaborative editing via Yjs CRDTs and ephemeral edge WebSocket rooms",
+              "Optional end-to-end room encryption (AES-256-GCM) with URL-fragment keys",
+              "Offline editing and compilation via Service Worker WASM caching and IndexedDB",
+              "Zero accounts, zero sign-ups, and zero server-side document databases",
+              "SyncTeX forward and backward navigation between LaTeX source and PDF",
+              "Built-in DOI and Crossref BibTeX citation lookup",
+              "7 ready-to-compile LaTeX templates (Academic Article, AMS Math, Thesis, CV, Slides)",
+              "One-click project.zip export with source files, figures, and compiled PDF"
+            ],
+            "isPartOf": {
+              "@id": "https://milevatex.com/#website"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://milevatex.com/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Do I need an account, and is MilevaTeX a free Overleaf alternative?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No account is needed and MilevaTeX is completely free and MIT open source. Because compilation runs locally in your browser rather than on paid compile farms, there are no compile timeouts behind paywalls or collaborator limits."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Where are my LaTeX documents stored, and how does end-to-end encryption work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Your manuscripts live locally in your browser's IndexedDB and synchronize live between peers currently in the same room. Our relay never writes your .tex files to a server database. When you enable AES-256-GCM end-to-end encryption, the room key stays strictly in the URL # fragment so the relay sees only opaque ciphertext."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does MilevaTeX compile LaTeX offline in the browser?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. On your first compile in a browser, MilevaTeX downloads the WebAssembly pdflatex engine and bundled TeX Live packages (~133 MB) with a live progress bar. The Service Worker caches them locally so future compiles and reloads work immediately—even completely offline."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Which LaTeX packages, BibTeX tools, and SyncTeX features are supported?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Bundled TeX Live 2023 includes standard math and academic packages out of the box—such as amsmath, mathtools, tikz, pgf, tcolorbox, microtype, booktabs, enumitem, xcolor, and babel—plus automatic bibtex8 passes, built-in Crossref and DataCite DOI citation lookup, and SyncTeX source-to-PDF navigation."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How large can my project and figures be?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Each uploaded file (figures, .bib, .sty, .cls) can be up to 2 MiB, with a 6 MiB total workspace quota per room—plenty for multi-chapter papers, theses, and figures."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I import an existing project from Overleaf or my computer?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Create a room and drop your .zip archive (or individual .tex, .bib, and image files) straight into the Explorer sidebar. When you are done, export a standard project.zip containing every source file and your compiled PDF."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+
+    <!-- Synchronous View + Theme Bootstrap (Solarized8 Light locked on landing; user pref in editor) -->
     <script>
       (function () {
         try {
-          var pref = localStorage.getItem('weblatex:theme') || 'system';
-          var dark =
-            typeof window.matchMedia === 'function' &&
-            window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var resolved = pref === 'dark' || pref === 'light' ? pref : dark ? 'dark' : 'light';
-          document.documentElement.dataset.theme = resolved;
-          document.documentElement.style.colorScheme = resolved;
+          var isRoomHash = /^#room-[a-zA-Z0-9_-]{3,64}(?:!k=.+)?$/.test(window.location.hash || '');
+          if (isRoomHash) {
+            document.documentElement.dataset.initialView = 'room';
+            var pref = localStorage.getItem('weblatex:theme') || 'system';
+            var dark =
+              typeof window.matchMedia === 'function' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches;
+            var resolved = pref === 'dark' || pref === 'light' ? pref : dark ? 'dark' : 'light';
+            document.documentElement.dataset.theme = resolved;
+            document.documentElement.style.colorScheme = resolved;
+          } else {
+            document.documentElement.dataset.theme = 'light';
+            document.documentElement.style.colorScheme = 'light';
+          }
         } catch (e) {}
       })();
     </script>
     <link rel="stylesheet" href="./style.css" />
   </head>
-  <body>
-    <!-- FRONTPAGE VIEW (shown when URL has no valid #room-xxxxxxxx hash) -->
-    <div id="frontpage" class="frontpage" hidden>
+  <body class="view-frontpage">
+    <!-- FRONTPAGE VIEW (visible by default for crawlers & zero-JS; hidden via CSS when #room-... hash is present) -->
+    <div id="frontpage" class="frontpage">
+      <a class="fp-skip-link" href="#top">Skip to main content</a>
       <header class="fp-header">
         <div class="fp-header-inner">
           <div class="fp-header-left">
-            <span class="brand-badge">WEB LATEX</span>
-            <span class="fp-version-tag">CLIENT-SIDE WASM</span>
+            <a class="fp-brand-lockup" href="#top" aria-label="MilevaTeX home">
+              <span class="fp-brand-mark" aria-hidden="true">
+                <span class="fp-brand-mark-letter">M</span>
+                <span class="fp-brand-mark-pip"></span>
+              </span>
+              <span class="fp-brand-wordmark">MilevaTeX</span>
+            </a>
+            <span class="fp-version-tag">OPEN SOURCE</span>
           </div>
+
+          <nav class="fp-nav" aria-label="Primary sections">
+            <a class="fp-nav-link" href="#how-it-works">How It Works</a>
+            <a class="fp-nav-link" href="#features">Features</a>
+            <a class="fp-nav-link" href="#templates">Templates</a>
+            <a class="fp-nav-link" href="#philosophy">Philosophy</a>
+            <a class="fp-nav-link" href="#technology">Technology</a>
+            <a class="fp-nav-link" href="#faq">FAQ</a>
+          </nav>
+
           <div class="fp-header-right">
-            <span class="fp-tech-tag">YJS + EDGE WS</span>
-            <span class="fp-tech-tag">WASM PDFLATEX</span>
-            <button
-              id="btn-frontpage-theme"
-              class="btn btn-theme"
-              type="button"
-              title="Switch Solarized Light / Dark theme"
-              aria-label="Switch color theme"
-            >
-              THEME
-            </button>
             <a
               id="btn-frontpage-github"
               class="btn btn-github"
               href="https://github.com/0xfrijolito/web-latex"
               target="_blank"
               rel="noopener noreferrer"
-              title="View source on GitHub"
-              aria-label="View source on GitHub"
+              title="View MilevaTeX source code on GitHub"
+              aria-label="View MilevaTeX source code on GitHub"
             >
               <svg class="github-icon" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
                 <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
@@ -65,7 +239,7 @@
               id="btn-header-create-room"
               class="btn btn-compile"
               type="button"
-              title="Generate a fresh collaborative room"
+              title="Open a fresh collaborative LaTeX room"
             >
               + NEW ROOM
             </button>
@@ -73,241 +247,742 @@
         </div>
       </header>
 
-      <main class="fp-main">
-        <!-- HERO & ROOM LAUNCHER -->
-        <section class="fp-hero" aria-label="Web LaTeX Overview and Room Launcher">
-          <div class="fp-hero-copy">
-            <div class="fp-kicker">OPEN-SOURCE // ZERO DATABASES &amp; ACCOUNTS</div>
-            <h1 class="fp-title">COLLABORATIVE LATEX.<br />ZERO DATABASES.</h1>
-            <p class="fp-lead">
-              <strong>WEB LATEX</strong> is an ultra-lightweight, open-source collaborative LaTeX
-              editor. Co-author documents in real time via ephemeral
-              <strong>Cloudflare Durable Objects</strong> WebSocket rooms (with local
-              <code>BroadcastChannel</code>/WebRTC fallback), compile <code>pdflatex</code> 100%
-              client-side via BusyTeX WebAssembly inside an isolated Web Worker, and export complete
-              projects with zero databases, accounts, or cloud lock-in.
-            </p>
-            <div class="fp-spec-strip" aria-label="Core specifications">
-              <div class="fp-spec-cell">
-                <span class="fp-spec-value">0</span>
-                <span class="fp-spec-label">DATABASES &amp; ACCOUNTS</span>
-              </div>
-              <div class="fp-spec-cell">
-                <span class="fp-spec-value">100%</span>
-                <span class="fp-spec-label">CLIENT-SIDE WASM</span>
-              </div>
-              <div class="fp-spec-cell">
-                <span class="fp-spec-value">2 MB</span>
-                <span class="fp-spec-label">CRDT ASSET SYNC</span>
-              </div>
-            </div>
-          </div>
+      <main id="top" class="fp-main">
+        <!-- HERO & WORKSPACE LAUNCHER -->
+        <section class="fp-band fp-band--paper fp-band--hero" aria-label="MilevaTeX Overview and Workspace Launcher">
+          <div class="fp-container">
+            <div class="fp-hero">
+              <div class="fp-hero-copy">
+                <div class="fp-kicker">MILEVATEX // FREE &amp; OPEN SOURCE · NO SIGN-UP · RUNS IN YOUR BROWSER</div>
+                <h1 class="fp-title">The Quiet, Collaborative <br />Online LaTeX Editor.</h1>
+                <p class="fp-lead">
+                  <strong>MilevaTeX</strong> is a free, distraction-free Overleaf alternative that
+                  runs entirely in your browser. Open a room in one click, share a link with
+                  co-authors, pull BibTeX citations by DOI, and compile real <code>pdflatex</code>
+                  PDFs locally on your machine—even offline, with zero accounts or cloud lock-in.
+                </p>
 
-          <div class="fp-launcher-card">
-            <div class="fp-launcher-header">
-              <span class="fp-launcher-title">WORKSPACE LAUNCHER</span>
-              <span class="fp-launcher-status">
-                <span class="status-dot status-dot--online" aria-hidden="true"></span>
-                READY
-              </span>
-            </div>
+                <div class="fp-hero-highlights" aria-label="Key product benefits">
+                  <div class="fp-highlight-item">
+                    <span class="fp-highlight-value">0 accounts</span>
+                    <span class="fp-highlight-label">Start writing in one click</span>
+                  </div>
+                  <div class="fp-highlight-item">
+                    <span class="fp-highlight-value">Real pdflatex</span>
+                    <span class="fp-highlight-label">Compiled locally in your browser</span>
+                  </div>
+                  <div class="fp-highlight-item">
+                    <span class="fp-highlight-value">Works offline</span>
+                    <span class="fp-highlight-label">Cached locally + optional E2E</span>
+                  </div>
+                </div>
+              </div>
 
-            <div class="fp-launcher-body">
-              <div class="fp-launcher-section">
-                <div class="fp-field-label">START A FRESH COLLABORATIVE ROOM</div>
-                <div class="fp-e2e-box">
-                  <label class="fp-e2e-toggle-label" for="fp-e2e-toggle">
-                    <input id="fp-e2e-toggle" type="checkbox" />
-                    <span>END-TO-END ENCRYPT ROOM (AES-256-GCM)</span>
-                  </label>
-                  <div id="fp-e2e-passphrase-wrap" class="fp-e2e-passphrase-wrap" hidden>
-                    <input
-                      id="fp-e2e-passphrase"
-                      class="fp-input fp-input--compact"
-                      type="password"
-                      placeholder="Optional passphrase (blank = random 256-bit key)"
-                      autocomplete="off"
-                      spellcheck="false"
-                    />
+              <div class="fp-launcher-card">
+                <div class="fp-launcher-header">
+                  <span class="fp-launcher-title">START WRITING</span>
+                  <span class="fp-launcher-status">
+                    <span class="status-dot status-dot--online" aria-hidden="true"></span>
+                    READY
+                  </span>
+                </div>
+
+                <div class="fp-launcher-body">
+                  <div class="fp-launcher-section">
+                    <div class="fp-field-label">NEW COLLABORATIVE DOCUMENT</div>
+                    <button
+                      id="btn-create-room"
+                      class="btn btn-compile fp-btn-create"
+                      type="button"
+                    >
+                      + CREATE NEW ROOM
+                    </button>
                     <p class="fp-field-hint">
-                      Encryption key lives strictly in the URL <code>#...</code> fragment and is
-                      never sent to the relay server.
+                      Opens a fresh workspace with a shareable <code>#room-xxxxxxxx</code> link.
+                      Auto-saved locally in your browser.
+                    </p>
+                    <div class="fp-e2e-box">
+                      <label class="fp-e2e-toggle-label" for="fp-e2e-toggle">
+                        <input id="fp-e2e-toggle" type="checkbox" />
+                        <span>ENCRYPT ROOM END-TO-END (AES-256-GCM)</span>
+                      </label>
+                      <div id="fp-e2e-passphrase-wrap" class="fp-e2e-passphrase-wrap" hidden>
+                        <input
+                          id="fp-e2e-passphrase"
+                          class="fp-input fp-input--compact"
+                          type="password"
+                          placeholder="Optional passphrase (blank = random 256-bit key)"
+                          autocomplete="off"
+                          spellcheck="false"
+                        />
+                        <p class="fp-field-hint">
+                          Your key stays strictly inside the URL <code>#...</code> fragment and is
+                          never sent to our relay.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="fp-divider" role="separator">
+                    <span>OR OPEN A SHARED LINK</span>
+                  </div>
+
+                  <form id="join-room-form" class="fp-join-form" novalidate>
+                    <label class="fp-field-label" for="join-room-input">
+                      ROOM ID OR INVITE URL
+                    </label>
+                    <div class="fp-join-row">
+                      <input
+                        id="join-room-input"
+                        class="fp-input"
+                        type="text"
+                        placeholder="#room-a1b2c3d4 or paste invite link"
+                        autocomplete="off"
+                        spellcheck="false"
+                        aria-describedby="join-room-error"
+                      />
+                      <button id="btn-join-room" class="btn fp-btn-join" type="submit">
+                        JOIN ROOM
+                      </button>
+                    </div>
+                    <div
+                      id="join-room-error"
+                      class="fp-form-error"
+                      role="alert"
+                      aria-live="polite"
+                      hidden
+                    ></div>
+                    <p class="fp-field-hint">
+                      Accepts <code>room-xxxxxxxx</code>, <code>#room-xxxxxxxx</code>, encrypted
+                      <code>#room-xxxxxxxx!k=...</code>, or a full shared URL.
+                    </p>
+                  </form>
+
+                  <div id="recent-rooms-section" class="fp-recent-section" hidden>
+                    <div class="fp-divider" role="separator">
+                      <span>RECENT ON THIS DEVICE</span>
+                    </div>
+                    <ul
+                      id="recent-rooms-list"
+                      class="fp-recent-list"
+                      aria-label="Recent collaborative rooms"
+                    ></ul>
+                    <p class="fp-field-hint">
+                      Saved locally in IndexedDB. Removing a room clears its local copy on this
+                      device.
                     </p>
                   </div>
                 </div>
-                <button
-                  id="btn-create-room"
-                  class="btn btn-compile fp-btn-create"
-                  type="button"
-                >
-                  + CREATE NEW ROOM
-                </button>
-                <p class="fp-field-hint">
-                  Generates a unique <code>#room-xxxxxxxx</code> link and launches the editor
-                  immediately.
-                </p>
               </div>
+            </div>
 
-              <div class="fp-divider" role="separator">
-                <span>OR JOIN EXISTING ROOM</span>
-              </div>
-
-              <form id="join-room-form" class="fp-join-form" novalidate>
-                <label class="fp-field-label" for="join-room-input">
-                  ROOM ID OR INVITE URL
-                </label>
-                <div class="fp-join-row">
-                  <input
-                    id="join-room-input"
-                    class="fp-input"
-                    type="text"
-                    placeholder="#room-a1b2c3d4 or full URL"
-                    autocomplete="off"
-                    spellcheck="false"
-                    aria-describedby="join-room-error"
-                  />
-                  <button id="btn-join-room" class="btn fp-btn-join" type="submit">
-                    JOIN EXISTING ROOM
-                  </button>
+            <!-- EDITORIAL PRODUCT PLATE (Pure HTML/CSS Solarized8 Light Live Workspace Preview) -->
+            <figure class="fp-showcase" aria-label="Preview of the MilevaTeX split-pane editor and compiled PDF in Solarized8 Light">
+              <div class="fp-mock-window" aria-hidden="true">
+                <div class="fp-mock-topbar">
+                  <div class="fp-mock-topbar-left">
+                    <span class="fp-mock-brand">MILEVATEX</span>
+                    <span class="fp-mock-pill">#room-7f4a9c2e</span>
+                    <span class="fp-mock-pill fp-mock-pill--cyan">E2E</span>
+                    <span class="fp-mock-tab">main.tex</span>
+                  </div>
+                  <div class="fp-mock-topbar-right">
+                    <span class="fp-mock-peers">
+                      <span class="fp-mock-avatar fp-mock-avatar--blue">EL</span>
+                      <span class="fp-mock-avatar fp-mock-avatar--orange">RM</span>
+                      <span class="fp-mock-peer-count">2 online</span>
+                    </span>
+                    <span class="fp-mock-pill fp-mock-pill--green">✓ PDF · 0.9s</span>
+                    <span class="fp-mock-pill">Sync → PDF</span>
+                  </div>
                 </div>
-                <div
-                  id="join-room-error"
-                  class="fp-form-error"
-                  role="alert"
-                  aria-live="polite"
-                  hidden
-                ></div>
-                <p class="fp-field-hint">
-                  Accepts <code>room-xxxxxxxx</code>, <code>#room-xxxxxxxx</code>, encrypted
-                  <code>#room-xxxxxxxx!k=...</code>, or a full shared room URL.
-                </p>
-              </form>
 
-              <div id="recent-rooms-section" class="fp-recent-section" hidden>
-                <div class="fp-divider" role="separator">
-                  <span>RECENT ROOMS</span>
+                <div class="fp-mock-panes">
+                  <aside class="fp-mock-sidebar">
+                    <div class="fp-mock-side-group">
+                      <div class="fp-mock-side-heading">FILES</div>
+                      <div class="fp-mock-tree-row is-active">
+                        <span>main.tex</span>
+                        <span class="fp-mock-dot fp-mock-dot--blue"></span>
+                      </div>
+                      <div class="fp-mock-tree-row">
+                        <span>sections/proof.tex</span>
+                        <span class="fp-mock-dot fp-mock-dot--orange"></span>
+                      </div>
+                      <div class="fp-mock-tree-row"><span>refs.bib</span></div>
+                      <div class="fp-mock-tree-row"><span>figures/phase.png</span></div>
+                    </div>
+                    <div class="fp-mock-side-group">
+                      <div class="fp-mock-side-heading">OUTLINE</div>
+                      <div class="fp-mock-outline-row">1. Introduction</div>
+                      <div class="fp-mock-outline-row is-current">2. Variational Form</div>
+                      <div class="fp-mock-outline-row">3. Stability Bounds</div>
+                    </div>
+                  </aside>
+
+                  <div class="fp-mock-editor">
+                    <div class="fp-mock-code-line"><span class="fp-ln">14</span><span><span class="tok-cmd">\section</span>{Variational Formulation}</span></div>
+                    <div class="fp-mock-code-line"><span class="fp-ln">15</span><span><span class="tok-cmd">\label</span>{<span class="tok-str">sec:variational</span>}</span></div>
+                    <div class="fp-mock-code-line"><span class="fp-ln">16</span><span>Consider a compact Riemannian manifold <span class="tok-math">$(M, g)$</span></span></div>
+                    <div class="fp-mock-code-line"><span class="fp-ln">17</span><span>as in~<span class="tok-cmd">\cite</span>{<span class="tok-str">minkowski1907</span>}. For every smooth field:</span></div>
+                    <div class="fp-mock-code-line"><span class="fp-ln">18</span><span><span class="tok-kw">\begin</span>{<span class="tok-env">equation</span>}</span></div>
+                    <div class="fp-mock-code-line is-synctex">
+                      <span class="fp-ln">19</span>
+                      <span>
+                        <span class="tok-math">\mathcal{E}[u] = \int_M \left(\tfrac{1}{2}|\nabla u|^2 - f u\right) dV_g</span><span class="fp-mock-cursor"><span class="fp-mock-cursor-flag">R. Morales</span></span>
+                      </span>
+                    </div>
+                    <div class="fp-mock-code-line"><span class="fp-ln">20</span><span><span class="tok-kw">\end</span>{<span class="tok-env">equation</span>}</span></div>
+                    <div class="fp-mock-code-line"><span class="fp-ln">21</span><span class="tok-comment">% Auto-completed from refs.bib &amp; project labels</span></div>
+                    <div class="fp-mock-code-line"><span class="fp-ln">22</span><span>By Theorem~<span class="tok-cmd">\ref</span>{<span class="tok-str">thm:coercive</span>}, the minimizer is unique.</span></div>
+                  </div>
+
+                  <div class="fp-mock-preview">
+                    <div class="fp-mock-sheet">
+                      <div class="fp-mock-sheet-folio">
+                        <span>SPECTRAL STABILITY</span>
+                        <span>PAGE 1 / 4</span>
+                      </div>
+                      <div class="fp-mock-sheet-title">Spectral Stability on Bounded Domains</div>
+                      <div class="fp-mock-sheet-authors">E. Lindqvist &amp; R. Morales</div>
+                      <div class="fp-mock-sheet-h2">2. Variational Formulation</div>
+                      <p class="fp-mock-sheet-p">
+                        Consider a compact Riemannian manifold (<em>M</em>, <em>g</em>) as in [1].
+                        For every smooth field:
+                      </p>
+                      <div class="fp-mock-sheet-eq is-synctex">
+                        <span class="fp-mock-eq-body">ℰ[<em>u</em>] = ∫<sub><em>M</em></sub> ( ½|∇<em>u</em>|² − <em>f u</em> ) <em>dV<sub>g</sub></em></span>
+                        <span class="fp-mock-eq-num">(1)</span>
+                      </div>
+                      <table class="fp-mock-booktabs">
+                        <thead>
+                          <tr><th>Mesh <em>h</em></th><th><em>L</em>² Error</th><th>Rate</th></tr>
+                        </thead>
+                        <tbody>
+                          <tr><td>0.250</td><td>1.42 × 10⁻²</td><td>—</td></tr>
+                          <tr><td>0.125</td><td>3.58 × 10⁻³</td><td>1.99</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 </div>
-                <ul
-                  id="recent-rooms-list"
-                  class="fp-recent-list"
-                  aria-label="Recent collaborative rooms"
-                ></ul>
-                <p class="fp-field-hint">
-                  Rooms auto-save locally in IndexedDB. Removing a room clears its local browser
-                  cache.
-                </p>
+
+                <div class="fp-mock-statusbar">
+                  <span>main.tex · 1,420 words · SyncTeX ready</span>
+                  <span>Saved locally · Solarized8 Light</span>
+                </div>
               </div>
+              <figcaption class="fp-showcase-caption">
+                <span class="fp-caption-label">FIG. 1</span>
+                Side-by-side CodeMirror 6 authoring, live multi-author cursors, SyncTeX source-to-PDF navigation, and native PDF output—calm by default in Solarized8 Light (with optional Solarized Dark inside the editor).
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <!-- SECTION 1: HOW IT WORKS -->
+        <section id="how-it-works" class="fp-band fp-band--folio" aria-labelledby="heading-how-it-works">
+          <div class="fp-container">
+            <div class="fp-section-head">
+              <div class="fp-section-kicker"><span class="fp-kicker-num">01</span> WORKFLOW</div>
+              <h2 id="heading-how-it-works" class="fp-section-title">From blank page to finished PDF in three steps.</h2>
+            </div>
+
+            <ol class="fp-workflow-grid">
+              <li class="fp-workflow-step">
+                <span class="fp-workflow-num" aria-hidden="true">01</span>
+                <h3 class="fp-workflow-title">Open a room, share a link</h3>
+                <p class="fp-workflow-desc">
+                  Click <strong>+ Create New Room</strong> or pick a template. Send the
+                  <code>#room</code> URL to your advisor or co-authors—they join straight in their
+                  browser with zero registration. Enable end-to-end encryption whenever a draft is
+                  confidential.
+                </p>
+              </li>
+              <li class="fp-workflow-step">
+                <span class="fp-workflow-num" aria-hidden="true">02</span>
+                <h3 class="fp-workflow-title">Write, cite, and organize together</h3>
+                <p class="fp-workflow-desc">
+                  Draft multi-file projects with live cursors, line-linked comments, and a navigable
+                  document outline. Paste figures straight from your clipboard (<kbd>Ctrl</kbd>+<kbd>V</kbd>),
+                  look up DOIs into your <code>.bib</code> file, and autocomplete <code>\cite</code>
+                  and <code>\ref</code> keys as you type.
+                </p>
+              </li>
+              <li class="fp-workflow-step">
+                <span class="fp-workflow-num" aria-hidden="true">03</span>
+                <h3 class="fp-workflow-title">Compile locally and take everything with you</h3>
+                <p class="fp-workflow-desc">
+                  Press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to run full <code>pdflatex</code> and
+                  BibTeX directly on your device, jump between source lines and PDF pages with
+                  SyncTeX, and export every source file, figure, and compiled PDF in one standard
+                  <code>project.zip</code>.
+                </p>
+              </li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- SECTION 2: FEATURES / WHY WRITERS CHOOSE MILEVATEX -->
+        <section id="features" class="fp-band fp-band--paper" aria-labelledby="heading-features">
+          <div class="fp-container">
+            <div class="fp-section-head">
+              <div class="fp-section-kicker"><span class="fp-kicker-num">02</span> THE WORKSPACE</div>
+              <h2 id="heading-features" class="fp-section-title">Everything a thesis, paper, or lecture note actually needs.</h2>
+              <p class="fp-section-sub">
+                Built for real academic manuscripts—from multi-chapter dissertations with TikZ
+                diagrams to weekly problem sets—without paywalls or sluggish compile queues.
+              </p>
+            </div>
+
+            <div class="fp-specimen-grid">
+              <article class="fp-specimen-cell">
+                <span class="fp-card-tag fp-card-tag--green">WRITING &amp; MATH</span>
+                <h3 class="fp-feature-title">Authoring that knows your project</h3>
+                <p class="fp-feature-desc">
+                  Context-aware autocompletion suggests your real <code>\cite</code> keys,
+                  <code>\label</code> targets, workspace figures, and <code>.tex</code> files as you
+                  type. Use the Math Symbols palette, the interactive <code>booktabs</code> Table
+                  Wizard, Find &amp; Replace, or paste screenshots directly into
+                  <code>figures/</code> with <kbd>Ctrl</kbd>+<kbd>V</kbd>.
+                </p>
+              </article>
+
+              <article class="fp-specimen-cell">
+                <span class="fp-card-tag fp-card-tag--blue">COLLABORATION</span>
+                <h3 class="fp-feature-title">Co-author live, review in the margin</h3>
+                <p class="fp-feature-desc">
+                  Edit the same <code>.tex</code> file simultaneously with color-coded cursors and
+                  see which file each collaborator has open. Leave line-linked comments
+                  (<code>file:line</code>) to discuss proofs or wording, and resolve threads cleanly
+                  as revisions land.
+                </p>
+              </article>
+
+              <article class="fp-specimen-cell">
+                <span class="fp-card-tag fp-card-tag--cyan">TYPESETTING</span>
+                <h3 class="fp-feature-title">Real pdflatex, BibTeX, and SyncTeX</h3>
+                <p class="fp-feature-desc">
+                  Compiles multi-pass documents with <code>tikz</code>, <code>mathtools</code>,
+                  <code>microtype</code>, <code>tcolorbox</code>, <code>booktabs</code>, and
+                  <code>babel</code> out of the box. Jump from code to PDF
+                  (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd>) and back, toggle Fast Draft Mode,
+                  or preview partial PDFs on non-fatal warnings.
+                </p>
+              </article>
+
+              <article class="fp-specimen-cell">
+                <span class="fp-card-tag fp-card-tag--magenta">CITATIONS</span>
+                <h3 class="fp-feature-title">DOI lookup without leaving your desk</h3>
+                <p class="fp-feature-desc">
+                  Paste a DOI or search by paper title and author right in the Citations sidebar.
+                  MilevaTeX pulls clean BibTeX from Crossref, DataCite, and <code>doi.org</code>,
+                  deduplicates entries into <code>refs.bib</code>, and inserts
+                  <code>\cite{...}</code> at your cursor—no API keys needed.
+                </p>
+              </article>
+
+              <article class="fp-specimen-cell">
+                <span class="fp-card-tag fp-card-tag--yellow">HISTORY &amp; DIFFS</span>
+                <h3 class="fp-feature-title">Snapshot history with line-by-line diffs</h3>
+                <p class="fp-feature-desc">
+                  Save named milestones or let MilevaTeX capture local snapshots automatically after
+                  compiles. Inspect exact line-by-line diffs across every file in your workspace and
+                  restore an earlier draft in one click—stored privately in your browser.
+                </p>
+              </article>
+
+              <article class="fp-specimen-cell">
+                <span class="fp-card-tag fp-card-tag--orange">PORTABILITY</span>
+                <h3 class="fp-feature-title">Offline-ready and unmistakably yours</h3>
+                <p class="fp-feature-desc">
+                  Drop an existing Overleaf <code>.zip</code> project to import it immediately, keep
+                  writing and compiling on a train or flight once cached, and download a clean
+                  <code>project.zip</code> (including your latest PDF) whenever you submit to arXiv
+                  or a journal.
+                </p>
+              </article>
             </div>
           </div>
         </section>
 
-        <!-- CLASSIC LATEX TEMPLATES GALLERY -->
-        <section class="fp-section" aria-label="Classic LaTeX Templates">
-          <div class="fp-section-header">
-            <h2 class="fp-section-title">CLASSIC TEMPLATES</h2>
-            <span class="fp-section-tag">1-CLICK STARTERS // COMPILES IN WASM</span>
+        <!-- SECTION 3: CLASSIC LATEX TEMPLATES -->
+        <section id="templates" class="fp-band fp-band--folio" aria-labelledby="heading-templates">
+          <div class="fp-container">
+            <div class="fp-section-head">
+              <div class="fp-section-kicker"><span class="fp-kicker-num">03</span> CLASSIC TEMPLATES</div>
+              <h2 id="heading-templates" class="fp-section-title">Start with clean typography, not boilerplate.</h2>
+              <p class="fp-section-sub">
+                Seven ready-to-compile LaTeX starters—from AMS mathematics preprints and theses to
+                problem sets, academic CVs, and 16:9 slides. One click opens a live room.
+              </p>
+            </div>
+
+            <!-- Pre-rendered static cards for instant SEO & zero-JS readability; hydrated interactively by src/ui/templates.js -->
+            <div id="fp-templates-grid" class="fp-templates-grid">
+              <article class="fp-template-card">
+                <div class="fp-template-head">
+                  <span class="fp-template-cat">ACADEMIC</span>
+                  <span class="template-badge">2-COL</span>
+                </div>
+                <h3 class="fp-template-title">Academic Article</h3>
+                <p class="fp-template-desc">Classic two-column scientific paper with abstract, equations, booktabs table, and BibTeX references.</p>
+                <div class="fp-template-footer"><span class="fp-template-meta">2 files</span><span class="fp-template-meta">Ready to compile</span></div>
+              </article>
+              <article class="fp-template-card">
+                <div class="fp-template-head">
+                  <span class="fp-template-cat">MATH</span>
+                  <span class="template-badge">AMSART</span>
+                </div>
+                <h3 class="fp-template-title">AMS Math Paper</h3>
+                <p class="fp-template-desc">Pure mathematics preprint using amsart, theorem/lemma/proof environments, and amsplain bibliography.</p>
+                <div class="fp-template-footer"><span class="fp-template-meta">2 files</span><span class="fp-template-meta">Ready to compile</span></div>
+              </article>
+              <article class="fp-template-card">
+                <div class="fp-template-head">
+                  <span class="fp-template-cat">ACADEMIC</span>
+                  <span class="template-badge">MULTI</span>
+                </div>
+                <h3 class="fp-template-title">Thesis / Report</h3>
+                <p class="fp-template-desc">Multi-file report with title page, table of contents, modular chapters/, and BibTeX.</p>
+                <div class="fp-template-footer"><span class="fp-template-meta">4 files</span><span class="fp-template-meta">Ready to compile</span></div>
+              </article>
+              <article class="fp-template-card">
+                <div class="fp-template-head">
+                  <span class="fp-template-cat">MATH</span>
+                  <span class="template-badge">PSET</span>
+                </div>
+                <h3 class="fp-template-title">Homework / Problem Set</h3>
+                <p class="fp-template-desc">Clean course assignment with tcolorbox problem statements, enumitem parts, and proof blocks.</p>
+                <div class="fp-template-footer"><span class="fp-template-meta">1 file</span><span class="fp-template-meta">Ready to compile</span></div>
+              </article>
+              <article class="fp-template-card">
+                <div class="fp-template-head">
+                  <span class="fp-template-cat">CAREER</span>
+                  <span class="template-badge">CV</span>
+                </div>
+                <h3 class="fp-template-title">Academic CV / Resume</h3>
+                <p class="fp-template-desc">Single-page structured academic &amp; engineering resume with clean typographic section dividers.</p>
+                <div class="fp-template-footer"><span class="fp-template-meta">1 file</span><span class="fp-template-meta">Ready to compile</span></div>
+              </article>
+              <article class="fp-template-card">
+                <div class="fp-template-head">
+                  <span class="fp-template-cat">FORMAL</span>
+                  <span class="template-badge">LETTER</span>
+                </div>
+                <h3 class="fp-template-title">Formal Letter</h3>
+                <p class="fp-template-desc">Classic LaTeX letter class for cover letters, recommendation letters, and official correspondence.</p>
+                <div class="fp-template-footer"><span class="fp-template-meta">1 file</span><span class="fp-template-meta">Ready to compile</span></div>
+              </article>
+              <article class="fp-template-card">
+                <div class="fp-template-head">
+                  <span class="fp-template-cat">SLIDES</span>
+                  <span class="template-badge">16:9</span>
+                </div>
+                <h3 class="fp-template-title">Widescreen Slides (16:9)</h3>
+                <p class="fp-template-desc">Clean 16:9 landscape presentation deck with title slide, equations, and TikZ diagram (zero Beamer bloat).</p>
+                <div class="fp-template-footer"><span class="fp-template-meta">1 file</span><span class="fp-template-meta">Ready to compile</span></div>
+              </article>
+            </div>
           </div>
-          <div id="fp-templates-grid" class="fp-templates-grid"></div>
         </section>
 
-        <!-- CORE ARCHITECTURE PILLARS -->
-        <section class="fp-section" aria-label="Core Architecture Pillars">
-          <div class="fp-section-header">
-            <h2 class="fp-section-title">CORE ARCHITECTURE</h2>
-            <span class="fp-section-tag">PURE VANILLA JS // ES2022+</span>
-          </div>
+        <!-- SECTION 4: PHILOSOPHY & WHY MILEVA -->
+        <section id="philosophy" class="fp-band fp-band--paper" aria-labelledby="heading-philosophy">
+          <div class="fp-container">
+            <div class="fp-section-head">
+              <div class="fp-section-kicker"><span class="fp-kicker-num">04</span> PHILOSOPHY &amp; NAME</div>
+              <h2 id="heading-philosophy" class="fp-section-title">Travel light. Leave room for the mathematics.</h2>
+            </div>
 
-          <div class="fp-features-grid">
-            <article class="fp-feature-card">
-              <div class="fp-feature-head">
-                <span class="fp-card-tag fp-card-tag--orange">01 // REAL-TIME CRDT</span>
-                <span class="fp-feature-stack">Yjs + Durable Objects</span>
-              </div>
-              <h3 class="fp-feature-title">Ephemeral Real-Time Sync</h3>
-              <p class="fp-feature-desc">
-                Powered by <code>Yjs</code> CRDTs over ephemeral
-                <strong>Cloudflare Durable Objects</strong> WebSocket rooms with local
-                <code>BroadcastChannel</code>/WebRTC fallback and automatic IndexedDB offline
-                storage. Co-author <code>main.tex</code> and auxiliary files with live Solarized
-                peer cursors — zero databases, zero accounts.
-              </p>
-            </article>
+            <div class="fp-philosophy-spread">
+              <div class="fp-philosophy-prose">
+                <div class="fp-essay-block">
+                  <h3 class="fp-essay-heading">A suitcase, a desk, and sixteen colors</h3>
+                  <p>
+                    Paul Erdős spent most of his life moving from university to university with a
+                    single half-empty suitcase. He owned little because mathematics asks for little:
+                    a quiet desk, pencil, paper, and uninterrupted attention.
+                  </p>
+                  <p>
+                    Modern writing software tends toward the opposite—accounts, subscription tiers,
+                    bloated frameworks, and notifications competing with the very argument you sat
+                    down to finish. MilevaTeX is built in the spirit of a minimal scientific
+                    workshop: strip the tool down to the essentials so the largest possible share of
+                    your screen and mind belongs to the work itself.
+                  </p>
+                  <p>
+                    That same restraint guides its appearance. Rather than glaring white or noisy
+                    chrome, MilevaTeX opens in <strong>Solarized8 Light</strong>—sixteen deliberate
+                    tones engineered for paper-like warmth and low eye fatigue across six-hour
+                    writing sessions. No drop shadows, no visual clutter; inside the editor you may
+                    switch to Solarized Dark whenever you prefer, while the front door stays calm
+                    like clean paper.
+                  </p>
+                </div>
 
-            <article class="fp-feature-card">
-              <div class="fp-feature-head">
-                <span class="fp-card-tag fp-card-tag--green">02 // WEBASSEMBLY</span>
-                <span class="fp-feature-stack">BusyTeX Worker</span>
-              </div>
-              <h3 class="fp-feature-title">Client-Side WebAssembly pdflatex</h3>
-              <p class="fp-feature-desc">
-                Runs precompiled BusyTeX WebAssembly <code>pdflatex</code> 100% client-side inside a
-                dedicated Web Worker with an Emscripten in-memory filesystem. Trigger builds
-                manually with <kbd>Ctrl</kbd>+<kbd>Enter</kbd> and preview via Blob URL
-                <code>&lt;iframe&gt;</code> or open/download directly — zero compile servers.
-              </p>
-            </article>
+                <hr class="fp-essay-rule" />
 
-            <article class="fp-feature-card">
-              <div class="fp-feature-head">
-                <span class="fp-card-tag fp-card-tag--blue">03 // CACHE API</span>
-                <span class="fp-feature-stack">Service Worker</span>
+                <div class="fp-essay-block">
+                  <h3 class="fp-essay-heading">Why Mileva</h3>
+                  <p>
+                    This editor is named after <strong>Mileva Marić</strong> (1875–1948), the
+                    Serbian physicist and mathematician who studied theoretical physics at the
+                    Zurich Polytechnic alongside Albert Einstein and spent years checking
+                    calculations, drafting arguments, and translating manuscripts—quiet, rigorous
+                    scientific labor that too rarely appeared on the title page.
+                  </p>
+                  <p>
+                    Naming a typesetting instrument after her is an understated nod to the craft
+                    behind every paper: the late-night derivations, the verified citations, the
+                    proof that finally clicks into place. A good scientific tool should serve the
+                    authors quietly—never eclipsing their work, and never locking it behind someone
+                    else's server.
+                  </p>
+                </div>
               </div>
-              <h3 class="fp-feature-title">Offline WASM Caching</h3>
-              <p class="fp-feature-desc">
-                A native Service Worker intercepts <code>/wasm/*</code> requests with a cache-first
-                strategy so the TeX Live compiler bundle downloads once per browser and stays fast
-                and available across reloads.
-              </p>
-            </article>
 
-            <article class="fp-feature-card">
-              <div class="fp-feature-head">
-                <span class="fp-card-tag fp-card-tag--cyan">04 // PORTABLE</span>
-                <span class="fp-feature-stack">JSZip Bundle</span>
-              </div>
-              <h3 class="fp-feature-title">One-Click .zip Export</h3>
-              <p class="fp-feature-desc">
-                Package <code>main.tex</code>, uploaded bibliographies (<code>.bib</code>), figures
-                (<code>.png</code>, <code>.jpg</code>), and your latest locally compiled
-                <code>main.pdf</code> into a standard <code>project.zip</code> archive straight from
-                memory.
-              </p>
-            </article>
+              <aside class="fp-philosophy-marginalia" aria-label="Editorial notes on Mileva Marić and Solarized8 Light">
+                <blockquote class="fp-pullquote">
+                  “A tool for thinking should recede until only the argument and the page remain.”
+                </blockquote>
+
+                <div class="fp-colophon-card">
+                  <div class="fp-colophon-kicker">MILEVA MARIĆ · 1875–1948</div>
+                  <p class="fp-colophon-meta">
+                    ETH Zurich (Polytechnic), Class of 1896<br />
+                    Section VI A — Mathematics &amp; Physics
+                  </p>
+                  <p class="fp-colophon-note">
+                    One of the earliest women to study theoretical physics in Europe. Remembered
+                    here for mathematical rigor, precision, and quiet craft.
+                  </p>
+                </div>
+
+                <div class="fp-palette-card">
+                  <div class="fp-colophon-kicker">SOLARIZED8 LIGHT · 16 TONES</div>
+                  <div class="fp-swatch-grid" role="img" aria-label="The sixteen colors of the Solarized8 Light palette">
+                    <span class="fp-swatch" style="background:#fdf6e3" title="Base3 #fdf6e3"></span>
+                    <span class="fp-swatch" style="background:#eee8d5" title="Base2 #eee8d5"></span>
+                    <span class="fp-swatch" style="background:#93a1a1" title="Base1 #93a1a1"></span>
+                    <span class="fp-swatch" style="background:#839496" title="Base0 #839496"></span>
+                    <span class="fp-swatch" style="background:#657b83" title="Base00 #657b83"></span>
+                    <span class="fp-swatch" style="background:#586e75" title="Base01 #586e75"></span>
+                    <span class="fp-swatch" style="background:#073642" title="Base02 #073642"></span>
+                    <span class="fp-swatch" style="background:#002b36" title="Base03 #002b36"></span>
+                    <span class="fp-swatch" style="background:#b58900" title="Yellow #b58900"></span>
+                    <span class="fp-swatch" style="background:#cb4b16" title="Orange #cb4b16"></span>
+                    <span class="fp-swatch" style="background:#dc322f" title="Red #dc322f"></span>
+                    <span class="fp-swatch" style="background:#d33682" title="Magenta #d33682"></span>
+                    <span class="fp-swatch" style="background:#6c71c4" title="Violet #6c71c4"></span>
+                    <span class="fp-swatch" style="background:#268bd2" title="Blue #268bd2"></span>
+                    <span class="fp-swatch" style="background:#2aa198" title="Cyan #2aa198"></span>
+                    <span class="fp-swatch" style="background:#859900" title="Green #859900"></span>
+                  </div>
+                  <p class="fp-palette-caption">
+                    Sixteen balanced colors. Zero drop shadows. Zero external font requests.
+                  </p>
+                </div>
+              </aside>
+            </div>
           </div>
         </section>
 
-        <!-- WORKFLOW STRIP -->
-        <section class="fp-workflow" aria-label="How It Works">
-          <div class="fp-step">
-            <span class="fp-step-num">STEP 01</span>
-            <strong class="fp-step-title">CREATE OR JOIN A ROOM</strong>
-            <span class="fp-step-desc">
-              Generate a fresh <code>#room-xxxxxxxx</code> or paste an invite link from a peer.
-            </span>
+        <!-- SECTION 5: UNDER THE HOOD / THE TECHNOLOGY -->
+        <section id="technology" class="fp-band fp-band--folio" aria-labelledby="heading-technology">
+          <div class="fp-container">
+            <div class="fp-section-head">
+              <div class="fp-section-kicker"><span class="fp-kicker-num">05</span> UNDER THE HOOD</div>
+              <h2 id="heading-technology" class="fp-section-title">Engineered to run without a backend database.</h2>
+              <p class="fp-section-sub">
+                For engineers, researchers, and self-hosters: every layer of MilevaTeX is open
+                source, inspectable, and built directly on web standards.
+              </p>
+            </div>
+
+            <div class="fp-tech-grid">
+              <article class="fp-tech-card">
+                <div class="fp-tech-head">
+                  <h3 class="fp-tech-title">BusyTeX WebAssembly</h3>
+                  <span class="fp-tech-pill">WASM · WEB WORKER</span>
+                </div>
+                <p class="fp-tech-desc">
+                  Precompiled <code>pdflatex</code> and <code>bibtex8</code> execute inside an
+                  isolated ES Module Web Worker over Emscripten's in-memory filesystem
+                  (<code>MEMFS</code>) with bundled TeX Live 2023 packages, automatic multi-pass
+                  reruns, and optional on-demand <code>ls-R</code> package CDN resolution.
+                </p>
+              </article>
+
+              <article class="fp-tech-card">
+                <div class="fp-tech-head">
+                  <h3 class="fp-tech-title">Yjs CRDTs &amp; Edge Relay</h3>
+                  <span class="fp-tech-pill">YJS · DURABLE OBJECTS</span>
+                </div>
+                <p class="fp-tech-desc">
+                  Conflict-free multi-file editing syncs across devices over ephemeral Cloudflare
+                  Durable Objects (WebSocket Hibernation API) with zero database writes, automatic
+                  <code>&gt;512 KiB</code> frame chunking, rate limiting, and seamless
+                  <code>BroadcastChannel</code>/WebRTC local fallback.
+                </p>
+              </article>
+
+              <article class="fp-tech-card">
+                <div class="fp-tech-head">
+                  <h3 class="fp-tech-title">Zero-Knowledge Encryption</h3>
+                  <span class="fp-tech-pill">WEB CRYPTO · AES-256-GCM</span>
+                </div>
+                <p class="fp-tech-desc">
+                  Optional room encryption derives keys client-side via Web Crypto and keeps the
+                  secret strictly in the URL <code>#room!k=...</code> fragment. Sync and awareness
+                  frames leave the browser as opaque ciphertext—unreadable to the relay.
+                </p>
+              </article>
+
+              <article class="fp-tech-card">
+                <div class="fp-tech-head">
+                  <h3 class="fp-tech-title">Offline Cache &amp; Storage</h3>
+                  <span class="fp-tech-pill">SERVICE WORKER · INDEXEDDB</span>
+                </div>
+                <p class="fp-tech-desc">
+                  A native Service Worker caches the App Shell and the ~133 MB compiler bundle once
+                  per browser with streaming progress. Active rooms and up to 25 local snapshots per
+                  room auto-persist in IndexedDB and survive offline reloads.
+                </p>
+              </article>
+
+              <article class="fp-tech-card">
+                <div class="fp-tech-head">
+                  <h3 class="fp-tech-title">Zero-Framework Frontend</h3>
+                  <span class="fp-tech-pill">VANILLA ES2022+ · CM6</span>
+                </div>
+                <p class="fp-tech-desc">
+                  No React, no Svelte runtime, no heavy UI kit. Modular vanilla JavaScript,
+                  CodeMirror 6, lazy-loaded JSZip, and 100% offline local font stacks keep the
+                  entire frontend bundle under 1 MB.
+                </p>
+              </article>
+
+              <article class="fp-tech-card">
+                <div class="fp-tech-head">
+                  <h3 class="fp-tech-title">MIT Open Source &amp; Self-Hostable</h3>
+                  <span class="fp-tech-pill">MIT · CLOUDFLARE R2</span>
+                </div>
+                <p class="fp-tech-desc">
+                  Inspect every line on GitHub, run the built-in unit and WASM fixture test suites,
+                  or deploy your own instance on Cloudflare Workers + R2—or completely offline from
+                  static local files.
+                </p>
+              </article>
+            </div>
           </div>
-          <div class="fp-step">
-            <span class="fp-step-num">STEP 02</span>
-            <strong class="fp-step-title">CO-AUTHOR &amp; UPLOAD ASSETS</strong>
-            <span class="fp-step-desc">
-              Write LaTeX in CodeMirror 6 and drop figures or <code>.bib</code> files into the
-              Explorer.
-            </span>
-          </div>
-          <div class="fp-step">
-            <span class="fp-step-num">STEP 03</span>
-            <strong class="fp-step-title">COMPILE LOCALLY &amp; EXPORT</strong>
-            <span class="fp-step-desc">
-              Press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to build <code>main.pdf</code> and download
-              <code>project.zip</code>.
-            </span>
+        </section>
+
+        <!-- SECTION 6: FAQ (1-to-1 with FAQPage JSON-LD) -->
+        <section id="faq" class="fp-band fp-band--paper" aria-labelledby="heading-faq">
+          <div class="fp-container fp-container--narrow">
+            <div class="fp-section-head">
+              <div class="fp-section-kicker"><span class="fp-kicker-num">06</span> QUESTIONS</div>
+              <h2 id="heading-faq" class="fp-section-title">Frequently asked questions</h2>
+            </div>
+
+            <div class="fp-faq-list">
+              <details class="fp-faq-item" open>
+                <summary class="fp-faq-question">
+                  Do I need an account, and is MilevaTeX a free Overleaf alternative?
+                </summary>
+                <p class="fp-faq-answer">
+                  No account is needed and MilevaTeX is completely free and MIT open source. Because
+                  compilation runs locally in your browser rather than on paid compile farms, there
+                  are no compile timeouts behind paywalls or collaborator limits.
+                </p>
+              </details>
+
+              <details class="fp-faq-item">
+                <summary class="fp-faq-question">
+                  Where are my LaTeX documents stored, and how does end-to-end encryption work?
+                </summary>
+                <p class="fp-faq-answer">
+                  Your manuscripts live locally in your browser's IndexedDB and synchronize live
+                  between peers currently in the same room. Our relay never writes your
+                  <code>.tex</code> files to a server database. When you enable AES-256-GCM
+                  end-to-end encryption, the room key stays strictly in the URL <code>#</code>
+                  fragment so the relay sees only opaque ciphertext.
+                </p>
+              </details>
+
+              <details class="fp-faq-item">
+                <summary class="fp-faq-question">
+                  Does MilevaTeX compile LaTeX offline in the browser?
+                </summary>
+                <p class="fp-faq-answer">
+                  Yes. On your first compile in a browser, MilevaTeX downloads the WebAssembly
+                  <code>pdflatex</code> engine and bundled TeX Live packages (~133 MB) with a live
+                  progress bar. The Service Worker caches them locally so future compiles and
+                  reloads work immediately—even completely offline.
+                </p>
+              </details>
+
+              <details class="fp-faq-item">
+                <summary class="fp-faq-question">
+                  Which LaTeX packages, BibTeX tools, and SyncTeX features are supported?
+                </summary>
+                <p class="fp-faq-answer">
+                  Bundled TeX Live 2023 includes standard math and academic packages out of the
+                  box—such as <code>amsmath</code>, <code>mathtools</code>, <code>tikz</code>,
+                  <code>pgf</code>, <code>tcolorbox</code>, <code>microtype</code>,
+                  <code>booktabs</code>, <code>enumitem</code>, <code>xcolor</code>, and
+                  <code>babel</code>—plus automatic <code>bibtex8</code> passes, built-in Crossref
+                  and DataCite DOI citation lookup, and SyncTeX source-to-PDF navigation.
+                </p>
+              </details>
+
+              <details class="fp-faq-item">
+                <summary class="fp-faq-question">
+                  How large can my project and figures be?
+                </summary>
+                <p class="fp-faq-answer">
+                  Each uploaded file (figures, <code>.bib</code>, <code>.sty</code>,
+                  <code>.cls</code>) can be up to 2 MiB, with a 6 MiB total workspace quota per
+                  room—plenty for multi-chapter papers, theses, and figures.
+                </p>
+              </details>
+
+              <details class="fp-faq-item">
+                <summary class="fp-faq-question">
+                  Can I import an existing project from Overleaf or my computer?
+                </summary>
+                <p class="fp-faq-answer">
+                  Yes. Create a room and drop your <code>.zip</code> archive (or individual
+                  <code>.tex</code>, <code>.bib</code>, and image files) straight into the Explorer
+                  sidebar. When you are done, export a standard <code>project.zip</code> containing
+                  every source file and your compiled PDF.
+                </p>
+              </details>
+            </div>
           </div>
         </section>
       </main>
 
       <footer class="fp-footer">
         <div class="fp-footer-inner">
-          <span class="fp-footer-brand">WEB LATEX // SOLARIZED FLAT DESIGN</span>
-          <span id="frontpage-sw-status" class="fp-sw-status">WASM Cache: Checking...</span>
+          <div class="fp-footer-left">
+            <span class="fp-footer-brand">MilevaTeX</span>
+            <span class="fp-footer-note">Named for Mileva Marić · Crafted in Solarized8 Light · MIT License</span>
+          </div>
+          <div class="fp-footer-right">
+            <a class="fp-footer-link" href="https://milevatex.com/">milevatex.com</a>
+            <a
+              class="fp-footer-link"
+              href="https://github.com/0xfrijolito/web-latex"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              GitHub
+            </a>
+            <a class="fp-footer-link" href="#top">Top ↑</a>
+            <span id="frontpage-sw-status" class="fp-sw-status">WASM Cache: Checking...</span>
+          </div>
         </div>
       </footer>
     </div>
@@ -320,9 +995,9 @@
             id="btn-brand-home"
             class="brand-badge brand-badge--interactive"
             type="button"
-            title="Return to Web LaTeX Frontpage"
+            title="Return to MilevaTeX Home"
           >
-            WEB LATEX
+            MILEVATEX
           </button>
           <button
             id="room-badge"
@@ -447,7 +1122,7 @@
       </header>
 
       <!-- MAIN WORKSPACE GRID -->
-      <main id="workspace" class="workspace">
+      <main id="workspace" class="workspace" hidden>
         <!-- LEFT ACTIVITY BAR (44px) -->
         <aside class="activity-bar" aria-label="Activity Bar">
           <button

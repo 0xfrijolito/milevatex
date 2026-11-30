@@ -156,6 +156,10 @@ export function createSettingsController({
   const savedThemePref = safeStorageGet(THEME_STORAGE_KEY);
   let themePref = ALLOWED_THEME_PREFS.has(savedThemePref) ? savedThemePref : 'system';
   let resolvedTheme = resolveTheme(themePref);
+  let landingThemeLocked =
+    typeof document !== 'undefined' &&
+    document.documentElement?.dataset.initialView !== 'room' &&
+    Boolean(document.body?.classList.contains('view-frontpage'));
 
   // Persisted Editor & Compiler Preferences
   const savedFontSize = safeStorageGet(FONT_SIZE_KEY);
@@ -216,10 +220,15 @@ export function createSettingsController({
 
   function applyTheme({ notify = true } = {}) {
     resolvedTheme = resolveTheme(themePref);
+    const effectiveTheme = landingThemeLocked ? 'light' : resolvedTheme;
 
     if (typeof document !== 'undefined' && document.documentElement) {
-      document.documentElement.dataset.theme = resolvedTheme;
-      document.documentElement.style.colorScheme = resolvedTheme;
+      document.documentElement.dataset.theme = effectiveTheme;
+      document.documentElement.style.colorScheme = effectiveTheme;
+      const themeMeta = document.querySelector?.('meta[name="theme-color"]');
+      if (themeMeta) {
+        themeMeta.setAttribute('content', effectiveTheme === 'dark' ? '#073642' : '#eee8d5');
+      }
     }
 
     themeControlsEl?.querySelectorAll('[data-theme-pref]').forEach((el) => {
@@ -232,8 +241,13 @@ export function createSettingsController({
     renderThemeButton(editorThemeBtn, { showLabel: false });
 
     if (notify) {
-      onThemeChange?.(resolvedTheme, themePref);
+      onThemeChange?.(effectiveTheme, themePref);
     }
+  }
+
+  function setLandingThemeLock(locked) {
+    landingThemeLocked = Boolean(locked);
+    applyTheme({ notify: !landingThemeLocked });
   }
 
   function setThemePreference(pref, { persist = true } = {}) {
@@ -667,6 +681,7 @@ export function createSettingsController({
     getResolvedTheme: () => resolvedTheme,
     getThemePreference: () => themePref,
     setThemePreference,
+    setLandingThemeLock,
     cycleTheme,
   };
 }

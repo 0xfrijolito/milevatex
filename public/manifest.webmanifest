@@ -1,18 +1,33 @@
 {
-  "name": "Web LaTeX — Collaborative LaTeX Editor",
-  "short_name": "Web LaTeX",
-  "description": "Collaborative client-side LaTeX editor with Yjs real-time sync and WebAssembly pdflatex.",
+  "name": "MilevaTeX — Online Collaborative LaTeX Editor",
+  "short_name": "MilevaTeX",
+  "description": "Free, open-source collaborative online LaTeX editor with offline WebAssembly pdflatex, Yjs real-time sync, and optional AES-256-GCM encryption.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#fdf6e3",
-  "theme_color": "#073642",
+  "theme_color": "#eee8d5",
   "icons": [
     {
       "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
     }
   ]
 }

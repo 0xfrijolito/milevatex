@@ -12,7 +12,8 @@
 const CACHE_PREFIX = 'web-latex-wasm-';
 const CACHE_NAME = `${CACHE_PREFIX}v2`;
 
-const SHELL_CACHE_PREFIX = 'web-latex-shell-';
+const SHELL_CACHE_PREFIX = 'milevatex-shell-';
+const LEGACY_SHELL_CACHE_PREFIX = 'web-latex-shell-';
 const SHELL_CACHE_NAME = `${SHELL_CACHE_PREFIX}v1`;
 
 const SKIPPED_SHELL_PATH_PREFIXES = [
@@ -24,6 +25,8 @@ const SKIPPED_SHELL_PATH_PREFIXES = [
   '/node_modules/',
   '/api/',
   '/ws/',
+  '/robots.txt',
+  '/sitemap.xml',
 ];
 
 const SHELL_ASSET_EXT_RE = /\.(?:js|mjs|css|html|json|webmanifest|svg|png|ico|woff2?|ttf|otf)$/i;
@@ -450,7 +453,8 @@ self.addEventListener('activate', (event) => {
           .filter(
             (key) =>
               (key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME) ||
-              (key.startsWith(SHELL_CACHE_PREFIX) && key !== SHELL_CACHE_NAME)
+              (key.startsWith(SHELL_CACHE_PREFIX) && key !== SHELL_CACHE_NAME) ||
+              key.startsWith(LEGACY_SHELL_CACHE_PREFIX)
           )
           .map((key) => caches.delete(key))
       );
