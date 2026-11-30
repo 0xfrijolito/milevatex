@@ -16,7 +16,7 @@
 
 ## Core Features
 
-- **Real-Time Collaboration, Hardened Relay & Optional E2E Encryption (`CloudflareWsProvider` + `CollabRoom`)** — Powered by [Yjs](https://yjs.dev/) and `y-codemirror.next` with `#room-xxxxxxxx` hash routing and a landing frontpage to create, join, or revisit recent rooms. In production, rooms synchronize across devices over a Cloudflare Durable Object (`CollabRoom` using the WebSocket Hibernation API) with automatic `> 512 KiB` binary frame chunking, per-socket rate limiting (**120 msg/s** and **4 MiB/s** byte cap), `clientId` spoofing protection, explicit `1008`/`1009` close-code error surfacing, optional `ALLOWED_ORIGINS` origin allowlisting, and zero server-side database writes. Enable **End-to-End Encrypted Rooms** (`#room-xxxxxxxx!k=...`) using zero-dependency Web Crypto **AES-256-GCM** (`src/crypto.js`): sync and awareness payloads are encrypted client-side before transport and the room key remains strictly inside the URL fragment (never transmitted to HTTP servers and completely opaque to the Cloudflare Durable Object). Locally or offline, `y-webrtc` + `BroadcastChannel` seamlessly syncs same-browser tabs (plus optional custom `wss://` WebRTC signaling servers).
+- **Real-Time Collaboration, Hardened Relay & Optional E2E Encryption (`CloudflareWsProvider` + `CollabRoom`)** — Powered by [Yjs](https://yjs.dev/) and `y-codemirror.next` with `#room-xxxxxxxx` hash routing and a landing frontpage to create, join, or revisit recent rooms. In production, rooms synchronize across devices over a Cloudflare Durable Object (`CollabRoom` using the WebSocket Hibernation API) with automatic `> 512 KiB` binary frame chunking, per-socket rate limiting (**120 msg/s** and **10 MiB/s** byte cap), `clientId` spoofing protection, explicit `1008`/`1009`/`4029` close-code error surfacing, optional `ALLOWED_ORIGINS` origin allowlisting, and zero server-side database writes. Enable **End-to-End Encrypted Rooms** (`#room-xxxxxxxx!k=...`) using zero-dependency Web Crypto **AES-256-GCM** (`src/crypto.js`): sync and awareness payloads are encrypted client-side before transport and the room key remains strictly inside the URL fragment (never transmitted to HTTP servers and completely opaque to the Cloudflare Durable Object). Locally or offline, `y-webrtc` + `BroadcastChannel` seamlessly syncs same-browser tabs (plus optional custom `wss://` WebRTC signaling servers).
 - **Collaborative Multi-File Workspace, Live Document Outline & `.zip` Import/Export** — Create, upload, inline-rename, individually download (`↓`), and delete project files (`.tex`, `.bib`, `.sty`, `.cls`, images, and binary assets) with a **2 MiB per-file** cap and **6 MiB total room quota** (`MAX_ROOM_TOTAL_BYTES`). Nested paths (e.g., `sections/intro.tex`) group under a collapsible folder tree in the Explorer sidebar alongside a **Live Document Outline** (`\chapter`, `\section`, `\subsection`) with click-to-jump navigation and active-section tracking. All text files are backed by collaborative `Y.Text` instances for live multi-cursor editing, while remote peers' active files appear as colored presence dots on editor tabs and Explorer rows. Upload/drop `.zip` archives to import multi-file projects, or export the entire workspace + latest compiled PDF into `project.zip` (lazy-loaded via `jszip`).
 - **Pro CodeMirror 6 Authoring, Contextual Autocompletion & Formatting Toolbar** — Custom LaTeX syntax highlighting, **project-aware contextual autocompletion** (`@codemirror/autocomplete`) for `\cite` (live `.bib` keys), `\ref`/`\eqref` (project `\label`s), `\includegraphics` (workspace images/PDFs), `\input`/`\include` (`.tex` files), and `\bibliography` (`.bib` stems), built-in **Find & Replace** (`Ctrl+F` / `Ctrl+H`) via `@codemirror/search`, preserved per-tab cursor/scroll state, and inline diagnostic gutter markers. Includes a collapsible **Editor Formatting Toolbar** (`Ctrl+/` line comment toggle, bold, italic, code, section, equation, list), categorized **Math Symbols** palette, interactive **`booktabs` Table Wizard**, **Clipboard Image Paste** (`Ctrl+V` saves pasted images into `figures/` and inserts a `figure` snippet), **Keyboard Shortcuts modal** (`?`), live **LaTeX Word Counter** in the status bar, and persisted **Editor Preferences** (font size, word wrap, and spellcheck) that reconfigure live without remounting.
 - **Local Snapshot History & Real-Time Collaborative Comments** — Save manual or post-compile automatic workspace snapshots locally in IndexedDB (`web-latex-snapshots`, up to 25 per room) with a built-in **line-by-line diff preview** and one-click **Restore** (`src/snapshots.js`). Coordinate with collaborators in the **Comments** sidebar backed by a real-time shared `Y.Array('comments')`, complete with optional `file:line` jump links, open/all filtering, unread/open badge counts, and resolve/reopen controls.
@@ -49,7 +49,8 @@ web-latex/
 ├── style.css                   # Solarized Light & Solarized Dark Flat / Brutalist CSS3 (zero box-shadow)
 ├── src/
 │   ├── main.js                 # App entry point, E2E hash routing, auto-compile, SyncTeX, PDF state, paste-image & snapshots wiring
-│   ├── collaboration.js        # Y.Doc state, 6 MiB room quota, Y.Text multi-file sync, Y.Array comments, E2E CloudflareWsProvider
+│   ├── collaboration.js        # Y.Doc state, 6 MiB room quota, Y.Text multi-file sync, CRDT-safe comments & provider wiring
+│   ├── ws-provider.js          # CloudflareWsProvider (>512 KiB chunking, E2E frame cipher, keepalive, backoff reconnect)
 │   ├── crypto.js               # Zero-dependency Web Crypto AES-256-GCM room key derivation, frame cipher & #room!k= hash helpers
 │   ├── snapshots.js            # Local IndexedDB snapshot history (web-latex-snapshots), line-by-line diff & workspace restore
 │   ├── persistence.js          # Offline IndexedDB room snapshot persistence & cleanup (delete/list/clear)
@@ -59,28 +60,32 @@ web-latex/
 │   ├── synctex.js              # Pure JS SyncTeX (-synctex=-1) parser with forwardSync and backwardSync lookups
 │   ├── package-resolver.js     # Phase 2 dynamic TeX package CDN resolver (ls-R index + IndexedDB web-latex-texmf-cache)
 │   ├── latex-intel.js          # Document outline parser, project \label extractor, LaTeX word counter, booktabs & math symbols
+│   ├── log-parser.js           # Pure JS pdflatex .log parser (parseLatexLog) & error classifier (classifyCompileError)
 │   ├── compiler-bridge.js      # Main-thread Web Worker manager, draft/partial-PDF/SyncTeX/CDN options, Blob URL & telemetry
 │   ├── exporter.js             # Lazy-loaded JSZip workspace + compiled PDF bundler
 │   ├── templates.js            # Curated classic LaTeX templates catalog & workspace applier
 │   ├── citations.js            # Public DOI/title scholarly API lookup (Crossref/DataCite/doi.org) & BibTeX parser
-│   ├── worker.js               # Isolated Web Worker running BusyTeX WASM, bibtex8, SyncTeX, partial PDF, CDN resolver & log parser
+│   ├── worker.js               # Isolated Web Worker running BusyTeX WASM, bibtex8, SyncTeX, partial PDF & CDN resolver
 │   └── ui/
 │       ├── citations.js        # Citations & DOI lookup sidebar controller + live project .bib browser
 │       ├── drawer.js           # Collapsible Problems & Raw Log output drawer with jump-to-line
-│       ├── editor.js           # CodeMirror 6, contextual autocomplete, Ctrl+/ comments, image paste, live prefs & Find/Replace
+│       ├── editor.js           # CodeMirror 6, memoized autocomplete, Ctrl+/ comments, image paste, live prefs & Find/Replace
 │       ├── explorer.js         # Folder-tree Explorer (upload/.zip, rename, download, delete, peer dots) + live Document Outline
 │       ├── frontpage.js        # Landing frontpage, E2E encrypted room creation/joining, Recent Rooms & IndexedDB eviction
-│       ├── history-comments.js # Local Snapshot History (diff/restore) & real-time Collaborative Comments (file:line jump) panels
+│       ├── history-comments.js # Local Snapshot History (multi-file diff/restore) & real-time Collaborative Comments panels
 │       ├── layout.js           # Resizable split pane (persisted ratio) & responsive mobile Editor/PDF switcher
+│       ├── modal.js            # Accessible Solarized Flat confirmation modal (role="alertdialog", focus trap, zero shadow)
 │       ├── settings.js         # 6-panel switcher, theme, editor/compiler prefs, TeX CDN cache, SW cache & room cleanup
 │       ├── templates.js        # Frontpage & sidebar LaTeX Templates Explorer controller
 │       ├── toolbar.js          # Formatting toolbar, Math Symbols popover, booktabs Table Wizard & Keyboard Shortcuts modal (?)
-│       └── utils.js            # Shared file-type helpers, clipboard, localStorage wrappers, and dismissible toasts
+│       └── utils.js            # Shared file-type helpers, relative time, peer grouping, clipboard, storage & dismissible toasts
 ├── worker/
-│   └── index.js                # Cloudflare Worker (security headers + static assets) & CollabRoom DO (incl. MSG_ENCRYPTED relay)
+│   └── index.js                # Cloudflare Worker (security headers/CSP + static assets) & CollabRoom DO (MSG_ENCRYPTED relay)
 ├── public/
-│   ├── sw.js                   # Offline Service Worker (web-latex-shell-v1 App Shell + web-latex-wasm-v2 WASM cache)
-│   ├── _headers                # Cloudflare static asset cache (/assets/*, /wasm/*) & security headers
+│   ├── sw.js                   # Offline Service Worker (web-latex-shell-v1 App Shell + streaming web-latex-wasm-v2 WASM cache)
+│   ├── manifest.webmanifest    # Standalone PWA manifest (Solarized Light theme & offline app metadata)
+│   ├── icon.svg                # Solarized flat brutalist PWA app icon
+│   ├── _headers                # Cloudflare static asset cache (/assets/*, /wasm/*) & security/CSP headers
 │   └── wasm/                   # Local WASM + TeX Live assets (gitignored; .gitkeep tracked)
 ├── scripts/
 │   ├── test-unit.mjs           # Zero-dependency Node built-in unit test suite (node --test)
@@ -184,10 +189,10 @@ npm test
 ```
 
 Unit tests cover:
-- `parseLatexLog` (`src/worker.js`) — TeX `! ` errors, `-file-line-error` diagnostics (`.tex`, `.sty`, `.cls`, `.bib`, `.def`, `.clo`), LaTeX/package/box warnings, missing package extraction, `needsRerun` detection, and nested file stack tracking.
+- `parseLatexLog` & `classifyCompileError` (`src/log-parser.js`, re-exported by `src/worker.js`) — TeX `! ` errors, `-file-line-error` diagnostics (`.tex`, `.sty`, `.cls`, `.bib`, `.def`, `.clo`), LaTeX/package/box warnings, missing package extraction, `needsRerun` detection, and nested file stack tracking.
 - `exportProjectZip` (`src/exporter.js`) — path traversal sanitization, `main.tex` precedence, binary file integrity, and compiled PDF bundling.
-- `src/collaboration.js` — `normalizeRoomInput`, `parseRoomIdFromHash`, `normalizeFileName`, `validateFileEntry` (2 MiB per-file and 6 MiB room total limits), `Y.Text`-backed multi-file helpers, active-file awareness, and `CloudflareWsProvider` `> 512 KiB` frame chunking, caps, error events, and out-of-order reassembly.
-- `src/persistence.js`, `src/compiler-bridge.js`, and `worker/index.js` — IndexedDB persistence & cleanup, init-vs-compile timeout & cancellation behavior, origin validation, security headers, `clientId` spoofing protection, and Durable Object WebSocket message + byte rate limiting.
+- `src/collaboration.js` & `src/ws-provider.js` — `normalizeRoomInput`, `parseRoomIdFromHash`, `normalizeFileName`, `validateFileEntry` (2 MiB per-file and 6 MiB room total limits), `Y.Text`-backed multi-file helpers, active-file awareness dedup, CRDT-safe comments, and `CloudflareWsProvider` `> 512 KiB` frame chunking, caps, error events, and out-of-order reassembly.
+- `src/persistence.js`, `src/idb-utils.js`, `src/yjs-utils.js`, `src/compiler-bridge.js`, `src/ui/*`, and `worker/index.js` — shared IndexedDB & Y.Text utilities, persistence & snapshot cleanup, memoized editor autocomplete, accessible confirmation modal, init-vs-compile timeout & cancellation, CSP & security headers, `clientId` spoofing protection, and Durable Object WebSocket message + byte rate limiting.
 
 ### End-to-End WASM `pdflatex` Fixture Tests
 
@@ -218,7 +223,7 @@ For a complete step-by-step deployment walkthrough (including custom domains and
 Web LaTeX runs on **Cloudflare Workers + Durable Objects (`CollabRoom`) + Cloudflare R2**:
 
 1. **Cloudflare Workers Static Assets (`wrangler.jsonc`, `worker/index.js`)** — Serves the lightweight frontend bundle (`dist/`, `< 1 MB`, cleanly split across `codemirror`, `yjs-collab`, and `jszip` vendor chunks) via `env.ASSETS` with security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Strict-Transport-Security`) and cache rules from `public/_headers`.
-2. **Cloudflare Durable Objects (`worker/index.js` — `CollabRoom`)** — Handles real-time Yjs room synchronization over `/ws/<roomId>` using the **WebSocket Hibernation API** (plus a `/api/collab-health` probe). Rooms are ephemeral relays with zero server-side database writes; document state lives in connected peers' Yjs documents (and locally in IndexedDB), protected by `> 512 KiB` binary frame chunking (`WS_MSG_CHUNK`), optional client-side AES-256-GCM encrypted frames (`MSG_ENCRYPTED`, opaque to the Durable Object), per-socket message (120/s) + byte (4 MiB/s) rate limits, `clientId` spoofing prevention, 6 MiB room quotas, and optional `ALLOWED_ORIGINS` enforcement.
+2. **Cloudflare Durable Objects (`worker/index.js` — `CollabRoom`)** — Handles real-time Yjs room synchronization over `/ws/<roomId>` using the **WebSocket Hibernation API** (plus a `/api/collab-health` probe). Rooms are ephemeral relays with zero server-side database writes; document state lives in connected peers' Yjs documents (and locally in IndexedDB), protected by `> 512 KiB` binary frame chunking (`WS_MSG_CHUNK`), optional client-side AES-256-GCM encrypted frames (`MSG_ENCRYPTED`, opaque to the Durable Object), per-socket message (120/s) + byte (10 MiB/s) rate limits, `clientId` spoofing prevention, 6 MiB room quotas, and optional `ALLOWED_ORIGINS` enforcement.
 3. **Cloudflare R2** — Hosts the ~133 MB BusyTeX WASM and TeX Live bundles (plus optional `/texmf/` trees + `ls-R` index for Phase 2 dynamic package resolution) with zero egress fees, CORS enabled (`r2-cors.json`), and `Cache-Control: public, max-age=86400, stale-while-revalidate=604800` so unhashed binaries can be updated cleanly while `public/sw.js` caches them locally in `CacheStorage` (`web-latex-wasm-v2`).
 4. **Offline App Shell & Local Fallback (`public/sw.js` + `BroadcastChannel` + `y-webrtc` + IndexedDB)** — Caches the App Shell (`web-latex-shell-v1`) and WASM assets (`web-latex-wasm-v2`) for true offline reloads, while `BroadcastChannel` + `y-webrtc` + IndexedDB keep local development (`npm run dev`), offline editing, and same-browser tabs synchronized out of the box.
 

@@ -8,7 +8,30 @@ import JSZip from 'jszip';
 import * as Y from 'yjs';
 import * as awarenessProtocol from 'y-protocols/awareness';
 
-import { parseLatexLog } from '../src/worker.js';
+import { parseLatexLog, classifyCompileError } from '../src/worker.js';
+import {
+  parseLatexLog as directParseLatexLog,
+  classifyCompileError as directClassifyCompileError,
+} from '../src/log-parser.js';
+import { syncYTextContent } from '../src/yjs-utils.js';
+import {
+  resolveIdbFactory,
+  openIdbDatabase,
+  closeDbQuietly,
+  idbGet,
+  idbPut,
+  idbDelete,
+  idbClear,
+  idbGetAllKeys,
+} from '../src/idb-utils.js';
+import {
+  CloudflareWsProvider as DirectCloudflareWsProvider,
+  WS_MSG_SYNC as DIRECT_WS_MSG_SYNC,
+  buildWsRoomUrl as directBuildWsRoomUrl,
+} from '../src/ws-provider.js';
+import { formatRelativeTime, groupRemotePeersByFile } from '../src/ui/utils.js';
+import { createLatexProjectCompletions } from '../src/ui/editor.js';
+import { showConfirmModal } from '../src/ui/modal.js';
 import { exportProjectZip } from '../src/exporter.js';
 import {
   createIndexedDbPersistence,
@@ -3242,6 +3265,424 @@ describe('P1 security, data integrity & storage hardening', () => {
     } finally {
       provider.destroy();
       doc.destroy();
+    }
+  });
+});
+
+describe('P3 shared utilities, extracted modules & UI helpers', () => {
+  it('syncYTextContent applies minimal prefix/suffix diffs on Y.Text without rewriting unchanged regions', () => {
+    const ydoc = new Y.Doc();
+    const ytext = ydoc.getText('doc');
+    ydoc.transact(() => {
+      ytext.insert(0, 'alpha beta gamma');
+    });
+
+    // Identical content is a no-op
+    let deltaCount = 0;
+    ytext.observe(() => {
+      deltaCount += 1;
+    });
+    assert.equal(syncYTextContent(ytext, 'alpha beta gamma'), false);
+    assert.equal(deltaCount, 0);
+
+    // Middle-only replacement preserves prefix & suffix
+    let lastDelta = null;
+    ytext.observe((ev) => {
+      lastDelta = ev.delta;
+    });
+    ydoc.transact(() => {
+      assert.equal(syncYTextContent(ytext, 'alpha DELTA gamma'), true);
+    });
+    assert.equal(ytext.toString(), 'alpha DELTA gamma');
+    assert.deepEqual(lastDelta, [{ retain: 6 }, { delete: 4 }, { insert: 'DELTA' }]);
+
+    // Empty string clears cleanly; non-empty inserts from empty
+    ydoc.transact(() => {
+      assert.equal(syncYTextContent(ytext, ''), true);
+    });
+    assert.equal(ytext.toString(), '');
+    ydoc.transact(() => {
+      assert.equal(syncYTextContent(ytext, 'fresh'), true);
+    });
+    assert.equal(ytext.toString(), 'fresh');
+
+    ydoc.destroy();
+  });
+
+  it('idb-utils handles CRUD, clear, getAllKeys, openKeyCursor fallback, and null factory cleanly', async () => {
+    assert.equal(resolveIdbFactory(null), null);
+    closeDbQuietly(null);
+    closeDbQuietly({
+      close() {
+        throw new Error('close failure ignored');
+      },
+    });
+
+    const store = new Map();
+    let enableGetAllKeys = true;
+    const mockFactory = {
+      open(_dbName) {
+        const req = { result: null, error: null, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+        queueMicrotask(() => {
+          const stores = new Set();
+          const db = {
+            objectStoreNames: { contains: (n) => stores.has(n) },
+            createObjectStore: (n) => stores.add(n),
+            close() {},
+            transaction(_storeName) {
+              const tx = {
+                error: null,
+                oncomplete: null,
+                onerror: null,
+                onabort: null,
+                objectStore() {
+                  const obj = {
+                    get(key) {
+                      const r = { result: undefined, error: null, onsuccess: null, onerror: null };
+                      queueMicrotask(() => {
+                        r.result = store.get(key);
+                        r.onsuccess?.();
+                      });
+                      return r;
+                    },
+                    put(value, key) {
+                      store.set(key, value);
+                      queueMicrotask(() => tx.oncomplete?.());
+                      return {};
+                    },
+                    delete(key) {
+                      store.delete(key);
+                      queueMicrotask(() => tx.oncomplete?.());
+                      return {};
+                    },
+                    clear() {
+                      store.clear();
+                      queueMicrotask(() => tx.oncomplete?.());
+                      return {};
+                    },
+                    openKeyCursor() {
+                      const keys = Array.from(store.keys());
+                      let idx = 0;
+                      const r = { result: null, error: null, onsuccess: null, onerror: null };
+                      const step = () => {
+                        queueMicrotask(() => {
+                          if (idx < keys.length) {
+                            const key = keys[idx++];
+                            r.result = { key, continue: step };
+                          } else {
+                            r.result = null;
+                          }
+                          r.onsuccess?.();
+                        });
+                      };
+                      step();
+                      return r;
+                    },
+                  };
+                  if (enableGetAllKeys) {
+                    obj.getAllKeys = () => {
+                      const r = { result: null, error: null, onsuccess: null, onerror: null };
+                      queueMicrotask(() => {
+                        r.result = Array.from(store.keys());
+                        r.onsuccess?.();
+                      });
+                      return r;
+                    };
+                  }
+                  return obj;
+                },
+              };
+              return tx;
+            },
+          };
+          req.result = db;
+          req.onupgradeneeded?.();
+          req.onsuccess?.();
+        });
+        return req;
+      },
+    };
+
+    assert.equal(resolveIdbFactory(mockFactory), mockFactory);
+    const db = await openIdbDatabase(mockFactory, 'unit-db', 'items');
+    await idbPut(db, 'items', 'a', { n: 1 });
+    await idbPut(db, 'items', 'b', { n: 2 });
+    assert.deepEqual(await idbGet(db, 'items', 'a'), { n: 1 });
+    assert.deepEqual(await idbGetAllKeys(db, 'items'), ['a', 'b']);
+
+    // Verify cursor fallback when getAllKeys is unavailable
+    enableGetAllKeys = false;
+    assert.deepEqual(await idbGetAllKeys(db, 'items'), ['a', 'b']);
+
+    await idbDelete(db, 'items', 'a');
+    assert.equal(await idbGet(db, 'items', 'a'), undefined);
+    await idbClear(db, 'items');
+    assert.deepEqual(await idbGetAllKeys(db, 'items'), []);
+    closeDbQuietly(db);
+  });
+
+  it('extracted ws-provider.js and log-parser.js match re-exports in collaboration.js and worker.js', () => {
+    assert.equal(CloudflareWsProvider, DirectCloudflareWsProvider);
+    assert.equal(WS_MSG_SYNC, DIRECT_WS_MSG_SYNC);
+    assert.equal(
+      directBuildWsRoomUrl('wss://example.workers.dev/', 'room-abc12345'),
+      'wss://example.workers.dev/ws/room-abc12345'
+    );
+    assert.equal(parseLatexLog, directParseLatexLog);
+    assert.equal(classifyCompileError, directClassifyCompileError);
+    assert.equal(
+      directClassifyCompileError({
+        diagnostics: [{ severity: 'error', message: '!pdfTeX error: cannot open Type 1 font file' }],
+        missingPackages: [],
+        logText: '',
+        stderr: '',
+      }),
+      'SYSTEM_WASM'
+    );
+  });
+
+  it('ui/utils.js deduplicated formatRelativeTime and groupRemotePeersByFile work cleanly', () => {
+    const now = Date.now();
+    assert.equal(formatRelativeTime(NaN), '');
+    assert.equal(formatRelativeTime(now - 5_000), 'just now');
+    assert.equal(formatRelativeTime(now - 5 * 60_000), '5m ago');
+    assert.equal(formatRelativeTime(now - 3 * 3600_000), '3h ago');
+    assert.equal(formatRelativeTime(now - 2 * 86400_000), '2d ago');
+
+    const grouped = groupRemotePeersByFile([
+      { name: 'Local', color: '#268bd2', isLocal: true, activeFile: 'main.tex' },
+      { name: 'Noether', color: '#cb4b16', isLocal: false, activeFile: 'main.tex' },
+      { name: 'Euler', color: '#859900', isLocal: false, activeFile: 'main.tex' },
+      { name: 'Gauss', color: '#d33682', isLocal: false, activeFile: 'refs.bib' },
+      { name: 'Idle', color: '#6c71c4', isLocal: false, activeFile: '' },
+    ]);
+    assert.equal(grouped.size, 2);
+    assert.deepEqual(
+      grouped.get('main.tex').map((p) => p.name),
+      ['Noether', 'Euler']
+    );
+    assert.deepEqual(
+      grouped.get('refs.bib').map((p) => p.name),
+      ['Gauss']
+    );
+  });
+
+  it('createLatexProjectCompletions memoizes \\cite and \\ref caches and invalidates on Yjs edits', () => {
+    const collab = initCollaboration({
+      roomId: 'room-p3comp1',
+      wsBaseUrl: false,
+      enableWebrtc: false,
+      indexedDB: null,
+    });
+
+    try {
+      collab.ydoc.transact(() => {
+        syncYTextContent(
+          collab.mainText,
+          '\\section{Intro}\\label{sec:intro}\nSee \\cite{kn} and \\ref{sec:}'
+        );
+      });
+      collab.setFile('refs.bib', {
+        type: 'text',
+        content: '@book{knuth1984, author={Donald Knuth}, title={The TeXbook}, year={1984}}\n',
+      });
+
+      const session = { collab };
+      const complete = createLatexProjectCompletions(() => session);
+
+      const makeCtx = (lineText) => ({
+        pos: lineText.length,
+        state: {
+          doc: {
+            lineAt: () => ({ from: 0, to: lineText.length, text: lineText }),
+          },
+        },
+      });
+
+      const cite1 = complete(makeCtx('See \\cite{kn'));
+      assert.ok(cite1 && cite1.options.some((o) => o.label === 'knuth1984'));
+      const cite2 = complete(makeCtx('See \\cite{knu'));
+      assert.equal(cite2.options, cite1.options, '\\cite options should reuse memoized array');
+
+      const ref1 = complete(makeCtx('See \\ref{sec:'));
+      assert.ok(ref1 && ref1.options.some((o) => o.label === 'sec:intro'));
+
+      // Editing main.tex invalidates \ref cache but keeps \cite cache warm
+      collab.ydoc.transact(() => {
+        collab.mainText.insert(collab.mainText.length, '\n\\label{eq:euler}');
+      });
+      const cite3 = complete(makeCtx('See \\cite{kn'));
+      assert.equal(cite3.options, cite1.options, 'main.tex edit must not invalidate .bib cache');
+      const ref2 = complete(makeCtx('See \\ref{eq:'));
+      assert.ok(ref2 && ref2.options.some((o) => o.label === 'eq:euler'));
+
+      // Editing refs.bib invalidates \cite cache
+      collab.setFile('refs.bib', {
+        type: 'text',
+        content:
+          '@book{knuth1984, author={Donald Knuth}, title={The TeXbook}, year={1984}}\n' +
+          '@article{noether1918, author={Emmy Noether}, title={Invariante Variationsprobleme}, year={1918}}\n',
+      });
+      const cite4 = complete(makeCtx('See \\cite{no'));
+      assert.notEqual(cite4.options, cite1.options);
+      assert.ok(cite4.options.some((o) => o.label === 'noether1918'));
+    } finally {
+      collab.destroy();
+    }
+  });
+
+  it('showConfirmModal resolves cleanly without DOM and handles confirm, checkbox, and Escape under a mock DOM', async () => {
+    // Graceful fallback in non-DOM Node environments
+    const fallback = await showConfirmModal({
+      title: 'Test',
+      message: 'Proceed?',
+      checkboxLabel: 'Extra',
+      checkboxChecked: true,
+    });
+    assert.deepEqual(fallback, { confirmed: true, checked: true });
+
+    // Lightweight mock DOM to exercise confirm, checkbox state, and Escape cancel
+    const origDocument = globalThis.document;
+    const origHTMLElement = globalThis.HTMLElement;
+    try {
+      class MockEl {
+        constructor(tag = 'div') {
+          this.tagName = tag.toUpperCase();
+          this.id = '';
+          this.className = '';
+          this.textContent = '';
+          this.hidden = false;
+          this.checked = false;
+          this.children = [];
+          this.attributes = new Map();
+          this._listeners = new Map();
+          this._classes = new Set();
+          this.classList = {
+            toggle: (cls, force) => {
+              if (force === undefined) {
+                if (this._classes.has(cls)) this._classes.delete(cls);
+                else this._classes.add(cls);
+              } else if (force) this._classes.add(cls);
+              else this._classes.delete(cls);
+            },
+            contains: (cls) => this._classes.has(cls),
+          };
+        }
+        setAttribute(k, v) {
+          this.attributes.set(k, String(v));
+        }
+        hasAttribute(k) {
+          return this.attributes.has(k);
+        }
+        append(...nodes) {
+          for (const n of nodes) this.appendChild(n);
+        }
+        appendChild(node) {
+          this.children.push(node);
+          if (node.id) byId.set(node.id, node);
+          return node;
+        }
+        querySelector(sel) {
+          const cls = sel.startsWith('.') ? sel.slice(1) : sel;
+          const walk = (el) => {
+            if (el.className.split(/\s+/).includes(cls)) return el;
+            for (const c of el.children) {
+              const found = walk(c);
+              if (found) return found;
+            }
+            return null;
+          };
+          return walk(this);
+        }
+        contains(target) {
+          if (this === target) return true;
+          return this.children.some((c) => c.contains(target));
+        }
+        addEventListener(type, fn) {
+          if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+          this._listeners.get(type).add(fn);
+        }
+        removeEventListener(type, fn) {
+          this._listeners.get(type)?.delete(fn);
+        }
+        dispatch(type, ev = {}) {
+          for (const fn of Array.from(this._listeners.get(type) || [])) {
+            fn({ target: this, preventDefault() {}, stopPropagation() {}, ...ev });
+          }
+        }
+        focus() {
+          mockDoc.activeElement = this;
+        }
+      }
+
+      const byId = new Map();
+      const docListeners = new Map();
+      const body = new MockEl('body');
+      const mockDoc = {
+        body,
+        activeElement: null,
+        createElement: (tag) => new MockEl(tag),
+        getElementById: (id) => {
+          if (byId.has(id)) return byId.get(id);
+          const walk = (el) => {
+            if (el.id === id) return el;
+            for (const c of el.children) {
+              const found = walk(c);
+              if (found) return found;
+            }
+            return null;
+          };
+          return walk(body);
+        },
+        addEventListener(type, fn) {
+          if (!docListeners.has(type)) docListeners.set(type, new Set());
+          docListeners.get(type).add(fn);
+        },
+        removeEventListener(type, fn) {
+          docListeners.get(type)?.delete(fn);
+        },
+        dispatchKey(key) {
+          for (const fn of Array.from(docListeners.get('keydown') || [])) {
+            fn({ key, preventDefault() {}, stopPropagation() {} });
+          }
+        },
+      };
+
+      globalThis.HTMLElement = MockEl;
+      globalThis.document = mockDoc;
+
+      // 1. Confirm with checkbox toggled on
+      const p1 = showConfirmModal({
+        title: 'Apply Template',
+        message: 'Replace main.tex?',
+        confirmLabel: 'Apply',
+        checkboxLabel: 'Remove existing auxiliary files',
+        checkboxChecked: false,
+      });
+      const checkbox = mockDoc.getElementById('confirm-modal-checkbox');
+      const okBtn = mockDoc.getElementById('btn-confirm-modal-ok');
+      assert.equal(mockDoc.getElementById('confirm-modal').hidden, false);
+      checkbox.checked = true;
+      okBtn.dispatch('click');
+      assert.deepEqual(await p1, { confirmed: true, checked: true });
+      assert.equal(mockDoc.getElementById('confirm-modal').hidden, true);
+
+      // 2. Escape cancels and forces checked: false
+      const p2 = showConfirmModal({
+        title: 'Delete',
+        message: 'Remove file?',
+        danger: true,
+        checkboxLabel: 'Also purge',
+        checkboxChecked: true,
+      });
+      mockDoc.dispatchKey('Escape');
+      assert.deepEqual(await p2, { confirmed: false, checked: false });
+      assert.equal(mockDoc.getElementById('confirm-modal').hidden, true);
+    } finally {
+      if (origDocument === undefined) delete globalThis.document;
+      else globalThis.document = origDocument;
+      if (origHTMLElement === undefined) delete globalThis.HTMLElement;
+      else globalThis.HTMLElement = origHTMLElement;
     }
   });
 });

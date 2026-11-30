@@ -1,7 +1,7 @@
 import { parseRoomLink } from '../collaboration.js';
 import * as persistenceMod from '../persistence.js';
 import * as snapshotsMod from '../snapshots.js';
-import { safeStorageGet, safeStorageSet } from './utils.js';
+import { formatRelativeTime, safeStorageGet, safeStorageSet } from './utils.js';
 
 const RECENT_ROOMS_KEY = 'weblatex:recent-rooms';
 const MAX_RECENT_ROOMS = 5;
@@ -110,17 +110,6 @@ function loadRecentRooms() {
 
 function saveRecentRooms(rooms) {
   safeStorageSet(RECENT_ROOMS_KEY, serializeRecentRooms(rooms));
-}
-
-function formatRelativeTime(timestamp) {
-  const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
-  if (diffSec < 60) return 'just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDays = Math.floor(diffHr / 24);
-  return `${diffDays}d ago`;
 }
 
 export function createFrontpageController({

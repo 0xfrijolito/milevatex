@@ -6,6 +6,16 @@
  * (`src/worker.js`), and Node unit tests.
  */
 
+import {
+  resolveIdbFactory,
+  openIdbDatabase,
+  closeDbQuietly,
+  idbGet,
+  idbPut,
+  idbClear,
+  idbGetAllKeys,
+} from './idb-utils.js';
+
 export const TEXMF_CACHE_DB = 'web-latex-texmf-cache';
 export const TEXMF_CACHE_STORE = 'packages';
 
@@ -39,186 +49,6 @@ function extractPackageNameFromCacheKey(cacheKey) {
     return cacheKey.slice(sepIdx + CDN_KEY_SEPARATOR.length);
   }
   return cacheKey;
-}
-
-/**
- * Resolve an `IDBFactory` instance from explicit options or `globalThis`.
- *
- * @param {{ indexedDB?: IDBFactory | null }} [options]
- * @returns {IDBFactory | null}
- */
-function resolveIdbFactory(options = {}) {
-  const factory =
-    options && options.indexedDB !== undefined
-      ? options.indexedDB
-      : typeof globalThis !== 'undefined'
-        ? globalThis.indexedDB
-        : null;
-  if (!factory || typeof factory.open !== 'function') {
-    return null;
-  }
-  return factory;
-}
-
-/**
- * Open (and create store on upgrade) the TeX package cache IndexedDB database.
- *
- * @param {IDBFactory} idbFactory
- * @returns {Promise<IDBDatabase>}
- */
-function openCacheDb(idbFactory) {
-  return new Promise((resolve, reject) => {
-    let req;
-    try {
-      req = idbFactory.open(TEXMF_CACHE_DB, 1);
-    } catch (err) {
-      reject(err);
-      return;
-    }
-
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(TEXMF_CACHE_STORE)) {
-        db.createObjectStore(TEXMF_CACHE_STORE);
-      }
-    };
-
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('Failed to open TeX package cache DB.'));
-    req.onblocked = () => reject(new Error('TeX package cache DB open request was blocked.'));
-  });
-}
-
-/**
- * Read a record from the package cache object store.
- *
- * @param {IDBDatabase} db
- * @param {string} key
- * @returns {Promise<any>}
- */
-function idbGet(db, key) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(TEXMF_CACHE_STORE, 'readonly');
-      const store = tx.objectStore(TEXMF_CACHE_STORE);
-      const req = store.get(key);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error('Failed to read cached package.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-/**
- * Write a record into the package cache object store.
- *
- * @param {IDBDatabase} db
- * @param {string} key
- * @param {any} value
- * @returns {Promise<void>}
- */
-function idbPut(db, key, value) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(TEXMF_CACHE_STORE, 'readwrite');
-      const store = tx.objectStore(TEXMF_CACHE_STORE);
-      store.put(value, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error || new Error('Failed to write cached package.'));
-      tx.onabort = () => reject(tx.error || new Error('TeX package cache write aborted.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-/**
- * Read all string keys from the package cache object store.
- *
- * @param {IDBDatabase} db
- * @returns {Promise<string[]>}
- */
-function idbGetAllKeys(db) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(TEXMF_CACHE_STORE, 'readonly');
-      const store = tx.objectStore(TEXMF_CACHE_STORE);
-      if (typeof store.getAllKeys === 'function') {
-        const req = store.getAllKeys();
-        req.onsuccess = () => {
-          const keys = Array.isArray(req.result) ? req.result : [];
-          resolve(keys.filter((k) => typeof k === 'string'));
-        };
-        req.onerror = () => reject(req.error || new Error('Failed to list cached packages.'));
-        return;
-      }
-
-      const openCursorFn =
-        typeof store.openKeyCursor === 'function'
-          ? store.openKeyCursor.bind(store)
-          : typeof store.openCursor === 'function'
-            ? store.openCursor.bind(store)
-            : null;
-      if (!openCursorFn) {
-        resolve([]);
-        return;
-      }
-
-      /** @type {string[]} */
-      const keys = [];
-      const req = openCursorFn();
-      req.onsuccess = () => {
-        const cursor = req.result;
-        if (cursor) {
-          if (typeof cursor.key === 'string') {
-            keys.push(cursor.key);
-          }
-          cursor.continue();
-        } else {
-          resolve(keys);
-        }
-      };
-      req.onerror = () => reject(req.error || new Error('Failed to iterate cached packages.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-/**
- * Clear all records in the package cache object store.
- *
- * @param {IDBDatabase} db
- * @returns {Promise<void>}
- */
-function idbClear(db) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(TEXMF_CACHE_STORE, 'readwrite');
-      const store = tx.objectStore(TEXMF_CACHE_STORE);
-      store.clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error || new Error('Failed to clear package cache.'));
-      tx.onabort = () => reject(tx.error || new Error('Package cache clear aborted.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-/**
- * Safely close an `IDBDatabase` handle.
- *
- * @param {IDBDatabase | null} db
- */
-function closeDbQuietly(db) {
-  if (!db) return;
-  try {
-    db.close();
-  } catch {
-    // Ignore close errors
-  }
 }
 
 /**
@@ -376,7 +206,7 @@ export function parseLsRIndex(lsRText) {
  * @returns {Promise<{ count: number, packages: string[] }>}
  */
 export async function getPackageCacheStats({ indexedDB } = {}) {
-  const idbFactory = resolveIdbFactory({ indexedDB });
+  const idbFactory = resolveIdbFactory(indexedDB);
   if (!idbFactory) {
     return { count: 0, packages: [] };
   }
@@ -384,8 +214,8 @@ export async function getPackageCacheStats({ indexedDB } = {}) {
   /** @type {IDBDatabase | null} */
   let db = null;
   try {
-    db = await openCacheDb(idbFactory);
-    const allKeys = await idbGetAllKeys(db);
+    db = await openIdbDatabase(idbFactory, TEXMF_CACHE_DB, TEXMF_CACHE_STORE);
+    const allKeys = await idbGetAllKeys(db, TEXMF_CACHE_STORE);
     const packages = Array.from(
       new Set(
         allKeys
@@ -410,7 +240,7 @@ export async function getPackageCacheStats({ indexedDB } = {}) {
  * @returns {Promise<boolean>}
  */
 export async function clearPackageCache({ indexedDB } = {}) {
-  const idbFactory = resolveIdbFactory({ indexedDB });
+  const idbFactory = resolveIdbFactory(indexedDB);
   if (!idbFactory) {
     return false;
   }
@@ -418,8 +248,8 @@ export async function clearPackageCache({ indexedDB } = {}) {
   /** @type {IDBDatabase | null} */
   let db = null;
   try {
-    db = await openCacheDb(idbFactory);
-    await idbClear(db);
+    db = await openIdbDatabase(idbFactory, TEXMF_CACHE_DB, TEXMF_CACHE_STORE);
+    await idbClear(db, TEXMF_CACHE_STORE);
     return true;
   } catch {
     return false;
@@ -450,7 +280,7 @@ export function createPackageResolver({ cdnBaseUrl = '', fetchFn, indexedDB } = 
       : typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function'
         ? globalThis.fetch.bind(globalThis)
         : null;
-  const idbFactory = resolveIdbFactory({ indexedDB });
+  const idbFactory = resolveIdbFactory(indexedDB);
 
   /** @type {Promise<Map<string, string>> | null} */
   let lsRPromise = null;
@@ -460,8 +290,8 @@ export function createPackageResolver({ cdnBaseUrl = '', fetchFn, indexedDB } = 
     /** @type {IDBDatabase | null} */
     let db = null;
     try {
-      db = await openCacheDb(idbFactory);
-      return await idbGet(db, key);
+      db = await openIdbDatabase(idbFactory, TEXMF_CACHE_DB, TEXMF_CACHE_STORE);
+      return await idbGet(db, TEXMF_CACHE_STORE, key);
     } catch {
       return null;
     } finally {
@@ -474,8 +304,8 @@ export function createPackageResolver({ cdnBaseUrl = '', fetchFn, indexedDB } = 
     /** @type {IDBDatabase | null} */
     let db = null;
     try {
-      db = await openCacheDb(idbFactory);
-      await idbPut(db, key, value);
+      db = await openIdbDatabase(idbFactory, TEXMF_CACHE_DB, TEXMF_CACHE_STORE);
+      await idbPut(db, TEXMF_CACHE_STORE, key, value);
     } catch {
       // Ignore quota/storage errors so CDN fetches still succeed
     } finally {

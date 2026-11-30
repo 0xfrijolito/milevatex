@@ -48,6 +48,7 @@ import {
   LATEX_EXTENSIONS,
   formatBytes,
   getFileExtension,
+  groupRemotePeersByFile,
   isImageFile,
 } from './utils.js';
 
@@ -282,24 +283,6 @@ const diagnosticsGutter = gutter({
   markers: (view) => view.state.field(diagnosticsField, false)?.gutterMarkers || RangeSet.empty,
   initialSpacer: () => new DiagnosticGutterMarker('warning', ''),
 });
-
-function groupRemotePeersByFile(peers) {
-  /** @type {Map<string, Array<{ name: string, color: string }>>} */
-  const map = new Map();
-  if (!Array.isArray(peers)) return map;
-  for (const peer of peers) {
-    if (!peer || peer.isLocal || typeof peer.activeFile !== 'string' || !peer.activeFile) {
-      continue;
-    }
-    const list = map.get(peer.activeFile);
-    if (list) {
-      list.push(peer);
-    } else {
-      map.set(peer.activeFile, [peer]);
-    }
-  }
-  return map;
-}
 
 const PASTE_IMAGE_MIME_RE = /^image\/(?:png|jpeg|webp|gif)$/i;
 
@@ -1155,9 +1138,6 @@ export function createEditorController({
     return view;
   }
 
-  // All text files bind directly to Y.Text via yCollab; kept as a no-op for API compatibility.
-  function flushAuxEditorSave() {}
-
   function saveAuxTabState(session) {
     if (!session?.auxEditorView) return;
     const file = session.auxEditorFile;
@@ -1640,7 +1620,6 @@ export function createEditorController({
 
   return {
     createMainEditor,
-    flushAuxEditorSave,
     destroyAuxEditor,
     revokeBinaryPreviewUrl,
     renderTabs,

@@ -1167,7 +1167,6 @@ function bootstrap() {
   async function handleLocalSave() {
     const session = activeSession;
     if (!session) return;
-    editor.flushAuxEditorSave(session);
     const persistence = session.collab.persistence;
     if (!persistence?.isAvailable) {
       showToast('Local persistence unavailable', 'warn', 2400);
@@ -1203,7 +1202,6 @@ function bootstrap() {
     const targetPdfName = getPdfFilename(targetFile);
     const prefs = settings.getPreferences();
 
-    editor.flushAuxEditorSave(session);
     setCompilingUiState(true);
     const modeNote = prefs.draftMode ? ' (Fast Draft)' : '';
     const triggerNote = auto ? 'Auto-compiling' : 'Compiling';
@@ -1338,7 +1336,6 @@ function bootstrap() {
 
     clearAutoCompileTimer();
     clearDocAnalysisTimer();
-    editor.flushAuxEditorSave(session);
     activeSession = null;
 
     session.unsubFiles?.();
@@ -1446,9 +1443,6 @@ function bootstrap() {
       collab,
       mainEditorView: null,
       auxEditorView: null,
-      auxBoundToYjs: false,
-      auxSyncTimer: null,
-      lastAuxWritten: { file: null, content: null },
       lastDiagnostics: [],
       binaryPreviewUrl: null,
       openTabs: [DEFAULT_MAIN_FILE],
@@ -1803,7 +1797,6 @@ function bootstrap() {
   exportBtn?.addEventListener('click', async () => {
     const session = activeSession;
     if (!session) return;
-    editor.flushAuxEditorSave(session);
     try {
       const { exportProjectZip } = await import('./exporter.js');
       const result = await exportProjectZip({
