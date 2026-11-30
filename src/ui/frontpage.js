@@ -123,6 +123,7 @@ export function createFrontpageController({
     e2eToggleCheckbox,
     e2ePassphraseWrap,
     e2ePassphraseInput,
+    e2ePassphraseHintEl: providedE2ePassphraseHintEl,
     joinRoomForm,
     joinRoomInput,
     joinRoomErrorEl,
@@ -131,15 +132,49 @@ export function createFrontpageController({
     recentRoomsListEl,
   } = elements;
 
+  const e2ePassphraseHintEl =
+    providedE2ePassphraseHintEl ||
+    e2ePassphraseWrap?.querySelector?.('#fp-e2e-passphrase-hint, .fp-field-hint') ||
+    null;
+
   function getCreateRoomOptions() {
     const encrypted = Boolean(e2eToggleCheckbox?.checked);
     const passphrase = encrypted ? e2ePassphraseInput?.value?.trim() || '' : '';
     return { encrypted, passphrase };
   }
 
+  function renderE2ePassphraseHint(enabled) {
+    if (!e2ePassphraseHintEl) return;
+    if (
+      enabled &&
+      typeof document !== 'undefined' &&
+      typeof e2ePassphraseHintEl.replaceChildren === 'function'
+    ) {
+      const code = document.createElement('code');
+      code.textContent = '#...';
+      e2ePassphraseHintEl.replaceChildren(
+        'Your key stays strictly inside the URL ',
+        code,
+        ' fragment and is never sent to our relay.'
+      );
+      return;
+    }
+    e2ePassphraseHintEl.textContent = enabled
+      ? 'Your key stays strictly inside the URL #... fragment and is never sent to our relay.'
+      : 'Encryption is off. Toggle above to protect this room with a URL-fragment AES-256-GCM key.';
+  }
+
   function syncE2ePassphraseVisibility() {
-    if (!e2ePassphraseWrap) return;
-    e2ePassphraseWrap.hidden = !Boolean(e2eToggleCheckbox?.checked);
+    const enabled = Boolean(e2eToggleCheckbox?.checked);
+    if (e2ePassphraseWrap) {
+      e2ePassphraseWrap.hidden = false;
+      e2ePassphraseWrap.classList?.toggle('is-muted', !enabled);
+    }
+    if (e2ePassphraseInput) {
+      e2ePassphraseInput.disabled = !enabled;
+      e2ePassphraseInput.setAttribute?.('aria-disabled', enabled ? 'false' : 'true');
+    }
+    renderE2ePassphraseHint(enabled);
   }
 
   function setJoinError(message) {

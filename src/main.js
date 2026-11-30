@@ -188,6 +188,7 @@ function bootstrap() {
       e2eToggleCheckbox: document.getElementById('fp-e2e-toggle'),
       e2ePassphraseWrap: document.getElementById('fp-e2e-passphrase-wrap'),
       e2ePassphraseInput: document.getElementById('fp-e2e-passphrase'),
+      e2ePassphraseHintEl: document.getElementById('fp-e2e-passphrase-hint'),
       joinRoomForm: document.getElementById('join-room-form'),
       joinRoomInput: document.getElementById('join-room-input'),
       joinRoomErrorEl: document.getElementById('join-room-error'),
@@ -1380,6 +1381,33 @@ function bootstrap() {
     }
   }
 
+  function getPreferredScrollBehavior() {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return 'auto';
+    }
+    return 'smooth';
+  }
+
+  function scrollToLandingAnchor(rawHash) {
+    const behavior = getPreferredScrollBehavior();
+    if (!rawHash || rawHash === 'top') {
+      if (typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: 0, behavior });
+      }
+      return;
+    }
+    if (LANDING_ANCHOR_HASHES.has(rawHash)) {
+      document.getElementById(rawHash)?.scrollIntoView?.({
+        behavior,
+        block: 'start',
+      });
+    }
+  }
+
   function showFrontpage() {
     if (currentView === 'frontpage' && !activeSession) {
       return;
@@ -1399,10 +1427,8 @@ function bootstrap() {
     frontpage.renderRecentRooms();
 
     const rawHash = (window.location.hash || '').replace(/^#/, '').trim();
-    if (!rawHash || rawHash === 'top') {
-      window.scrollTo(0, 0);
-    } else if (LANDING_ANCHOR_HASHES.has(rawHash)) {
-      document.getElementById(rawHash)?.scrollIntoView?.();
+    if (!rawHash || rawHash === 'top' || LANDING_ANCHOR_HASHES.has(rawHash)) {
+      scrollToLandingAnchor(rawHash);
     }
   }
 
@@ -1675,6 +1701,17 @@ function bootstrap() {
   }
 
   // --- Global Event Bindings ---
+  frontpageEl?.addEventListener('click', (e) => {
+    const anchor = e.target?.closest?.('a[href^="#"]');
+    if (!anchor) return;
+    const targetHash = (anchor.getAttribute('href') || '').replace(/^#/, '').trim();
+    if (!LANDING_ANCHOR_HASHES.has(targetHash)) return;
+    const currentHash = (window.location.hash || '').replace(/^#/, '').trim();
+    if (currentHash === targetHash || (targetHash === 'top' && !currentHash)) {
+      e.preventDefault();
+      scrollToLandingAnchor(targetHash);
+    }
+  });
   brandHomeBtn?.addEventListener('click', navigateToFrontpage);
   window.addEventListener('popstate', syncViewWithLocation);
   window.addEventListener('hashchange', syncViewWithLocation);

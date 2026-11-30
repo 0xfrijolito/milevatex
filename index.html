@@ -303,10 +303,10 @@
                     </p>
                     <div class="fp-e2e-box">
                       <label class="fp-e2e-toggle-label" for="fp-e2e-toggle">
-                        <input id="fp-e2e-toggle" type="checkbox" />
+                        <input id="fp-e2e-toggle" type="checkbox" checked />
                         <span>ENCRYPT ROOM END-TO-END (AES-256-GCM)</span>
                       </label>
-                      <div id="fp-e2e-passphrase-wrap" class="fp-e2e-passphrase-wrap" hidden>
+                      <div id="fp-e2e-passphrase-wrap" class="fp-e2e-passphrase-wrap">
                         <input
                           id="fp-e2e-passphrase"
                           class="fp-input fp-input--compact"
@@ -314,8 +314,9 @@
                           placeholder="Optional passphrase (blank = random 256-bit key)"
                           autocomplete="off"
                           spellcheck="false"
+                          aria-disabled="false"
                         />
-                        <p class="fp-field-hint">
+                        <p id="fp-e2e-passphrase-hint" class="fp-field-hint fp-e2e-passphrase-hint">
                           Your key stays strictly inside the URL <code>#...</code> fragment and is
                           never sent to our relay.
                         </p>
@@ -357,26 +358,42 @@
                       <code>#room-xxxxxxxx!k=...</code>, or a full shared URL.
                     </p>
                   </form>
-
-                  <div id="recent-rooms-section" class="fp-recent-section" hidden>
-                    <div class="fp-divider" role="separator">
-                      <span>RECENT ON THIS DEVICE</span>
-                    </div>
-                    <ul
-                      id="recent-rooms-list"
-                      class="fp-recent-list"
-                      aria-label="Recent collaborative rooms"
-                    ></ul>
-                    <p class="fp-field-hint">
-                      Saved locally in IndexedDB. Removing a room clears its local copy on this
-                      device.
-                    </p>
-                  </div>
                 </div>
               </div>
             </div>
+          </div>
+        </section>
 
-            <!-- EDITORIAL PRODUCT PLATE (Pure HTML/CSS Solarized8 Light Live Workspace Preview) -->
+        <!-- DEDICATED ACTIVE / RECENT ROOMS SECTION (Outside Hero launcher card so Hero stays balanced) -->
+        <section
+          id="recent-rooms-section"
+          class="fp-band fp-band--recent"
+          aria-labelledby="heading-recent-rooms"
+          hidden
+        >
+          <div class="fp-container">
+            <div class="fp-recent-header">
+              <div class="fp-recent-title-group">
+                <span class="fp-recent-kicker">ON THIS DEVICE</span>
+                <h2 id="heading-recent-rooms" class="fp-recent-heading">
+                  Active &amp; Recent Rooms
+                </h2>
+              </div>
+              <p class="fp-recent-note">
+                Saved locally in IndexedDB. Removing a room clears its local copy on this device.
+              </p>
+            </div>
+            <ul
+              id="recent-rooms-list"
+              class="fp-recent-list"
+              aria-label="Recent collaborative rooms"
+            ></ul>
+          </div>
+        </section>
+
+        <!-- EDITORIAL PRODUCT PLATE (Pure HTML/CSS Solarized8 Light Live Workspace Preview) -->
+        <section class="fp-band fp-band--paper fp-band--showcase" aria-label="Interactive MilevaTeX Workspace Preview">
+          <div class="fp-container">
             <figure class="fp-showcase" aria-label="Preview of the MilevaTeX split-pane editor and compiled PDF in Solarized8 Light">
               <div class="fp-mock-window" aria-hidden="true">
                 <div class="fp-mock-topbar">
