@@ -115,8 +115,8 @@ web-latex/
 ### Install & Run
 
 ```bash
-git clone https://github.com/0xfrijolito/web-latex.git
-cd web-latex
+git clone https://github.com/0xfrijolito/milevatex.git
+cd milevatex
 npm install
 npm run dev
 ```
