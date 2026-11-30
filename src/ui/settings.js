@@ -401,26 +401,9 @@ export function createSettingsController({
         return { cachedCount: 0, cachedUrls: [] };
       }
 
-      const urls = Array.isArray(status.cachedUrls) ? status.cachedUrls : [];
-      let matchingUrls = urls;
-      if (urls.length > 0 && wasmBaseUrl) {
-        try {
-          const activeWasmBaseHref = new URL(wasmBaseUrl, window.location.href).href;
-          matchingUrls = urls.filter(
-            (u) => typeof u === 'string' && u.startsWith(activeWasmBaseHref)
-          );
-        } catch {
-          matchingUrls = urls;
-        }
-      }
-
-      swCachedCount =
-        urls.length > 0 ? matchingUrls.length : Number.isFinite(status.cachedCount) ? status.cachedCount : 0;
-      const hasCoreWasm =
-        matchingUrls.some((u) => u.includes('busytex.wasm')) &&
-        matchingUrls.some((u) => u.includes('texlive-basic.data')) &&
-        matchingUrls.some((u) => u.includes('texlive-extra.tar.gz'));
-      swCoreCached = Boolean(status.cached) || hasCoreWasm || swCachedCount >= 5;
+      const matchingUrls = Array.isArray(status.cachedUrls) ? status.cachedUrls : [];
+      swCachedCount = Number.isFinite(status.cachedCount) ? status.cachedCount : matchingUrls.length;
+      swCoreCached = Boolean(status.cached) || swCachedCount >= 5;
 
       if (settingsCacheInfoEl) {
         if (swCoreCached) {

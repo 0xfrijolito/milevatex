@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "checkJs": true,
+    "allowJs": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "allowSyntheticDefaultImports": true
+  },
+  "include": [
+    "src/**/*.js",
+    "worker/**/*.js",
+    "scripts/**/*.mjs",
+    "public/sw.js",
+    "vite.config.js"
+  ],
+  "exclude": [
+    "dist",
+    "node_modules",
+    "public/wasm"
+  ]
+}

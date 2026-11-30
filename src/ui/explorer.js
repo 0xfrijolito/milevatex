@@ -1,7 +1,8 @@
 import * as collabMod from '../collaboration.js';
 import { parseDocumentOutline } from '../latex-intel.js';
+import { syncYTextContent } from '../yjs-utils.js';
 import { showConfirmModal } from './modal.js';
-import { formatBytes, isTextUpload } from './utils.js';
+import { formatBytes, groupRemotePeersByFile, isTextUpload } from './utils.js';
 
 const { DEFAULT_MAIN_FILE, MAX_BINARY_FILE_BYTES, normalizeFileName } = collabMod;
 const FALLBACK_MAX_ROOM_TOTAL_BYTES = 6 * 1024 * 1024;
@@ -56,44 +57,6 @@ function getCurrentTotalProjectBytes(session) {
   return total;
 }
 
-/**
- * Applies a minimal prefix/suffix diff to a Y.Text inside a single transaction so
- * unchanged regions and remote collaborator cursors are preserved.
- */
-function applyMinimalTextDiff(ydoc, yText, nextText) {
-  const prevText = yText.toString();
-  if (prevText === nextText) return;
-
-  let prefix = 0;
-  const minLen = Math.min(prevText.length, nextText.length);
-  while (prefix < minLen && prevText.charCodeAt(prefix) === nextText.charCodeAt(prefix)) {
-    prefix++;
-  }
-
-  let prevEnd = prevText.length;
-  let nextEnd = nextText.length;
-  while (
-    prevEnd > prefix &&
-    nextEnd > prefix &&
-    prevText.charCodeAt(prevEnd - 1) === nextText.charCodeAt(nextEnd - 1)
-  ) {
-    prevEnd--;
-    nextEnd--;
-  }
-
-  const deleteLen = prevEnd - prefix;
-  const insertText = nextText.slice(prefix, nextEnd);
-
-  ydoc.transact(() => {
-    if (deleteLen > 0) {
-      yText.delete(prefix, deleteLen);
-    }
-    if (insertText.length > 0) {
-      yText.insert(prefix, insertText);
-    }
-  });
-}
-
 function sanitizeZipEntryPath(rawPath) {
   if (typeof rawPath !== 'string') return null;
   const cleaned = rawPath
@@ -117,24 +80,6 @@ function sanitizeZipEntryPath(rawPath) {
   }
 
   return segments.join('/');
-}
-
-function groupRemotePeersByFile(peers) {
-  /** @type {Map<string, Array<{ name: string, color: string }>>} */
-  const map = new Map();
-  if (!Array.isArray(peers)) return map;
-  for (const peer of peers) {
-    if (!peer || peer.isLocal || typeof peer.activeFile !== 'string' || !peer.activeFile) {
-      continue;
-    }
-    const list = map.get(peer.activeFile);
-    if (list) {
-      list.push(peer);
-    } else {
-      map.set(peer.activeFile, [peer]);
-    }
-  }
-  return map;
 }
 
 function buildFileTree(allFiles) {
@@ -850,7 +795,9 @@ export function createExplorerController({
         ));
       if (getActiveSession() !== session) return importedCount;
       if (allowOverwriteMain) {
-        applyMinimalTextDiff(session.collab.ydoc, session.collab.mainText, mainCandidate.entry.content);
+        session.collab.ydoc.transact(() => {
+          syncYTextContent(session.collab.mainText, mainCandidate.entry.content);
+        });
         replacedMain = true;
         importedCount += 1;
       }
@@ -984,7 +931,9 @@ export function createExplorerController({
           );
           continue;
         }
-        applyMinimalTextDiff(session.collab.ydoc, session.collab.mainText, text);
+        session.collab.ydoc.transact(() => {
+          syncYTextContent(session.collab.mainText, text);
+        });
         onOpenFile(DEFAULT_MAIN_FILE);
         showToast(`Replaced ${DEFAULT_MAIN_FILE} contents`, 'info');
         continue;

@@ -1,4 +1,14 @@
 import * as Y from 'yjs';
+import {
+  resolveIdbFactory,
+  openIdbDatabase,
+  closeDbQuietly,
+  idbGet,
+  idbPut,
+  idbDelete,
+  idbClear,
+  idbGetAllKeys,
+} from './idb-utils.js';
 
 export const DEFAULT_DB_NAME = 'web-latex-rooms';
 export const DEFAULT_STORE_NAME = 'rooms';
@@ -43,65 +53,6 @@ function extractStoredUpdate(record) {
 }
 
 /**
- * Opens (and upgrades if needed) the IndexedDB database.
- * @param {IDBFactory} idbFactory
- * @param {string} dbName
- * @param {string} storeName
- * @returns {Promise<IDBDatabase>}
- */
-function openDatabase(idbFactory, dbName, storeName) {
-  return new Promise((resolve, reject) => {
-    let request;
-    try {
-      request = idbFactory.open(dbName, 1);
-    } catch (err) {
-      reject(err);
-      return;
-    }
-
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(storeName)) {
-        db.createObjectStore(storeName);
-      }
-    };
-
-    request.onsuccess = () => {
-      resolve(request.result);
-    };
-
-    request.onerror = () => {
-      reject(request.error || new Error('Failed to open IndexedDB.'));
-    };
-
-    request.onblocked = () => {
-      reject(new Error('IndexedDB open request was blocked.'));
-    };
-  });
-}
-
-/**
- * Reads a single room record from IndexedDB.
- * @param {IDBDatabase} db
- * @param {string} storeName
- * @param {string} roomId
- * @returns {Promise<unknown>}
- */
-function readRoomRecord(db, storeName, roomId) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(storeName, 'readonly');
-      const store = tx.objectStore(storeName);
-      const req = store.get(roomId);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error('Failed to read room state.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-/**
  * Writes a single room record to IndexedDB.
  * @param {IDBDatabase} db
  * @param {string} storeName
@@ -110,114 +61,7 @@ function readRoomRecord(db, storeName, roomId) {
  * @returns {Promise<void>}
  */
 function writeRoomRecord(db, storeName, roomId, update) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(storeName, 'readwrite');
-      const store = tx.objectStore(storeName);
-      store.put({ update, updatedAt: Date.now() }, roomId);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error || new Error('Failed to write room state.'));
-      tx.onabort = () => reject(tx.error || new Error('IndexedDB write transaction aborted.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-/**
- * Deletes a single room record from IndexedDB.
- * @param {IDBDatabase} db
- * @param {string} storeName
- * @param {string} roomId
- * @returns {Promise<void>}
- */
-function deleteRoomRecord(db, storeName, roomId) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(storeName, 'readwrite');
-      const store = tx.objectStore(storeName);
-      store.delete(roomId);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error || new Error('Failed to delete room state.'));
-      tx.onabort = () => reject(tx.error || new Error('IndexedDB delete transaction aborted.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-/**
- * Reads all persisted room ID keys from the IndexedDB object store.
- * @param {IDBDatabase} db
- * @param {string} storeName
- * @returns {Promise<string[]>}
- */
-function readAllRoomKeys(db, storeName) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(storeName, 'readonly');
-      const store = tx.objectStore(storeName);
-      if (typeof store.getAllKeys === 'function') {
-        const req = store.getAllKeys();
-        req.onsuccess = () => {
-          const keys = Array.isArray(req.result) ? req.result : [];
-          resolve(keys.filter((k) => typeof k === 'string'));
-        };
-        req.onerror = () => reject(req.error || new Error('Failed to list room keys.'));
-        return;
-      }
-
-      const openCursorFn =
-        typeof store.openKeyCursor === 'function'
-          ? store.openKeyCursor.bind(store)
-          : typeof store.openCursor === 'function'
-          ? store.openCursor.bind(store)
-          : null;
-      if (!openCursorFn) {
-        resolve([]);
-        return;
-      }
-
-      /** @type {string[]} */
-      const keys = [];
-      const req = openCursorFn();
-      req.onsuccess = () => {
-        const cursor = req.result;
-        if (cursor) {
-          if (typeof cursor.key === 'string') {
-            keys.push(cursor.key);
-          }
-          cursor.continue();
-        } else {
-          resolve(keys);
-        }
-      };
-      req.onerror = () => reject(req.error || new Error('Failed to iterate room keys.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-/**
- * Clears all room records from the IndexedDB object store.
- * @param {IDBDatabase} db
- * @param {string} storeName
- * @returns {Promise<void>}
- */
-function clearRoomRecords(db, storeName) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(storeName, 'readwrite');
-      const store = tx.objectStore(storeName);
-      store.clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error || new Error('Failed to clear room states.'));
-      tx.onabort = () => reject(tx.error || new Error('IndexedDB clear transaction aborted.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
+  return idbPut(db, storeName, roomId, { update, updatedAt: Date.now() });
 }
 
 /**
@@ -238,14 +82,9 @@ export function createIndexedDbPersistence(roomId, ydoc, options = {}) {
     typeof options.debounceMs === 'number' && options.debounceMs >= 0
       ? options.debounceMs
       : DEFAULT_DEBOUNCE_MS;
-  const idbFactory =
-    options.indexedDB !== undefined
-      ? options.indexedDB
-      : typeof globalThis !== 'undefined'
-      ? globalThis.indexedDB
-      : null;
+  const idbFactory = resolveIdbFactory(options.indexedDB);
 
-  if (!idbFactory || typeof idbFactory.open !== 'function' || !roomId || !ydoc) {
+  if (!idbFactory || !roomId || !ydoc) {
     return {
       isAvailable: false,
       whenSynced: Promise.resolve({ restored: false }),
@@ -338,27 +177,19 @@ export function createIndexedDbPersistence(roomId, ydoc, options = {}) {
 
   const whenSynced = (async () => {
     try {
-      const opened = await openDatabase(idbFactory, dbName, storeName);
+      const opened = await openIdbDatabase(idbFactory, dbName, storeName);
       if (destroyed) {
-        try {
-          opened.close();
-        } catch {
-          // Ignore close errors
-        }
+        closeDbQuietly(opened);
         return { restored: false };
       }
 
       db = opened;
       db.onversionchange = () => {
-        try {
-          db?.close();
-        } catch {
-          // Ignore close errors
-        }
+        closeDbQuietly(db);
         db = null;
       };
 
-      const record = await readRoomRecord(db, storeName, roomId);
+      const record = await idbGet(db, storeName, roomId);
       if (destroyed) {
         return { restored: false };
       }
@@ -398,7 +229,7 @@ export function createIndexedDbPersistence(roomId, ydoc, options = {}) {
     await whenSynced;
     if (!db) return;
     try {
-      await deleteRoomRecord(db, storeName, roomId);
+      await idbDelete(db, storeName, roomId);
     } catch {
       // Ignore storage delete errors
     }
@@ -431,13 +262,7 @@ export function createIndexedDbPersistence(roomId, ydoc, options = {}) {
     destroyed = true;
     const currentDb = db;
     db = null;
-    if (currentDb) {
-      try {
-        currentDb.close();
-      } catch {
-        // Ignore close errors
-      }
-    }
+    closeDbQuietly(currentDb);
   };
 
   return {
@@ -460,33 +285,22 @@ export function createIndexedDbPersistence(roomId, ydoc, options = {}) {
 export async function deletePersistedRoom(roomId, options = {}) {
   const dbName = options.dbName || DEFAULT_DB_NAME;
   const storeName = options.storeName || DEFAULT_STORE_NAME;
-  const idbFactory =
-    options.indexedDB !== undefined
-      ? options.indexedDB
-      : typeof globalThis !== 'undefined'
-      ? globalThis.indexedDB
-      : null;
+  const idbFactory = resolveIdbFactory(options.indexedDB);
 
-  if (!idbFactory || typeof idbFactory.open !== 'function' || !roomId || typeof roomId !== 'string') {
+  if (!idbFactory || !roomId || typeof roomId !== 'string') {
     return false;
   }
 
   /** @type {IDBDatabase | null} */
   let db = null;
   try {
-    db = await openDatabase(idbFactory, dbName, storeName);
-    await deleteRoomRecord(db, storeName, roomId);
+    db = await openIdbDatabase(idbFactory, dbName, storeName);
+    await idbDelete(db, storeName, roomId);
     return true;
   } catch {
     return false;
   } finally {
-    if (db) {
-      try {
-        db.close();
-      } catch {
-        // Ignore close errors
-      }
-    }
+    closeDbQuietly(db);
   }
 }
 
@@ -500,32 +314,21 @@ export async function deletePersistedRoom(roomId, options = {}) {
 export async function listPersistedRoomIds(options = {}) {
   const dbName = options.dbName || DEFAULT_DB_NAME;
   const storeName = options.storeName || DEFAULT_STORE_NAME;
-  const idbFactory =
-    options.indexedDB !== undefined
-      ? options.indexedDB
-      : typeof globalThis !== 'undefined'
-      ? globalThis.indexedDB
-      : null;
+  const idbFactory = resolveIdbFactory(options.indexedDB);
 
-  if (!idbFactory || typeof idbFactory.open !== 'function') {
+  if (!idbFactory) {
     return [];
   }
 
   /** @type {IDBDatabase | null} */
   let db = null;
   try {
-    db = await openDatabase(idbFactory, dbName, storeName);
-    return await readAllRoomKeys(db, storeName);
+    db = await openIdbDatabase(idbFactory, dbName, storeName);
+    return await idbGetAllKeys(db, storeName);
   } catch {
     return [];
   } finally {
-    if (db) {
-      try {
-        db.close();
-      } catch {
-        // Ignore close errors
-      }
-    }
+    closeDbQuietly(db);
   }
 }
 
@@ -539,32 +342,21 @@ export async function listPersistedRoomIds(options = {}) {
 export async function clearAllPersistedRooms(options = {}) {
   const dbName = options.dbName || DEFAULT_DB_NAME;
   const storeName = options.storeName || DEFAULT_STORE_NAME;
-  const idbFactory =
-    options.indexedDB !== undefined
-      ? options.indexedDB
-      : typeof globalThis !== 'undefined'
-      ? globalThis.indexedDB
-      : null;
+  const idbFactory = resolveIdbFactory(options.indexedDB);
 
-  if (!idbFactory || typeof idbFactory.open !== 'function') {
+  if (!idbFactory) {
     return false;
   }
 
   /** @type {IDBDatabase | null} */
   let db = null;
   try {
-    db = await openDatabase(idbFactory, dbName, storeName);
-    await clearRoomRecords(db, storeName);
+    db = await openIdbDatabase(idbFactory, dbName, storeName);
+    await idbClear(db, storeName);
     return true;
   } catch {
     return false;
   } finally {
-    if (db) {
-      try {
-        db.close();
-      } catch {
-        // Ignore close errors
-      }
-    }
+    closeDbQuietly(db);
   }
 }

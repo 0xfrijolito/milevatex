@@ -1,4 +1,5 @@
 import { DEFAULT_MAIN_FILE } from './collaboration.js';
+import { syncYTextContent } from './yjs-utils.js';
 
 /**
  * Classic LaTeX templates curated to compile 100% cleanly in the bundled
@@ -24,7 +25,7 @@ export const LATEX_TEMPLATES = Object.freeze([
     badge: '2-COL',
     description: 'Classic two-column scientific paper with abstract, equations, booktabs table, and BibTeX references.',
     mainFile: DEFAULT_MAIN_FILE,
-    tags: ['article', 'twocolumn', 'bibtex', 'paper', 'paper'],
+    tags: ['article', 'twocolumn', 'bibtex', 'paper'],
     files: {
       'main.tex': `\\documentclass[10pt,twocolumn]{article}
 \\usepackage[margin=2cm]{geometry}
@@ -590,33 +591,6 @@ export function filterTemplates(query = '', category = 'All') {
 }
 
 /**
- * Minimal prefix/suffix diff replacement on a Y.Text inside an active transaction.
- * @param {import('yjs').Text} ytext
- * @param {string} nextContent
- */
-function replaceYTextMinimal(ytext, nextContent) {
-  const current = ytext.toString();
-  if (current === nextContent) return;
-  let start = 0;
-  const minLen = Math.min(current.length, nextContent.length);
-  while (start < minLen && current.charCodeAt(start) === nextContent.charCodeAt(start)) {
-    start++;
-  }
-  let curEnd = current.length;
-  let nextEnd = nextContent.length;
-  while (curEnd > start && nextEnd > start && current.charCodeAt(curEnd - 1) === nextContent.charCodeAt(nextEnd - 1)) {
-    curEnd--;
-    nextEnd--;
-  }
-  if (curEnd > start) {
-    ytext.delete(start, curEnd - start);
-  }
-  if (nextEnd > start) {
-    ytext.insert(start, nextContent.slice(start, nextEnd));
-  }
-}
-
-/**
  * Apply a template to an active collaboration session.
  * Updates `main.tex` and creates/updates all template auxiliary files.
  *
@@ -643,7 +617,7 @@ export function applyTemplateToCollab(collab, template, options = {}) {
   }
 
   collab.ydoc.transact(() => {
-    replaceYTextMinimal(collab.mainText, mainContent);
+    syncYTextContent(collab.mainText, mainContent);
     const metaMap = collab.ydoc.getMap('_meta');
     metaMap.set('seeded', true);
   }, 'template');

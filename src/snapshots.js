@@ -6,6 +6,17 @@
  * snapshots cleanly into an active `CollaborationHandle` using minimal Y.Text diffs.
  */
 
+import {
+  resolveIdbFactory,
+  openIdbDatabase,
+  closeDbQuietly,
+  idbGet,
+  idbPut,
+  idbDelete,
+  idbClear,
+} from './idb-utils.js';
+import { syncYTextContent } from './yjs-utils.js';
+
 export const SNAPSHOTS_DB_NAME = 'web-latex-snapshots';
 export const SNAPSHOTS_STORE_NAME = 'snapshots';
 export const MAX_SNAPSHOTS_PER_ROOM = 25;
@@ -56,137 +67,15 @@ function generateSnapshotId() {
 }
 
 /**
- * Resolves the `IDBFactory` instance from explicit options or `globalThis.indexedDB`.
- * @param {IDBFactory | null | undefined} override
- * @returns {IDBFactory | null}
- */
-function resolveIdbFactory(override) {
-  const factory =
-    override !== undefined
-      ? override
-      : typeof globalThis !== 'undefined'
-      ? globalThis.indexedDB
-      : null;
-  return factory && typeof factory.open === 'function' ? factory : null;
-}
-
-/**
- * Opens (and upgrades if needed) the snapshots IndexedDB database.
- * @param {IDBFactory} idbFactory
- * @param {string} dbName
- * @param {string} storeName
- * @returns {Promise<IDBDatabase>}
- */
-function openSnapshotsDb(idbFactory, dbName, storeName) {
-  return new Promise((resolve, reject) => {
-    let request;
-    try {
-      request = idbFactory.open(dbName, 1);
-    } catch (err) {
-      reject(err);
-      return;
-    }
-
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(storeName)) {
-        db.createObjectStore(storeName);
-      }
-    };
-
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('Failed to open snapshots IndexedDB.'));
-    request.onblocked = () => reject(new Error('Snapshots IndexedDB open request was blocked.'));
-  });
-}
-
-/**
  * Reads the snapshot array stored for `roomId`.
  * @param {IDBDatabase} db
  * @param {string} storeName
  * @param {string} roomId
  * @returns {Promise<SnapshotEntry[]>}
  */
-function readSnapshotsRecord(db, storeName, roomId) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(storeName, 'readonly');
-      const store = tx.objectStore(storeName);
-      const req = store.get(roomId);
-      req.onsuccess = () => {
-        resolve(Array.isArray(req.result) ? req.result : []);
-      };
-      req.onerror = () => reject(req.error || new Error('Failed to read room snapshots.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-/**
- * Writes the snapshot array for `roomId`.
- * @param {IDBDatabase} db
- * @param {string} storeName
- * @param {string} roomId
- * @param {SnapshotEntry[]} snapshots
- * @returns {Promise<void>}
- */
-function writeSnapshotsRecord(db, storeName, roomId, snapshots) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(storeName, 'readwrite');
-      const store = tx.objectStore(storeName);
-      store.put(snapshots, roomId);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error || new Error('Failed to write room snapshots.'));
-      tx.onabort = () => reject(tx.error || new Error('Snapshots IndexedDB write aborted.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-/**
- * Deletes the snapshot record for `roomId`.
- * @param {IDBDatabase} db
- * @param {string} storeName
- * @param {string} roomId
- * @returns {Promise<void>}
- */
-function deleteSnapshotsRecord(db, storeName, roomId) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(storeName, 'readwrite');
-      const store = tx.objectStore(storeName);
-      store.delete(roomId);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error || new Error('Failed to delete room snapshots.'));
-      tx.onabort = () => reject(tx.error || new Error('Snapshots IndexedDB delete aborted.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-/**
- * Clears all snapshot records from the object store.
- * @param {IDBDatabase} db
- * @param {string} storeName
- * @returns {Promise<void>}
- */
-function clearAllSnapshotsRecords(db, storeName) {
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(storeName, 'readwrite');
-      const store = tx.objectStore(storeName);
-      store.clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error || new Error('Failed to clear all room snapshots.'));
-      tx.onabort = () => reject(tx.error || new Error('Snapshots IndexedDB clear aborted.'));
-    } catch (err) {
-      reject(err);
-    }
-  });
+async function readSnapshotsRecord(db, storeName, roomId) {
+  const result = await idbGet(db, storeName, roomId);
+  return Array.isArray(result) ? result : [];
 }
 
 /**
@@ -280,21 +169,15 @@ export async function saveRoomSnapshot(roomId, filesSnapshot, options = {}) {
   /** @type {IDBDatabase | null} */
   let db = null;
   try {
-    db = await openSnapshotsDb(idbFactory, dbName, storeName);
+    db = await openIdbDatabase(idbFactory, dbName, storeName);
     const existing = await readSnapshotsRecord(db, storeName, roomId);
     const next = [snapshot, ...existing].slice(0, MAX_SNAPSHOTS_PER_ROOM);
-    await writeSnapshotsRecord(db, storeName, roomId, next);
+    await idbPut(db, storeName, roomId, next);
     return snapshot;
   } catch {
     return null;
   } finally {
-    if (db) {
-      try {
-        db.close();
-      } catch {
-        // Ignore close errors
-      }
-    }
+    closeDbQuietly(db);
   }
 }
 
@@ -321,18 +204,12 @@ export async function listRoomSnapshots(roomId, options = {}) {
   /** @type {IDBDatabase | null} */
   let db = null;
   try {
-    db = await openSnapshotsDb(idbFactory, dbName, storeName);
+    db = await openIdbDatabase(idbFactory, dbName, storeName);
     return await readSnapshotsRecord(db, storeName, roomId);
   } catch {
     return [];
   } finally {
-    if (db) {
-      try {
-        db.close();
-      } catch {
-        // Ignore close errors
-      }
-    }
+    closeDbQuietly(db);
   }
 }
 
@@ -366,28 +243,22 @@ export async function deleteRoomSnapshot(roomId, snapshotId, options = {}) {
   /** @type {IDBDatabase | null} */
   let db = null;
   try {
-    db = await openSnapshotsDb(idbFactory, dbName, storeName);
+    db = await openIdbDatabase(idbFactory, dbName, storeName);
     const existing = await readSnapshotsRecord(db, storeName, roomId);
     const next = existing.filter((entry) => entry && entry.id !== snapshotId);
     if (next.length === existing.length) {
       return false;
     }
     if (next.length === 0) {
-      await deleteSnapshotsRecord(db, storeName, roomId);
+      await idbDelete(db, storeName, roomId);
     } else {
-      await writeSnapshotsRecord(db, storeName, roomId, next);
+      await idbPut(db, storeName, roomId, next);
     }
     return true;
   } catch {
     return false;
   } finally {
-    if (db) {
-      try {
-        db.close();
-      } catch {
-        // Ignore close errors
-      }
-    }
+    closeDbQuietly(db);
   }
 }
 
@@ -414,19 +285,13 @@ export async function clearRoomSnapshots(roomId, options = {}) {
   /** @type {IDBDatabase | null} */
   let db = null;
   try {
-    db = await openSnapshotsDb(idbFactory, dbName, storeName);
-    await deleteSnapshotsRecord(db, storeName, roomId);
+    db = await openIdbDatabase(idbFactory, dbName, storeName);
+    await idbDelete(db, storeName, roomId);
     return true;
   } catch {
     return false;
   } finally {
-    if (db) {
-      try {
-        db.close();
-      } catch {
-        // Ignore close errors
-      }
-    }
+    closeDbQuietly(db);
   }
 }
 
@@ -452,19 +317,13 @@ export async function clearAllRoomSnapshots(options = {}) {
   /** @type {IDBDatabase | null} */
   let db = null;
   try {
-    db = await openSnapshotsDb(idbFactory, dbName, storeName);
-    await clearAllSnapshotsRecords(db, storeName);
+    db = await openIdbDatabase(idbFactory, dbName, storeName);
+    await idbClear(db, storeName);
     return true;
   } catch {
     return false;
   } finally {
-    if (db) {
-      try {
-        db.close();
-      } catch {
-        // Ignore close errors
-      }
-    }
+    closeDbQuietly(db);
   }
 }
 
@@ -638,40 +497,6 @@ export function computeLineDiff(oldText, newText) {
 }
 
 /**
- * Minimal prefix/suffix diff replacement on a Y.Text inside an active transaction.
- * @param {import('yjs').Text} ytext
- * @param {string} nextContent
- */
-function replaceYTextMinimal(ytext, nextContent) {
-  const current = ytext.toString();
-  if (current === nextContent) return;
-
-  let start = 0;
-  const minLen = Math.min(current.length, nextContent.length);
-  while (start < minLen && current.charCodeAt(start) === nextContent.charCodeAt(start)) {
-    start++;
-  }
-
-  let curEnd = current.length;
-  let nextEnd = nextContent.length;
-  while (
-    curEnd > start &&
-    nextEnd > start &&
-    current.charCodeAt(curEnd - 1) === nextContent.charCodeAt(nextEnd - 1)
-  ) {
-    curEnd--;
-    nextEnd--;
-  }
-
-  if (curEnd > start) {
-    ytext.delete(start, curEnd - start);
-  }
-  if (nextEnd > start) {
-    ytext.insert(start, nextContent.slice(start, nextEnd));
-  }
-}
-
-/**
  * Restores a saved snapshot into an active collaboration session:
  * - Applies `snapshot.files['main.tex']` via minimal diff inside `ydoc.transact(..., 'restore')`.
  * - Deletes auxiliary files not present in the snapshot.
@@ -705,7 +530,7 @@ export function restoreSnapshotToCollab(collab, snapshot) {
   }
 
   collab.ydoc.transact(() => {
-    replaceYTextMinimal(collab.mainText, mainContent);
+    syncYTextContent(collab.mainText, mainContent);
     const metaMap = collab.ydoc.getMap('_meta');
     metaMap.set('seeded', true);
   }, 'restore');

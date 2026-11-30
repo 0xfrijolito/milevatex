@@ -43,6 +43,52 @@ export function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+/**
+ * Formats a Unix epoch millisecond timestamp as a compact relative duration string
+ * (e.g. `'just now'`, `'5m ago'`, `'2h ago'`, `'3d ago'`).
+ * Returns `''` when `timestamp` is not a finite number.
+ *
+ * @param {number} timestamp
+ * @returns {string}
+ */
+export function formatRelativeTime(timestamp) {
+  if (!Number.isFinite(timestamp)) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  if (diffSec < 60) return 'just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  return `${diffDays}d ago`;
+}
+
+/**
+ * Groups remote collaborators by their currently open `activeFile`.
+ * Ignores local peers and entries without a non-empty `activeFile`.
+ *
+ * @template {{ isLocal?: boolean, activeFile?: string | null, name?: string, color?: string }} T
+ * @param {T[] | null | undefined} peers
+ * @returns {Map<string, T[]>}
+ */
+export function groupRemotePeersByFile(peers) {
+  /** @type {Map<string, T[]>} */
+  const map = new Map();
+  if (!Array.isArray(peers)) return map;
+  for (const peer of peers) {
+    if (!peer || peer.isLocal || typeof peer.activeFile !== 'string' || !peer.activeFile) {
+      continue;
+    }
+    const list = map.get(peer.activeFile);
+    if (list) {
+      list.push(peer);
+    } else {
+      map.set(peer.activeFile, [peer]);
+    }
+  }
+  return map;
+}
+
 export async function copyTextToClipboard(text) {
   if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
     await navigator.clipboard.writeText(text);
