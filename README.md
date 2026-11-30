@@ -10,7 +10,7 @@
 [![Cloudflare Workers + R2](https://img.shields.io/badge/Cloudflare-Workers_%2B_R2-F38020?style=flat-square&logo=cloudflare&logoColor=white)](#architecture--deployment-on-cloudflare)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2AA198?style=flat-square)](./LICENSE)
 
-**Live Demo:** [https://web-latex.joseramirezfuenzalida13.workers.dev](https://web-latex.joseramirezfuenzalida13.workers.dev)
+**Live Demo:** [https://milevatex.com/](https://milevatex.com/)
 
 ---
 
