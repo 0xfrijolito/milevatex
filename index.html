@@ -19,14 +19,14 @@
     <!-- Theme & PWA -->
     <meta name="application-name" content="MilevaTeX" />
     <meta name="theme-color" content="#eee8d5" />
-    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="manifest" href="/manifest.webmanifest" />
 
     <!-- Favicons (SVG primary + PNG/ICO/Apple fallbacks) -->
-    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-    <link rel="icon" type="image/png" sizes="48x48" href="./favicon-48x48.png" />
-    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
-    <link rel="icon" href="./favicon.ico" sizes="any" />
-    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
@@ -171,13 +171,17 @@
       }
     </script>
 
-    <!-- Synchronous View + Theme Bootstrap (Solarized8 Light locked on landing; user pref in editor) -->
+    <!-- Synchronous View + Theme Bootstrap (Solarized8 Light locked on / landing; user pref on /dashboard & /workspace) -->
     <script>
       (function () {
         try {
+          var rawPath = window.location.pathname || '/';
+          var isDashboardPath = /^\/dashboard(?:\/|$)/i.test(rawPath);
+          var isWorkspacePath = /^\/workspace(?:\/|$)/i.test(rawPath);
           var isRoomHash = /^#room-[a-zA-Z0-9_-]{3,64}(?:!k=.+)?$/.test(window.location.hash || '');
-          if (isRoomHash) {
-            document.documentElement.dataset.initialView = 'room';
+          if (isDashboardPath || isWorkspacePath || isRoomHash) {
+            document.documentElement.dataset.initialView =
+              isDashboardPath && !isRoomHash ? 'dashboard' : 'room';
             var pref = localStorage.getItem('weblatex:theme') || 'system';
             var dark =
               typeof window.matchMedia === 'function' &&
@@ -192,7 +196,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="/style.css" />
   </head>
   <body class="view-frontpage">
     <!-- FRONTPAGE VIEW (visible by default for crawlers & zero-JS; hidden via CSS when #room-... hash is present) -->
@@ -237,12 +241,20 @@
             </a>
             <button
               id="btn-header-create-room"
-              class="btn btn-compile"
+              class="btn"
               type="button"
               title="Open a fresh collaborative LaTeX room"
             >
-              + NEW ROOM
+              + QUICK ROOM
             </button>
+            <a
+              id="btn-header-dashboard"
+              class="btn btn-compile"
+              href="/dashboard"
+              title="Open your MilevaTeX Dashboard"
+            >
+              DASHBOARD →
+            </a>
           </div>
         </div>
       </header>
@@ -289,10 +301,29 @@
 
                 <div class="fp-launcher-body">
                   <div class="fp-launcher-section">
+                    <div class="fp-field-label">YOUR WORKSPACE HUB</div>
+                    <a
+                      id="btn-open-dashboard"
+                      class="btn btn-compile fp-btn-create"
+                      href="/dashboard"
+                    >
+                      OPEN DASHBOARD →
+                    </a>
+                    <p class="fp-field-hint">
+                      Manage your Library, Favorites, Templates, Useful Packages, Local Storage
+                      &amp; Guest Settings before jumping into the editor.
+                    </p>
+                  </div>
+
+                  <div class="fp-divider" role="separator">
+                    <span>OR QUICK-CREATE A ROOM</span>
+                  </div>
+
+                  <div class="fp-launcher-section">
                     <div class="fp-field-label">NEW COLLABORATIVE DOCUMENT</div>
                     <button
                       id="btn-create-room"
-                      class="btn btn-compile fp-btn-create"
+                      class="btn fp-btn-create"
                       type="button"
                     >
                       + CREATE NEW ROOM
@@ -1004,6 +1035,9 @@
       </footer>
     </div>
 
+    <!-- DASHBOARD VIEW (/dashboard — Library, Explorer, Jump Back, Storage, Settings & Guest Status) -->
+    <div id="dashboard" class="dashboard-shell" hidden></div>
+
     <div id="app" class="app-shell" hidden>
       <!-- TOP HEADER BAR (50px) -->
       <header class="top-bar">
@@ -1012,9 +1046,17 @@
             id="btn-brand-home"
             class="brand-badge brand-badge--interactive"
             type="button"
-            title="Return to MilevaTeX Home"
+            title="Return to MilevaTeX Landing Page (/)"
           >
             MILEVATEX
+          </button>
+          <button
+            id="btn-back-dashboard"
+            class="btn-mini"
+            type="button"
+            title="Return to Dashboard (/dashboard)"
+          >
+            ← DASHBOARD
           </button>
           <button
             id="room-badge"
@@ -2083,6 +2125,6 @@
     <!-- FLAT BRUTALIST TOAST NOTIFICATIONS -->
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-    <script type="module" src="./src/main.js"></script>
+    <script type="module" src="/src/main.js"></script>
   </body>
 </html>

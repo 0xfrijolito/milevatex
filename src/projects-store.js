@@ -895,11 +895,13 @@ export async function inspectPersistedRoomStats(roomId, options = {}) {
   let fileCount = 1;
   let wordCount = 0;
   let extractedTitle = null;
+  let decodedOk = false;
 
   if (updateBytes && updateBytes.byteLength > 0) {
     const tempDoc = new Y.Doc();
     try {
       Y.applyUpdate(tempDoc, updateBytes);
+      decodedOk = true;
       const mainText = tempDoc.getText('main.tex').toString();
       extractedTitle = extractLatexTitle(mainText);
       wordCount += countLatexWords(mainText).words;
@@ -930,6 +932,7 @@ export async function inspectPersistedRoomStats(roomId, options = {}) {
 
   return {
     exists: true,
+    decodedOk,
     byteSize,
     updatedAt,
     fileCount,
@@ -1028,10 +1031,10 @@ export async function syncProjectsWithIndexedDb(options = {}) {
         title: nextTitle,
         createdAt: nextCreatedAt,
         updatedAt: nextUpdatedAt,
-        fileCount: stats.exists ? stats.fileCount : base.fileCount,
-        wordCount: stats.exists ? stats.wordCount : base.wordCount,
+        fileCount: stats.exists && stats.decodedOk ? stats.fileCount : base.fileCount,
+        wordCount: stats.exists && stats.decodedOk ? stats.wordCount : base.wordCount,
         byteSize: stats.exists ? stats.byteSize : base.byteSize,
-        snapshotCount: stats.snapshotCount,
+        snapshotCount: Math.max(base.snapshotCount || 0, stats.snapshotCount || 0),
       },
       now
     );

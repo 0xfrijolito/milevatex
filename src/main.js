@@ -7,11 +7,20 @@ import {
   parseSignalingUrls,
 } from './collaboration.js';
 import { createCompilerBridge } from './compiler-bridge.js';
-import { formatRoomHash, generateRoomKey, parseRoomHashWithKey } from './crypto.js';
+import { generateRoomKey } from './crypto.js';
 import { countLatexWords } from './latex-intel.js';
+import { upsertProject } from './projects-store.js';
+import {
+  LANDING_ANCHOR_HASHES,
+  ROUTES,
+  buildDashboardUrl,
+  buildWorkspaceUrl,
+  resolveRouteLocation,
+} from './router.js';
 import { backwardSync, forwardSync } from './synctex.js';
 import { applyTemplateToCollab } from './templates.js';
 import { createCitationsController } from './ui/citations.js';
+import { createDashboardController } from './ui/dashboard.js';
 import { createDrawerController } from './ui/drawer.js';
 import { createEditorController } from './ui/editor.js';
 import { createExplorerController } from './ui/explorer.js';
@@ -25,15 +34,7 @@ import { createToolbarController } from './ui/toolbar.js';
 import { copyTextToClipboard, createToastManager, formatBytes } from './ui/utils.js';
 
 const APP_DEFAULT_TITLE = 'MilevaTeX — Free Online Collaborative LaTeX Editor';
-const LANDING_ANCHOR_HASHES = new Set([
-  'top',
-  'how-it-works',
-  'features',
-  'templates',
-  'philosophy',
-  'technology',
-  'faq',
-]);
+const APP_DASHBOARD_TITLE = 'Dashboard — MilevaTeX';
 const AUTO_COMPILE_DEBOUNCE_MS = 3500;
 const DOC_ANALYSIS_DEBOUNCE_MS = 250;
 
@@ -43,7 +44,7 @@ function resolveConfiguredWasmBaseUrl() {
       ? import.meta.env.VITE_WASM_BASE_URL
       : '';
   const trimmed = typeof raw === 'string' ? raw.trim() : '';
-  if (!trimmed) return './wasm/';
+  if (!trimmed) return '/wasm/';
   return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
 }
 
@@ -113,8 +114,10 @@ function getExtensionForImageMime(mimeType = '') {
 function bootstrap() {
   // --- DOM References ---
   const frontpageEl = document.getElementById('frontpage');
+  const dashboardEl = document.getElementById('dashboard');
   const appShellEl = document.getElementById('app');
   const brandHomeBtn = document.getElementById('btn-brand-home');
+  const backDashboardBtn = document.getElementById('btn-back-dashboard');
   const workspaceEl = document.getElementById('workspace');
   const roomBadgeEl = document.getElementById('room-badge');
   const e2eBadgeEl = document.getElementById('e2e-badge');
@@ -157,7 +160,8 @@ function bootstrap() {
 
   // --- Shared App State ---
   let activeSession = null;
-  let currentView = null; // 'frontpage' | 'room' | null
+  let currentView = null; // 'frontpage' | 'dashboard' | 'workspace' | null
+  let dashboard = null;
   let wasmStage = 'idle';
   let wasmCachedFlag = false;
   let wasmStageMessage = '';
@@ -278,17 +282,24 @@ function bootstrap() {
     },
     wasmBaseUrl: CONFIGURED_WASM_BASE_URL,
     getActiveSession: () => activeSession,
-    onFrontpageCacheLabel: (text) => frontpage.updateCacheLabel(text),
-    onCacheStateChange: ({ swCoreCached: core, cleared }) => {
+    onFrontpageCacheLabel: (text) => {
+      frontpage.updateCacheLabel(text);
+      dashboard?.updateSwCacheStatus?.(text);
+    },
+    onCacheStateChange: ({ swCachedCount: count, swCoreCached: core, cleared }) => {
       swCoreCached = core;
       if (cleared) wasmCachedFlag = false;
       renderWasmStatus();
+      dashboard?.updateSwCacheStatus?.({ swCachedCount: count, swCoreCached: core });
       if (core && activeSession && wasmStage === 'idle') {
         ensureCompilerWarm();
       }
     },
     onThemeChange: (resolvedTheme) => {
       editor?.setTheme?.(resolvedTheme);
+      if (currentView === 'dashboard') {
+        dashboard?.refresh?.();
+      }
     },
     onEditorPrefsChange: (prefs) => {
       editor?.setFontSize?.(prefs.fontSize);
@@ -302,9 +313,11 @@ function bootstrap() {
     },
     onClearLocalRooms: () => {
       frontpage.clearAllRecentRooms?.();
+      dashboard?.refresh?.();
     },
     onClearPackageCache: () => {
       compiler.clearPackageCache?.();
+      dashboard?.refresh?.();
     },
     onCitationsPanelOpen: () => {
       citations?.refreshLocalBibliography(activeSession);
@@ -322,6 +335,50 @@ function bootstrap() {
 
   const initialPrefs = settings.getPreferences();
 
+  if (dashboardEl) {
+    dashboard = createDashboardController({
+      containerEl: dashboardEl,
+      settings,
+      onCreateProject: ({ title, template, encrypted = true, passphrase = '' } = {}) =>
+        navigateToCreateRoom({ title, template, encrypted, passphrase }),
+      onOpenProject: ({ roomId, key = null, title } = {}) =>
+        navigateToExistingRoom({ roomId, key, title }),
+      onNavigateLanding: () => navigateToFrontpage(),
+      onSectionChange: (section) => {
+        if (currentView !== 'dashboard') return;
+        const nextUrl = buildDashboardUrl(section);
+        const currentUrl = `${window.location.pathname}${window.location.hash}`;
+        if (currentUrl !== nextUrl) {
+          window.history.replaceState({ view: 'dashboard', section }, '', nextUrl);
+        }
+      },
+      showToast,
+    });
+  }
+
+  function recordSessionProjectStats(session) {
+    if (!session?.collab) return;
+    try {
+      const files = session.collab.listFiles();
+      const mainWords = countLatexWords(session.collab.mainText.toString())?.words ?? 0;
+      const totalBytes =
+        typeof session.collab.getTotalProjectBytes === 'function'
+          ? session.collab.getTotalProjectBytes()
+          : 0;
+      upsertProject({
+        roomId: session.roomId,
+        encrypted: Boolean(session.collab.isEncrypted),
+        fileCount: 1 + files.length,
+        wordCount: mainWords,
+        ...(totalBytes > 0 ? { byteSize: totalBytes } : {}),
+        updatedAt: Date.now(),
+        lastVisited: Date.now(),
+      });
+    } catch {
+      // Ignore metadata persistence errors
+    }
+  }
+
   function updateWordsAndOutline(session, text, filename, activeLine = null) {
     if (!session || activeSession !== session) return;
     const safeText = typeof text === 'string' ? text : '';
@@ -334,6 +391,7 @@ function bootstrap() {
       statusWordsEl.title = `${w} words · ${c} non-whitespace chars (${safeFile})`;
     }
     explorer?.renderOutline?.(safeText, safeFile, activeLine);
+    recordSessionProjectStats(session);
   }
 
   function scheduleAutoCompile(session) {
@@ -1363,6 +1421,8 @@ function bootstrap() {
     const session = activeSession;
     if (!session) return;
 
+    recordSessionProjectStats(session);
+
     clearAutoCompileTimer();
     clearDocAnalysisTimer();
     activeSession = null;
@@ -1428,43 +1488,68 @@ function bootstrap() {
     }
   }
 
-  function showFrontpage() {
+  function showFrontpage(anchor = null) {
     if (currentView === 'frontpage' && !activeSession) {
+      if (anchor || anchor === '') {
+        scrollToLandingAnchor(anchor);
+      }
       return;
     }
     unmountRoomSession();
+    dashboard?.hide?.();
     currentView = 'frontpage';
 
     delete document.documentElement.dataset.initialView;
     if (appShellEl) appShellEl.hidden = true;
     if (workspaceEl) workspaceEl.hidden = true;
+    if (dashboardEl) dashboardEl.hidden = true;
     if (frontpageEl) frontpageEl.hidden = false;
-    document.body.classList.remove('view-editor');
+    document.body.classList.remove('view-editor', 'view-dashboard');
     document.body.classList.add('view-frontpage');
     settings.setLandingThemeLock?.(true);
     document.title = APP_DEFAULT_TITLE;
     frontpage.clearJoinError();
     frontpage.renderRecentRooms();
 
-    const rawHash = (window.location.hash || '').replace(/^#/, '').trim();
+    const rawHash = anchor !== null ? anchor : (window.location.hash || '').replace(/^#/, '').trim();
     if (!rawHash || rawHash === 'top' || LANDING_ANCHOR_HASHES.has(rawHash)) {
       scrollToLandingAnchor(rawHash);
     }
   }
 
-  function enterRoom(roomId, { isNewRoom = false, template = null, encryptionKey = null } = {}) {
+  function showDashboard(section = 'overview') {
+    unmountRoomSession();
+    currentView = 'dashboard';
+
+    delete document.documentElement.dataset.initialView;
+    if (frontpageEl) frontpageEl.hidden = true;
+    if (appShellEl) appShellEl.hidden = true;
+    if (workspaceEl) workspaceEl.hidden = true;
+    document.body.classList.remove('view-frontpage', 'view-editor');
+    document.body.classList.add('view-dashboard');
+    settings.setLandingThemeLock?.(false);
+    document.title = APP_DASHBOARD_TITLE;
+    dashboard?.show?.(section || 'overview');
+  }
+
+  function enterRoom(
+    roomId,
+    { isNewRoom = false, template = null, encryptionKey = null, title = null } = {}
+  ) {
     const normalizedKey = typeof encryptionKey === 'string' && encryptionKey ? encryptionKey : null;
     if (
       activeSession &&
       activeSession.roomId === roomId &&
       (activeSession.encryptionKey || null) === normalizedKey
     ) {
-      currentView = 'room';
+      dashboard?.hide?.();
+      currentView = 'workspace';
       delete document.documentElement.dataset.initialView;
       if (frontpageEl) frontpageEl.hidden = true;
+      if (dashboardEl) dashboardEl.hidden = true;
       if (appShellEl) appShellEl.hidden = false;
       if (workspaceEl) workspaceEl.hidden = false;
-      document.body.classList.remove('view-frontpage');
+      document.body.classList.remove('view-frontpage', 'view-dashboard');
       document.body.classList.add('view-editor');
       settings.setLandingThemeLock?.(false);
       document.title = `#${roomId} — MilevaTeX`;
@@ -1472,13 +1557,15 @@ function bootstrap() {
     }
 
     unmountRoomSession();
-    currentView = 'room';
+    dashboard?.hide?.();
+    currentView = 'workspace';
 
     delete document.documentElement.dataset.initialView;
     if (frontpageEl) frontpageEl.hidden = true;
+    if (dashboardEl) dashboardEl.hidden = true;
     if (appShellEl) appShellEl.hidden = false;
     if (workspaceEl) workspaceEl.hidden = false;
-    document.body.classList.remove('view-frontpage');
+    document.body.classList.remove('view-frontpage', 'view-dashboard');
     document.body.classList.add('view-editor');
     settings.setLandingThemeLock?.(false);
     document.title = `#${roomId} — MilevaTeX`;
@@ -1505,6 +1592,26 @@ function bootstrap() {
     }
 
     frontpage.recordRecentRoom(collab.roomId, { encrypted: Boolean(collab.isEncrypted) });
+    const trimmedTitle = typeof title === 'string' ? title.trim() : '';
+    upsertProject({
+      roomId: collab.roomId,
+      ...(trimmedTitle
+        ? { title: trimmedTitle }
+        : isNewRoom && template?.name
+        ? { title: template.name }
+        : {}),
+      encrypted: Boolean(collab.isEncrypted),
+      ...(template
+        ? {
+            templateId: template.id || null,
+            templateName: template.name || null,
+          }
+        : {}),
+      fileCount: 1 + collab.listFiles().length,
+      wordCount: countLatexWords(collab.mainText.toString())?.words ?? 0,
+      lastVisited: Date.now(),
+      updatedAt: Date.now(),
+    });
 
     const session = {
       roomId: collab.roomId,
@@ -1675,6 +1782,7 @@ function bootstrap() {
     let template = null;
     let encrypted = false;
     let passphrase = '';
+    let title = '';
     if (options && typeof options === 'object') {
       if ('files' in options && 'name' in options && !('template' in options)) {
         template = options;
@@ -1682,46 +1790,79 @@ function bootstrap() {
         template = options.template || null;
         encrypted = Boolean(options.encrypted);
         passphrase = typeof options.passphrase === 'string' ? options.passphrase.trim() : '';
+        title = typeof options.title === 'string' ? options.title.trim() : '';
       }
     }
     const roomId = generateRoomId();
     const encryptionKey = encrypted ? passphrase || generateRoomKey() : null;
-    const hash = formatRoomHash(roomId, encryptionKey);
-    window.history.pushState({ view: 'room', roomId }, '', hash);
-    enterRoom(roomId, { isNewRoom: true, template, encryptionKey });
+    const workspaceUrl = buildWorkspaceUrl(roomId, encryptionKey);
+    window.history.pushState({ view: 'workspace', roomId }, '', workspaceUrl);
+    enterRoom(roomId, { isNewRoom: true, template, encryptionKey, title });
   }
 
   function navigateToExistingRoom(target) {
     const roomId = typeof target === 'string' ? target : target?.roomId;
     const key = typeof target === 'object' && target ? target.key || null : null;
+    const title = typeof target === 'object' && target ? target.title || null : null;
     if (!roomId) return;
-    const hash = formatRoomHash(roomId, key);
-    window.history.pushState({ view: 'room', roomId }, '', hash);
-    enterRoom(roomId, { isNewRoom: false, encryptionKey: key });
+    const workspaceUrl = buildWorkspaceUrl(roomId, key);
+    window.history.pushState({ view: 'workspace', roomId }, '', workspaceUrl);
+    enterRoom(roomId, { isNewRoom: false, encryptionKey: key, title });
+  }
+
+  function navigateToDashboard(section = 'overview') {
+    const dashboardUrl = buildDashboardUrl(section);
+    window.history.pushState({ view: 'dashboard', section }, '', dashboardUrl);
+    showDashboard(section);
   }
 
   function navigateToFrontpage() {
-    const cleanUrl = `${window.location.pathname}${window.location.search}`;
-    window.history.pushState({ view: 'frontpage' }, '', cleanUrl);
-    showFrontpage();
+    window.history.pushState({ view: 'frontpage' }, '', ROUTES.LANDING);
+    showFrontpage('top');
   }
 
   function syncViewWithLocation() {
-    const rawHash = (window.location.hash || '').replace(/^#/, '').trim();
-    if (!rawHash || LANDING_ANCHOR_HASHES.has(rawHash)) {
-      showFrontpage();
+    const route = resolveRouteLocation({
+      pathname: window.location.pathname,
+      search: window.location.search,
+      hash: window.location.hash,
+    });
+
+    if (route.redirectUrl) {
+      window.history.replaceState({ view: route.view }, '', route.redirectUrl);
+    }
+
+    if (route.view === 'workspace' && route.roomId) {
+      enterRoom(route.roomId, { isNewRoom: false, encryptionKey: route.key });
       return;
     }
-    const { roomId, key } = parseRoomHashWithKey(window.location.hash);
-    if (roomId) {
-      enterRoom(roomId, { isNewRoom: false, encryptionKey: key });
-    } else {
-      showFrontpage();
+
+    if (route.view === 'dashboard') {
+      showDashboard(route.dashboardSection || 'overview');
+      return;
     }
+
+    showFrontpage(route.anchor);
   }
 
   // --- Global Event Bindings ---
   frontpageEl?.addEventListener('click', (e) => {
+    const dashLink = e.target?.closest?.('a[href^="/dashboard"]');
+    if (
+      dashLink &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.shiftKey &&
+      !e.altKey &&
+      e.button === 0
+    ) {
+      e.preventDefault();
+      const href = dashLink.getAttribute('href') || '/dashboard';
+      const section = href.includes('#') ? href.split('#')[1] : 'overview';
+      navigateToDashboard(section);
+      return;
+    }
+
     const anchor = e.target?.closest?.('a[href^="#"]');
     if (!anchor) return;
     const targetHash = (anchor.getAttribute('href') || '').replace(/^#/, '').trim();
@@ -1733,6 +1874,7 @@ function bootstrap() {
     }
   });
   brandHomeBtn?.addEventListener('click', navigateToFrontpage);
+  backDashboardBtn?.addEventListener('click', () => navigateToDashboard('overview'));
   window.addEventListener('popstate', syncViewWithLocation);
   window.addEventListener('hashchange', syncViewWithLocation);
 

@@ -30,7 +30,8 @@
   --cm-search-match-bg: rgba(181, 137, 0, 0.28);
   --cm-search-match-selected-bg: rgba(203, 75, 22, 0.35);
   --backdrop-bg: rgba(7, 54, 66, 0.45);
-  --accent-compile: #859900;
+  --accent-compile: #2aa198;
+  --accent-olive: #859900;
   --accent-blue: #268bd2;
   --accent-orange: #cb4b16;
   --accent-yellow: #b58900;
@@ -2033,7 +2034,7 @@ html[data-theme='dark']:not([data-initial-view='room']) body.view-frontpage,
 }
 
 #frontpage .btn-compile {
-  color: var(--sol-base03);
+  color: var(--text-on-accent);
 }
 
 #frontpage .btn-compile:hover:not(:disabled) {

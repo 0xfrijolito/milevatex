@@ -475,7 +475,7 @@ export function createSettingsController({
   function registerServiceWorker() {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       return navigator.serviceWorker
-        .register('./sw.js')
+        .register('/sw.js')
         .then(() => queryServiceWorkerCache())
         .catch(() => {
           if (settingsCacheInfoEl) settingsCacheInfoEl.textContent = 'SW registration skipped';
