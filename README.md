@@ -1,4 +1,4 @@
-# Web LaTeX
+# MilevaTex
 
 **Collaborative Client-Side LaTeX Editor** — real-time LaTeX authoring and full `pdflatex` compilation running 100% in the browser, backed by ephemeral Cloudflare Durable Objects WebSocket rooms, offline IndexedDB persistence, full offline App Shell + WASM Service Worker caching, and Cloudflare R2 asset delivery.
 
