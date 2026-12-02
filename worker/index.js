@@ -48,6 +48,20 @@ export const SECURITY_HEADERS = Object.freeze({
 });
 
 /**
+ * Normalizes a request pathname by collapsing duplicate slashes and stripping trailing slashes
+ * (except for `'/'`).
+ * @param {string} pathname
+ * @returns {string}
+ */
+function normalizeSpaPathname(pathname) {
+  if (typeof pathname !== 'string' || !pathname) {
+    return '/';
+  }
+  const collapsed = pathname.replace(/\/+/g, '/');
+  return collapsed.length > 1 && collapsed.endsWith('/') ? collapsed.slice(0, -1) : collapsed;
+}
+
+/**
  * Resolves static asset Cache-Control headers for Cloudflare Workers Static Assets
  * (mirroring `public/_headers`).
  * @param {string} pathname
@@ -79,7 +93,13 @@ function resolveAssetCacheControl(pathname) {
   ) {
     return 'public, max-age=86400, stale-while-revalidate=604800';
   }
-  if (pathname === '/' || pathname === '/index.html') {
+  const normalizedPathname = normalizeSpaPathname(pathname);
+  if (
+    normalizedPathname === '/' ||
+    normalizedPathname === '/index.html' ||
+    normalizedPathname === '/dashboard' ||
+    normalizedPathname === '/workspace'
+  ) {
     return 'public, max-age=0, must-revalidate';
   }
   return null;
@@ -503,7 +523,17 @@ export default {
       return stub.fetch(request);
     }
 
-    const assetResponse = await env.ASSETS.fetch(request);
+    let assetResponse = await env.ASSETS.fetch(request);
+    if (
+      assetResponse.status === 404 &&
+      (request.method === 'GET' || request.method === 'HEAD')
+    ) {
+      const normalizedPath = normalizeSpaPathname(url.pathname);
+      if (normalizedPath === '/dashboard' || normalizedPath === '/workspace') {
+        const fallbackRequest = new Request(new URL('/index.html', url.origin), request);
+        assetResponse = await env.ASSETS.fetch(fallbackRequest);
+      }
+    }
     return withSecurityHeaders(assetResponse, url);
   },
 };

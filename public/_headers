@@ -12,6 +12,18 @@
 /index.html
   Cache-Control: public, max-age=0, must-revalidate
 
+/dashboard
+  Cache-Control: public, max-age=0, must-revalidate
+
+/dashboard/
+  Cache-Control: public, max-age=0, must-revalidate
+
+/workspace
+  Cache-Control: public, max-age=0, must-revalidate
+
+/workspace/
+  Cache-Control: public, max-age=0, must-revalidate
+
 /sw.js
   Cache-Control: no-cache, no-store, must-revalidate
 

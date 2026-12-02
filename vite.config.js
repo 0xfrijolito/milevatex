@@ -102,7 +102,7 @@ export default defineConfig(({ mode }) => {
   const wasmBaseUrl = (process.env.VITE_WASM_BASE_URL || env.VITE_WASM_BASE_URL || '').trim();
 
   return {
-    base: './',
+    base: '/',
     publicDir: 'public',
     plugins: [serveLocalWasmPlugin(), excludeRemoteWasmPlugin(wasmBaseUrl)],
     server: {
